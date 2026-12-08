@@ -826,7 +826,13 @@ run again).
 anchor write failed); in recovery mode, and while start-up has not replayed the log, `stop` is true,
 `freeze_until` null and `pending` 0, because the log's state is not known; `head`, the newest
 record; `anchor`, the kind (`configmap` or `none`); and `anchored`, the `{seq, hash}` the anchor named
-when Guard last read or wrote it (absent with `none`).
+when Guard last read or wrote it (absent with `none`). The admission fields:
+`admission_validation_actions`, what the chart set for the bindings of `guard-workloads`,
+`guard-namespaces` and `guard-nodes` (empty when none of them is installed or Guard was not installed
+by the chart); `admission_observing_only`, true when that list holds no `Deny`; and `admission_stop`,
+whether `guard-stop` is installed, reported apart because its binding always denies. The text output
+reads, for example, `admission policies: Warn,Audit (observing only: they reject nothing); guard-stop:
+Deny`, or `guard-stop only (Deny)` when the other three are left out.
 
 `guard approve` without a terminal needs `--hash sha256:…`: an approval is never given to "whatever is
 pending". The local page uses a one-time URL token exchanged for a short-lived session cookie, with CSRF

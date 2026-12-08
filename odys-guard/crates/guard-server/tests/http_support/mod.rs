@@ -143,6 +143,7 @@ fn status_now(m: &MockApi) -> GuardStatus {
         mode: "enforce".into(),
         admission_validation_actions: vec!["Warn".into(), "Audit".into()],
         admission_observing_only: true,
+        admission_stop: false,
         head: None,
         anchor: "none".into(),
         pending: 1,

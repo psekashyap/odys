@@ -1612,8 +1612,9 @@ Notes on these choices:
   mode stricter (POLICY.md section 4). An invalid server configuration, like an invalid policy file
   or a `--strict-rbac` failure, makes `guard serve` exit non-zero at start; recovery mode (section 7)
   is only for the log and its anchor. The chart also tells Guard the value of
-  `admission.validationActions`, which is how `guard status` can report it without any permission to
-  read admission objects.
+  `admission.validationActions` (when one of the first three policies is installed) and whether
+  `guard-stop` is installed (`admission_stop`), which is how `guard status` can report both without any
+  permission to read admission objects.
 - **Supported Kubernetes.** 1.33 and later. kube 5.x states 1.33 as its minimum, and k8s-openapi 0.29
   offers the features `v1_33` to `v1_37`. ValidatingAdmissionPolicy has been GA in
   `admissionregistration.k8s.io/v1` since 1.30, so the admission policies need nothing newer. v0.1 CI

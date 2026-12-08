@@ -77,6 +77,8 @@ pub struct EngineOptions {
     pub tick_interval: Duration,
     pub version: String,
     pub admission_validation_actions: Vec<String>,
+    /// Whether `guard-stop` is installed (`guard status`).
+    pub admission_stop: bool,
     /// Where the policy came from (`file:<path>`, `builtin`), recorded in `policy_loaded`.
     pub policy_source: String,
     pub max_file_bytes: u64,
@@ -97,6 +99,7 @@ impl EngineOptions {
             tick_interval: Duration::from_secs(1),
             version: env!("CARGO_PKG_VERSION").into(),
             admission_validation_actions: Vec::new(),
+            admission_stop: false,
             policy_source: "builtin".into(),
             max_file_bytes: guard_audit::writer::DEFAULT_MAX_FILE_BYTES,
             publish_every: Some(Duration::from_secs(300)),
@@ -1747,6 +1750,7 @@ impl Engine {
                         .admission_validation_actions
                         .iter()
                         .any(|a| a == "Deny"),
+                    admission_stop: self.shell.opts.admission_stop,
                     head: s.head.clone(),
                     anchor: self.shell.anchor.kind().into(),
                     pending: s.actions.values().filter(|a| a.is_pending()).count(),
@@ -1765,6 +1769,7 @@ impl Engine {
                 mode: "unknown".into(),
                 admission_validation_actions: Vec::new(),
                 admission_observing_only: true,
+                admission_stop: self.shell.opts.admission_stop,
                 head: None,
                 anchor: self.shell.anchor.kind().into(),
                 pending: 0,

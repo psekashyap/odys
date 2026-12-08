@@ -29,6 +29,9 @@ pub struct ServerConfig {
     /// What the chart set for `admission.validationActions`, reported by `guard status`.
     #[serde(default)]
     pub admission_validation_actions: Vec<String>,
+    /// Whether the chart installed `guard-stop` (always `[Deny]`), reported by `guard status`.
+    #[serde(default)]
+    pub admission_stop: bool,
     /// Outcome sampling interval (default 10s). Exposed for tests; not a policy key.
     #[serde(default)]
     pub outcome_sample_interval: Option<guard_audit::Dur>,

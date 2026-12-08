@@ -418,3 +418,40 @@ fn deny_with_warn_or_an_unknown_action_is_refused() {
         assert!(err.contains(want), "{set}: {err}");
     }
 }
+
+/// What the chart tells Guard about the installed policies, for `guard status`: the first three's
+/// validationActions (empty when none of them is installed) and, apart, whether guard-stop is.
+fn server_admission(set: &[&str]) -> Option<(Value, Value)> {
+    let docs = render(set)?;
+    let cm = find(&docs, "ConfigMap", "odys-guard-config").expect("server ConfigMap");
+    let text = cm["data"]["server.yaml"].as_str().expect("server.yaml");
+    let v: Value = serde_saphyr::from_str(text).expect("server.yaml parses");
+    Some((
+        v["admission_validation_actions"].clone(),
+        v["admission_stop"].clone(),
+    ))
+}
+
+#[test]
+fn server_config_reports_guard_stop_apart_from_the_other_policies() {
+    let Some(got) = server_admission(&[]) else {
+        return;
+    };
+    assert_eq!(got, (json!(["Warn", "Audit"]), json!(true)));
+    let only_stop = [
+        "admission.workloads.enabled=false",
+        "admission.namespaces.enabled=false",
+    ];
+    assert_eq!(
+        server_admission(&only_stop).expect("helm"),
+        (json!([]), json!(true))
+    );
+    assert_eq!(
+        server_admission(&["admission.stop.enabled=false"]).expect("helm"),
+        (json!(["Warn", "Audit"]), json!(false))
+    );
+    assert_eq!(
+        server_admission(&["admission.enabled=false"]).expect("helm"),
+        (json!([]), json!(false))
+    );
+}

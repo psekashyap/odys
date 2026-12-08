@@ -130,7 +130,11 @@ pub struct GuardStatus {
     pub freeze_until: Option<String>,
     pub mode: String,
     pub admission_validation_actions: Vec<String>,
+    /// `admission_validation_actions` and `admission_observing_only` are about the first three
+    /// policies; `guard-stop` is reported apart because its binding always denies.
     pub admission_observing_only: bool,
+    #[serde(default)]
+    pub admission_stop: bool,
     pub head: Option<AnchorHead>,
     pub anchor: String,
     pub pending: usize,

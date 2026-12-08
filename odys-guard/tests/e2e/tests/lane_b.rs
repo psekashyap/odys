@@ -777,7 +777,7 @@ async fn b06_observe_mode_warns_and_guard_stop_still_denies() -> Result<()> {
         );
         let st = e.h.cli(Who::Operator, Listener::Admin, &["status"]).await?;
         ensure!(
-            st.stdout.contains("observing only"),
+            st.stdout.contains("observing only") && st.stdout.contains("guard-stop: Deny"),
             "guard status: {}",
             st.stdout
         );
@@ -803,7 +803,10 @@ async fn b06_observe_mode_warns_and_guard_stop_still_denies() -> Result<()> {
         .await?;
     let st = e.h.cli(Who::Operator, Listener::Admin, &["status"]).await?;
     ensure!(
-        !st.stdout.contains("observing only"),
+        !st.stdout.contains("observing only")
+            && st
+                .stdout
+                .contains("admission policies: Deny; guard-stop: Deny"),
         "guard status after [Deny]: {}",
         st.stdout
     );

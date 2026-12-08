@@ -28,6 +28,7 @@
   "mcp" (dict "allowed_hosts" (concat (list $svc (printf "%s.cluster.local" $svc)) .Values.server.extraMcpAllowedHosts))
   "guard_namespace" .Release.Namespace
   "admission_validation_actions" (ternary (include "odys-guard.validationActions" . | fromJsonArray) (list) (and .Values.admission.enabled (or .Values.admission.workloads.enabled .Values.admission.namespaces.enabled .Values.admission.nodes.enabled)))
+  "admission_stop" (and .Values.admission.enabled .Values.admission.stop.enabled)
 -}}
 {{- if .Values.tokens.existingSecret -}}
 {{- $_ := set $server "tokens" (dict
