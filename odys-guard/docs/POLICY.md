@@ -486,10 +486,25 @@ With `rollout.suppress: true` Guard reads the rollout state of the target and:
 - blocks `rollback` while a rollout is progressing normally, and allows it when the rollout is stalled or
   failed, or when the workload is stable but unhealthy. Rolling back is what a stalled rollout calls for.
 
+A StatefulSet or DaemonSet has no `Progressing` condition and no progress deadline, so Guard derives its
+rollout state from the counts its controller publishes. The rollout is complete when the controller has
+observed the current generation and every pod it would update carries the current template
+(`updatedReplicas` covers the replicas above the partition, and no surplus pod is left; for a DaemonSet
+`updatedNumberScheduled` equals `desiredNumberScheduled`), whether or not the pods are ready: pods that
+crash after the update are an unhealthy workload, not a rollout in progress. An update still pending is
+in progress, or stalled when a pod of the workload is crash-looping, since both controllers wait for an
+unhealthy pod without limit. Update strategy `OnDelete` never rolls by itself and counts as complete.
+Neither kind records when a rollout completed; for `settle` Guard takes the creation time of the
+workload's newest pod (the last thing a rollout does is replace a pod), and a workload with no pod has
+an unknown completion time (`precondition_unknown` while `settle` is above zero).
+
 A paused Deployment is a separate case with no policy key. When the target has `spec.paused: true`,
 `restart` and `rollback` are `blocked` with `target_paused`, whatever `rollout.suppress` says: a template
 change does not roll out while the Deployment is paused, so the action would do nothing until someone
-resumed it. `kubectl` refuses both on a paused Deployment as well.
+resumed it. `kubectl` refuses both on a paused Deployment as well. For the same reason a `restart` of a
+StatefulSet or DaemonSet that its controller would not roll out now (`OnDelete`, a partition at or above
+the replicas, an OrderedReady StatefulSet with a pod not ready) is `blocked` with `target_paused` and a
+`detail.reason` (API.md section 6).
 
 ## 14. GitOps-owned objects
 
@@ -823,7 +838,7 @@ and again at commit.
 
 | switch | turns on |
 |---|---|
-| `statefulset_daemonset` | `restart`, `rollback` and `delete_pod` on StatefulSets and DaemonSets, and `scale` on StatefulSets |
+| `statefulset_daemonset` | `restart` of StatefulSets and DaemonSets, `scale` of StatefulSets, and `delete_pod` of a pod either kind owns (`rollback` stays Deployment-only, API.md section 6; `status` of both kinds needs no switch) |
 | `cordon` | `cordon` and `uncordon` |
 | `terminate_db_connections` | `terminate_db_connections` |
 

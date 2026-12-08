@@ -105,8 +105,8 @@ pub fn evidence_freshness(
 /// messages only.
 ///
 /// Anything Guard cannot read or rely on is `precondition_unknown`. The node and database actions and
-/// the StatefulSet and DaemonSet kinds are refused here until their Phase 2 lanes land
-/// (DESIGN.md section 16.1). The windowed limits (`max_percent_of_owner`, the per-namespace blast
+/// the StatefulSet and DaemonSet kinds (and pods they own) are refused here while their `experimental`
+/// switch is off (POLICY.md section 21). The windowed limits (`max_percent_of_owner`, the per-namespace blast
 /// radius) are the kernel's; [`owner_disruption_limit`] is the arithmetic it shares with this stage.
 pub fn live_checks(
     policy: &Policy,
