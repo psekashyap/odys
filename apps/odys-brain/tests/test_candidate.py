@@ -39,8 +39,10 @@ FROZEN_POLICY_SHA256 = '13aad5f3a898009bcac35f5bb8270c6bdd67a3a317fc3a74a0c56fe7
 # proposal (d86b2061). The Brain's records have been unchanged from d86b2061 to e424cc8e and to odys-work 0243906c.
 # Re-pinned from f861a389 to d8ccc029 for the post-cycle evidence-quality change (robust grading, non-localizing
 # signals, metric lock signature, explaining-set grade, sustained moderate latency), judged on the replay regression.
+# Re-pinned from d8ccc029 to 1c0b7c42 for owner decision 5 (a QUEUE_CONSUMER_SLOWDOWN leader restarts the slowed
+# consumer instead of escalating, F07/F08), judged on the replay regression in both modes.
 # A later intended Brain change re-pins this to its commit, with the reason; an unintended one fails here.
-FROZEN_SOURCE = 'd8ccc0296b070e46c0345fa680b94114fd49052b'
+FROZEN_SOURCE = '1c0b7c4279ee4aec99fcaa961b1b0d7985ab17c7'
 # since 692f3d2d the Brain refuses to run without the committed model authority, so it is archived with the source
 FROZEN_ALSO = ('apps/odys-models/MODEL-AUTHORITY.json',)
 
