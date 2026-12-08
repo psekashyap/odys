@@ -93,6 +93,18 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
 }
 
 /// A pod counts as a workload of one.
+/// The outcome baseline recorded in `execution_started`: the health of what the outcome watcher will
+/// sample. For a managed pod that is its owning workload (the pod itself is gone after the delete).
+pub fn outcome_baseline(t: &TargetState) -> Option<HealthSnapshot> {
+    match t {
+        TargetState::Pod(p) => match (&p.owner, p.owner_facts.as_deref()) {
+            (crate::snapshot::PodOwner::Workload { .. }, Some(o)) => Some(workload_snapshot(o)),
+            _ => Some(pod_snapshot(p)),
+        },
+        other => snapshot_of(other),
+    }
+}
+
 pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
     let ready = i64::from(p.ready);
     HealthSnapshot {

@@ -226,3 +226,18 @@ fn status_results() {
     assert_eq!(v["gitops"], "none");
     assert!(v.get("pdb").is_none());
 }
+
+#[test]
+fn a_managed_pods_outcome_baseline_is_its_owner() {
+    // The outcome watcher samples the owning workload after a delete_pod, so the baseline must be
+    // the owner's health, not the deleted pod's.
+    let p = crashing_pod();
+    let owner = p.owner_facts.as_deref().cloned().expect("managed pod");
+    let t = TargetState::Pod(Box::new(p));
+    assert_eq!(
+        guard_core::health::outcome_baseline(&t),
+        Some(workload_snapshot(&owner))
+    );
+    let w = TargetState::Workload(Box::new(owner.clone()));
+    assert_eq!(guard_core::health::outcome_baseline(&w), snapshot_of(&w));
+}

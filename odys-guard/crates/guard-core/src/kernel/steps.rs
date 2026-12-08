@@ -749,7 +749,7 @@ impl Kernel {
         }
         let common = policy.common(*name);
         let namespace = key.namespace().map(str::to_string);
-        let before = crate::health::snapshot_of(&s.target)
+        let before = crate::health::outcome_baseline(&s.target)
             .map(|h| to_value(&h))
             .unwrap_or(Value::Null);
         let data = p::ExecutionStarted {
@@ -1100,7 +1100,7 @@ impl Kernel {
         };
         let key = orig.target_key.clone().unwrap_or_else(|| target.key());
         let common = policy.common(comp_action);
-        let before = crate::health::snapshot_of(&s.target)
+        let before = crate::health::outcome_baseline(&s.target)
             .map(|h| to_value(&h))
             .unwrap_or(Value::Null);
         let data = p::ExecutionStarted {
