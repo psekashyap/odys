@@ -7,25 +7,33 @@
 //! whole log, so the state Guard recovers is by construction the state it had.
 //!
 //! Time is an input: every step takes `now`, and the kernel uses `max(now, highest timestamp applied)`.
+//!
+//! The shell's contract: it applies every record it writes, in log order. For a grant (an approval, a
+//! `stop_cleared`, a `freeze_cleared`) whose anchor write failed it writes [`Kernel::unconfirmed`] next
+//! and applies it too, before releasing the lock; applying `unconfirmed` voids the grant. An
+//! `execution_started` is always applied (its debits stand); when its anchor write fails the shell
+//! records [`Kernel::applied`] with `anchor_unavailable` and sends nothing.
 
+mod apply;
 mod buckets;
+mod codec;
 mod freeze;
+mod gates;
+mod recover;
 mod state;
+mod steps;
+mod views;
 
 pub use buckets::{BucketState, refill};
 pub use freeze::freeze_covers;
 pub use state::*;
 
 use crate::action::ActionName;
-use crate::health::HealthSnapshot;
-use crate::mutation::{DryRunAnswer, ExecResult, Mutation};
+use crate::mutation::Mutation;
 use crate::policy::Policy;
-use crate::principal::Principal;
-use crate::request::ValidatedRequest;
-use crate::resource::{ActionList, ActionResource};
-use crate::snapshot::{SnapshotResult, StopRead};
-use crate::verdict::{Sample, Verdict};
-use guard_audit::{Record, RecordBody, UnixMillis};
+use crate::reason::{Reason, ReasonCode};
+use guard_audit::{Record, RecordBody, RecordType, UnixMillis};
+use std::borrow::Cow;
 
 /// Errors applying a record (a log that the kernel cannot make sense of is damage: recovery mode).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -64,8 +72,12 @@ pub enum Evaluated {
     Records(Vec<RecordBody>),
     /// Tier auto in enforce mode: write this `decision` (not closing), then call [`Kernel::commit`].
     Commit(Box<RecordBody>),
-    /// Dry-run mode: send `mutation` with `dryRun=All`, then call [`Kernel::finish_dry_run`].
-    DryRun { mutation: Box<Mutation> },
+    /// Dry-run mode: write `record` (a `decision` that does not close the action), send `mutation`
+    /// with `dryRun=All`, then write [`Kernel::finish_dry_run`], which closes it.
+    DryRun {
+        record: Box<RecordBody>,
+        mutation: Box<Mutation>,
+    },
 }
 
 /// The result of a commit attempt under the action lock (DESIGN.md section 5, step 6).
@@ -97,6 +109,19 @@ pub enum DecideRefusal {
     SelfApproval,
 }
 
+impl DecideRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            DecideRefusal::NotFound => "not_found",
+            DecideRefusal::NotPending => "not_pending",
+            DecideRefusal::Expired => "approval_expired",
+            DecideRefusal::HashMismatch => "hash_mismatch",
+            DecideRefusal::NotOperator => "not_operator",
+            DecideRefusal::SelfApproval => "self_approval",
+        }
+    }
+}
+
 /// What start-up recovery must do after replay (DESIGN.md section 11).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct RecoveryPlan {
@@ -124,6 +149,14 @@ pub struct ListFilter {
     pub after: Option<String>,
 }
 
+/// The sampling interval of the outcome watcher (DESIGN.md section 10).
+pub const OUTCOME_SAMPLE_INTERVAL: guard_audit::Dur = guard_audit::Dur::secs(10);
+/// How long after the end of an outcome window `tick` waits for the watcher before it records
+/// `outcome: unknown` itself.
+pub const OUTCOME_GRACE: guard_audit::Dur = guard_audit::Dur::secs(60);
+/// How long idempotency keys are remembered (API.md section 10).
+pub const IDEMPOTENCY_TTL: guard_audit::Dur = guard_audit::Dur::hours(24);
+
 #[derive(Clone, Debug, Default)]
 pub struct Kernel {
     state: State,
@@ -140,23 +173,110 @@ impl Kernel {
 
     /// The only state transition: fold one durably written record into the state.
     pub fn apply(&mut self, record: &Record) -> Result<(), ApplyError> {
-        let _ = record;
-        unimplemented!("lane kernel: apply")
+        apply::apply(&mut self.state, record)
     }
 
     /// Rebuild the state from a verified log. `anchored_seq` is what the in-cluster anchor names (`None`
     /// with `audit.anchor: none`: every record counts as confirmed). Records of an anchored type after it,
     /// and records named by an `unconfirmed` record, grant nothing; restrictions are honoured.
     pub fn replay(records: &[Record], anchored_seq: Option<u64>) -> Result<Kernel, ApplyError> {
-        let _ = (records, anchored_seq);
-        unimplemented!("lane kernel: replay")
+        let first = records.first().ok_or(ApplyError::Bad {
+            seq: 0,
+            problem: "an empty log has no genesis".into(),
+        })?;
+        if first.ty != RecordType::Genesis {
+            return Err(ApplyError::Bad {
+                seq: first.seq,
+                problem: "the log does not begin with genesis".into(),
+            });
+        }
+        for w in records.windows(2) {
+            if w[1].seq != w[0].seq + 1 {
+                return Err(ApplyError::Bad {
+                    seq: w[1].seq,
+                    problem: format!("sequence gap after {}", w[0].seq),
+                });
+            }
+        }
+        let mut k = Kernel::new();
+        // Which records never counted is known before any of them is applied.
+        let mut named = std::collections::BTreeSet::new();
+        for r in records.iter().filter(|r| r.ty == RecordType::Unconfirmed) {
+            if let Ok(u) = r.payload::<guard_audit::payload::Unconfirmed>() {
+                named.insert(u.seq);
+            }
+        }
+        k.state.void_seqs.extend(named.iter().copied());
+        if let Some(a) = anchored_seq {
+            for r in records.iter().filter(|r| r.seq > a && r.ty.is_anchored()) {
+                k.state.void_seqs.insert(r.seq);
+                let grant = match r.ty {
+                    RecordType::ApprovalDecided => r
+                        .data
+                        .get("approved")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    RecordType::StopCleared
+                    | RecordType::FreezeCleared
+                    | RecordType::ExecutionStarted => true,
+                    _ => false,
+                };
+                if grant && !named.contains(&r.seq) {
+                    k.state.pending_unconfirmed.insert(r.seq);
+                }
+            }
+        }
+        for r in records {
+            k.apply(r)?;
+        }
+        Ok(k)
+    }
+
+    // ---- helpers ----
+
+    /// The kernel's clock: never earlier than the highest timestamp applied.
+    fn t(&self, now: UnixMillis) -> UnixMillis {
+        now.max(self.state.high_ts)
+    }
+
+    /// The policy in force, or the built-in default (which allows nothing) before any is loaded.
+    fn policy(&self) -> Cow<'_, Policy> {
+        match &self.state.policy {
+            Some(p) => Cow::Borrowed(p.as_ref()),
+            None => Cow::Owned(Policy::builtin_default()),
+        }
+    }
+
+    fn body(
+        &self,
+        ty: RecordType,
+        t: UnixMillis,
+        action_id: Option<&str>,
+        data: serde_json::Value,
+    ) -> RecordBody {
+        let mut b = RecordBody::new(ty, t, data);
+        if let Some(id) = action_id {
+            b = b.with_action(id);
+        }
+        if !self.state.policy_sha256.is_empty() {
+            b = b.with_policy(self.state.policy_sha256.clone());
+        }
+        b
     }
 
     // ---- records about Guard itself ----
 
     pub fn genesis(chain_id: &str, cluster_uid: &str, now: UnixMillis) -> RecordBody {
-        let _ = (chain_id, cluster_uid, now);
-        unimplemented!("lane kernel: genesis")
+        RecordBody::new(
+            RecordType::Genesis,
+            now,
+            serde_json::to_value(guard_audit::payload::Genesis {
+                chain_id: chain_id.to_string(),
+                cluster_uid: cluster_uid.to_string(),
+                guard_version: crate::GUARD_VERSION.to_string(),
+            })
+            .unwrap_or_default(),
+        )
     }
 
     pub fn policy_loaded(
@@ -166,224 +286,40 @@ impl Kernel {
         mode_floor: crate::reason::Mode,
         now: UnixMillis,
     ) -> RecordBody {
-        let _ = (policy, source, mode_floor, now);
-        unimplemented!("lane kernel: policy_loaded")
-    }
-
-    // ---- the request path ----
-
-    /// Steps 1 and 2: idempotency lookup, dedupe of an identical pending action, then the
-    /// `request_received` record (with free text redacted). `cluster_uid` enters the action hash.
-    pub fn receive(
-        &self,
-        action_id: &str,
-        req: &ValidatedRequest,
-        idem_digest: Option<&str>,
-        now: UnixMillis,
-    ) -> Received {
-        let _ = (action_id, req, idem_digest, now);
-        unimplemented!("lane kernel: receive")
-    }
-
-    /// Steps 3 and 4 for a received action: stages 2 to 5 of POLICY.md section 20 with the snapshot and
-    /// the STOP ConfigMap read. `snapshot` is `None` when the request was already refused at stage 2 and
-    /// no read was needed.
-    pub fn evaluate(
-        &self,
-        action_id: &str,
-        snapshot: Option<&SnapshotResult>,
-        stop: StopRead,
-        ctx: &EvalCtx,
-    ) -> Evaluated {
-        let _ = (action_id, snapshot, stop, ctx);
-        unimplemented!("lane kernel: evaluate")
-    }
-
-    /// The closing `decision` of a dry-run request, with the API server's answer.
-    pub fn finish_dry_run(
-        &self,
-        action_id: &str,
-        answer: &DryRunAnswer,
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (action_id, answer, now);
-        unimplemented!("lane kernel: dry run")
-    }
-
-    /// Step 5: an operator approves or denies. On success returns the `approval_decided` record.
-    pub fn decide(
-        &self,
-        action_id: &str,
-        operator: &Principal,
-        approve: bool,
-        shown_hash: &str,
-        message: Option<&str>,
-        now: UnixMillis,
-    ) -> Result<RecordBody, DecideRefusal> {
-        let _ = (action_id, operator, approve, shown_hash, message, now);
-        unimplemented!("lane kernel: decide")
-    }
-
-    /// Step 6, under the action lock: re-evaluate against the current policy, a fresh snapshot and STOP;
-    /// check the approval (present, unexpired, unused, bound) and the pins; then debit the four buckets,
-    /// start the cooldowns and produce `execution_started` with the mutation, or close the action.
-    pub fn commit(
-        &self,
-        action_id: &str,
-        snapshot: &SnapshotResult,
-        stop: StopRead,
-        ctx: &EvalCtx,
-    ) -> Committed {
-        let _ = (action_id, snapshot, stop, ctx);
-        unimplemented!("lane kernel: commit")
-    }
-
-    /// Step 8: the `execution_result` record.
-    pub fn applied(&self, action_id: &str, result: &ExecResult, now: UnixMillis) -> RecordBody {
-        let _ = (action_id, result, now);
-        unimplemented!("lane kernel: applied")
-    }
-
-    /// Recovery of a confirmed start without a result: `execution_result` with `execution_indeterminate`
-    /// and what could be observed on the target.
-    pub fn interrupted_result(
-        &self,
-        action_id: &str,
-        observed: Option<serde_json::Value>,
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (action_id, observed, now);
-        unimplemented!("lane kernel: interrupted result")
-    }
-
-    /// Step 9: the `outcome` record.
-    pub fn observed(
-        &self,
-        action_id: &str,
-        verdict: Verdict,
-        why: Option<&str>,
-        after: Option<&HealthSnapshot>,
-        samples: &[Sample],
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (action_id, verdict, why, after, samples, now);
-        unimplemented!("lane kernel: observed")
-    }
-
-    /// Whether a `worsened` outcome of `action_id` calls for a compensation (inverse exists, compensate
-    /// auto, not itself a compensation, none yet).
-    pub fn wants_compensation(&self, action_id: &str) -> bool {
-        let _ = action_id;
-        unimplemented!("lane kernel: wants compensation")
-    }
-
-    /// Step 10: the compensation of `original_id` as a new action `comp_id`, checked only as section 10
-    /// lists. Returns `execution_started` (with `compensates`) or a closing `decision` (`blocked`).
-    /// The shell first writes the `request_received` of the compensation from
-    /// [`Kernel::compensation_received`].
-    pub fn compensation_received(
-        &self,
-        original_id: &str,
-        comp_id: &str,
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (original_id, comp_id, now);
-        unimplemented!("lane kernel: compensation request")
-    }
-
-    pub fn commit_compensation(
-        &self,
-        comp_id: &str,
-        snapshot: &SnapshotResult,
-        stop: StopRead,
-        ctx: &EvalCtx,
-    ) -> Committed {
-        let _ = (comp_id, snapshot, stop, ctx);
-        unimplemented!("lane kernel: compensation commit")
-    }
-
-    /// Expiry of pending approvals at `now`: `approval_expired` records.
-    pub fn tick(&self, now: UnixMillis) -> Vec<RecordBody> {
-        let _ = now;
-        unimplemented!("lane kernel: tick")
-    }
-
-    // ---- operator controls ----
-
-    pub fn stop_set(&self, by: &Principal, message: Option<&str>, now: UnixMillis) -> RecordBody {
-        let _ = (by, message, now);
-        unimplemented!("lane kernel: stop")
-    }
-    pub fn stop_cleared(&self, by: &Principal, now: UnixMillis) -> RecordBody {
-        let _ = (by, now);
-        unimplemented!("lane kernel: resume")
-    }
-    /// A run-time freeze covers all namespaces and actions with `during: block`; a second one can only
-    /// extend it.
-    pub fn freeze_set(
-        &self,
-        by: &Principal,
-        until: UnixMillis,
-        message: Option<&str>,
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (by, until, message, now);
-        unimplemented!("lane kernel: freeze")
-    }
-    pub fn freeze_cleared(&self, by: &Principal, now: UnixMillis) -> RecordBody {
-        let _ = (by, now);
-        unimplemented!("lane kernel: unfreeze")
-    }
-    pub fn unconfirmed(&self, seq: u64, why: &str, now: UnixMillis) -> RecordBody {
-        let _ = (seq, why, now);
-        unimplemented!("lane kernel: unconfirmed")
-    }
-
-    /// A read action (`status`, `list_pending`): the compact `read` record.
-    pub fn read(
-        &self,
-        action_id: &str,
-        req: &ValidatedRequest,
-        allowed: bool,
-        now: UnixMillis,
-    ) -> RecordBody {
-        let _ = (action_id, req, allowed, now);
-        unimplemented!("lane kernel: read")
-    }
-
-    // ---- start-up ----
-
-    /// What start-up must do after replay (DESIGN.md section 11).
-    pub fn recover(&self, now: UnixMillis) -> RecoveryPlan {
-        let _ = now;
-        unimplemented!("lane kernel: recover")
-    }
-
-    // ---- views ----
-
-    pub fn resource(&self, action_id: &str) -> Option<ActionResource> {
-        let _ = action_id;
-        unimplemented!("lane kernel: resource view")
-    }
-
-    /// The caller's own actions, newest first.
-    pub fn list(&self, principal: &Principal, filter: &ListFilter) -> ActionList {
-        let _ = (principal, filter);
-        unimplemented!("lane kernel: list")
-    }
-
-    /// Guard's own view of a target for the `status` action (cooldown end, STOP, freeze, busy).
-    pub fn guard_view(
-        &self,
-        target_key: &crate::action::TargetKey,
-        now: UnixMillis,
-    ) -> crate::resource::GuardView {
-        let _ = (target_key, now);
-        unimplemented!("lane kernel: guard view")
+        let sha = crate::policy::policy_sha256(policy);
+        let floor = (mode_floor > policy.mode).then(|| mode_floor.as_str().to_string());
+        let data = guard_audit::payload::PolicyLoaded {
+            policy: serde_json::to_value(policy).unwrap_or_default(),
+            sha256: sha.clone(),
+            source: source.to_string(),
+            mode_floor: floor,
+        };
+        RecordBody::new(
+            RecordType::PolicyLoaded,
+            self.t(now),
+            serde_json::to_value(data).unwrap_or_default(),
+        )
+        .with_policy(sha)
     }
 
     /// Whether an action is a read.
     pub fn is_read(action: &crate::request::ActionSel) -> bool {
         matches!(action, crate::request::ActionSel::Known { name } if ActionName::is_read(*name))
     }
+}
+
+/// Split reasons into the closing status they imply: `denied` if any is a deny reason.
+fn closes_as(reasons: &[Reason]) -> &'static str {
+    if reasons
+        .iter()
+        .any(|r| r.code.class() == crate::reason::ReasonClass::Denied)
+    {
+        "denied"
+    } else {
+        "blocked"
+    }
+}
+
+fn reason(code: ReasonCode, msg: impl Into<String>) -> Reason {
+    Reason::new(code, msg)
 }

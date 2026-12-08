@@ -39,14 +39,14 @@ pub fn freeze_covers(
             found = Some(freeze.to);
         }
     }
-    if let Some(w) = &freeze.weekly {
-        if let Some(end) = weekly_covers(w, now) {
-            found = Some(match (found, end) {
-                (Some(Some(a)), Some(b)) => Some(a.max(b)),
-                (Some(None), _) | (_, None) => None,
-                (None, e) => e,
-            });
-        }
+    if let Some(w) = &freeze.weekly
+        && let Some(end) = weekly_covers(w, now)
+    {
+        found = Some(match (found, end) {
+            (Some(Some(a)), Some(b)) => Some(a.max(b)),
+            (Some(None), _) | (_, None) => None,
+            (None, e) => e,
+        });
     }
     if !absolute && freeze.weekly.is_none() {
         // A freeze with no window at all: fail closed.
