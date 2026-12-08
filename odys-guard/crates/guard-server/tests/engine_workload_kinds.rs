@@ -73,6 +73,14 @@ async fn finish(h: &H, id: &str, kind: &str, name: &str, n: u32) -> ActionResour
         .expect("resource")
 }
 
+fn reason_detail(r: &ActionResource, c: ReasonCode) -> Value {
+    r.reasons
+        .iter()
+        .find(|x| x.code == c)
+        .and_then(|x| x.detail.clone())
+        .unwrap_or_default()
+}
+
 fn executed(h: &H) -> Vec<Mutation> {
     h.cluster
         .st()
@@ -425,4 +433,167 @@ async fn delete_pod_unsticks_an_ordered_ready_statefulset() {
     let r = submit(&h, "delete_pod", "Pod", "db-1", json!({})).await;
     assert_status(&r, Status::Executed);
     assert!(matches!(&executed(&h)[0], Mutation::EvictPod { name, .. } if name == "db-1"));
+}
+
+/// The StatefulSet's spec changes after Guard read it and before its write lands: the generation pin
+/// (a JSON Patch `test`) fails, the action ends `failed`, and nothing is retried.
+#[tokio::test]
+async fn a_statefulset_generation_bump_before_the_write_fails_the_restart() {
+    let h = H::on(cluster(), &on()).await;
+    h.cluster
+        .st()
+        .fail_next(FakeOp::Execute, Fault::Slow(Duration::from_millis(300)));
+    let engine = h.engine.clone();
+    let req = h.req(
+        &agent(),
+        body(&h, "restart", "StatefulSet", "db", json!({})),
+    );
+    let inflight = tokio::spawn(async move { engine.submit(req, None).await });
+    wait_record(&h, RecordType::ExecutionStarted).await;
+    let generation = {
+        let mut st = h.cluster.st();
+        let s = st.statefulset_mut(NS, "db").unwrap();
+        s.meta.generation += 1;
+        s.meta.generation
+    };
+    let r = inflight.await.unwrap().unwrap().resource;
+    assert_status(&r, Status::Failed);
+    assert_eq!(
+        codes(&r),
+        vec![ReasonCode::ExecutionError],
+        "{:?}",
+        r.reasons
+    );
+    assert_eq!(
+        reason_detail(&r, ReasonCode::ExecutionError)["reason"],
+        "conflict"
+    );
+    let s = h.cluster.st().statefulset_mut(NS, "db").unwrap().clone();
+    assert_eq!(s.meta.generation, generation, "the write did not land");
+    assert!(s.meta.template_annotations().is_none());
+    assert_eq!(h.executed(), 1);
+    h.verify().await;
+}
+
+/// The other StatefulSet gates a Deployment has: an autoscaler on the StatefulSet blocks a scale
+/// (`hpa_managed`), an absolute `minAvailable` above the new count blocks a scale down, and two
+/// budgets on a pod make delete_pod `precondition_unknown` (`multiple_pdbs`).
+#[tokio::test]
+async fn hpa_and_budgets_gate_statefulsets_like_deployments() {
+    let h = H::on(cluster(), &on()).await;
+    h.cluster.st().hpas.push(guard_kube::model::HpaObs {
+        namespace: NS.into(),
+        name: "cache".into(),
+        target_api_version: "apps/v1".into(),
+        target_kind: "StatefulSet".into(),
+        target_name: "cache".into(),
+    });
+    let r = submit(&h, "scale", "StatefulSet", "cache", json!({"replicas": 3})).await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::HpaManaged), "{:?}", codes(&r));
+    h.cluster.st().hpas.clear();
+
+    {
+        let mut st = h.cluster.st();
+        st.add_pdb(NS, "cache-pdb", "cache", 0);
+        st.pdbs.last_mut().unwrap().min_available =
+            Some(guard_core::snapshot::IntOrPercent::Int(2));
+    }
+    let r = submit(&h, "scale", "StatefulSet", "cache", json!({"replicas": 1})).await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::PdbNoHeadroom), "{:?}", codes(&r));
+
+    {
+        let mut st = h.cluster.st();
+        st.add_pdb(NS, "db-a", "db", 1);
+        st.add_pdb(NS, "db-b", "db", 1);
+    }
+    let r = submit(&h, "delete_pod", "Pod", "db-0", json!({})).await;
+    assert_status(&r, Status::Blocked);
+    assert_eq!(
+        reason_detail(&r, ReasonCode::PreconditionUnknown)["reason"],
+        "multiple_pdbs"
+    );
+    assert_eq!(h.executed(), 0);
+}
+
+/// A StatefulSet action waiting for approval survives a Guard restart (the log is replayed), executes
+/// once when approved, and is not repeated by a second restart.
+#[tokio::test]
+async fn a_statefulset_approval_is_replayed_across_restarts() {
+    let h = H::on(cluster(), &on()).await;
+    let r = submit(&h, "scale", "StatefulSet", "cache", json!({"replicas": 1})).await;
+    assert_status(&r, Status::PendingApproval);
+    let h = h.restart().await;
+    assert_eq!(h.engine.ready(), Ok(()));
+    let again = h.get(&r.id).await;
+    assert_status(&again, Status::PendingApproval);
+    assert_eq!(again.action_hash, r.action_hash);
+    let done = h.approve(&r.id).await.unwrap();
+    assert_status(&done, Status::Executed);
+    assert_eq!(h.executed(), 1);
+    let h = h.restart().await;
+    assert_status(&h.get(&r.id).await, Status::Executed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.executed(), 1);
+    h.verify().await;
+}
+
+/// A restart interrupted after its write landed: the Guard that comes back observes the StatefulSet
+/// carrying the very `restartedAt` it wrote, records that, and still never retries.
+#[tokio::test]
+async fn an_interrupted_statefulset_restart_that_landed_is_observed() {
+    let a = H::on(cluster(), &on()).await;
+    a.cluster
+        .st()
+        .fail_next(FakeOp::Execute, Fault::Slow(Duration::from_secs(1)));
+    let engine = a.engine.clone();
+    let req = a.req(
+        &agent(),
+        body(&a, "restart", "StatefulSet", "db", json!({})),
+    );
+    let _inflight = tokio::spawn(async move { engine.submit(req, None).await });
+    let started = wait_record(&a, RecordType::ExecutionStarted).await;
+    let id = started.action_id.clone().unwrap();
+    let written = a.now().to_rfc3339_secs();
+
+    // The cluster as it is after the write: same StatefulSet, the new annotation, a newer generation.
+    let landed = cluster();
+    {
+        let uid = a
+            .cluster
+            .st()
+            .statefulset_mut(NS, "db")
+            .unwrap()
+            .meta
+            .uid
+            .clone();
+        let mut st = landed.st();
+        let s = st.statefulset_mut(NS, "db").unwrap();
+        s.meta.uid = uid;
+        s.meta.generation += 1;
+        s.meta.template["metadata"]["annotations"] =
+            json!({ guard_core::mutation::RESTARTED_AT: written });
+    }
+    let b = a.crash_copy(a.head(), landed, Dur(0)).await;
+    assert_eq!(b.engine.ready(), Ok(()));
+    let r = b.get(&id).await;
+    assert_status(&r, Status::Failed);
+    assert!(
+        has(&r, ReasonCode::ExecutionIndeterminate),
+        "{:?}",
+        codes(&r)
+    );
+    let result = b
+        .records()
+        .into_iter()
+        .rev()
+        .find(|x| x.ty == RecordType::ExecutionResult && x.action_id.as_deref() == Some(&id))
+        .unwrap();
+    let seen = &result.data["observed"];
+    assert_eq!(seen["uid_matches"], json!(true), "{seen}");
+    assert_eq!(seen["restarted_at_matches"], json!(true), "{seen}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(b.executed(), 0, "never retried");
+    b.verify().await;
 }
