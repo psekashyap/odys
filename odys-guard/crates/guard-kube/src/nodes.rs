@@ -146,6 +146,13 @@ pub fn patch_body(m: &Mutation, resource_version: &str) -> Option<Value> {
     }))
 }
 
+/// Whether a node read now is the node the patch pins (same name and UID). A merge patch with
+/// another UID in its body is answered 422 Invalid, not 409; a re-read tells that apart from other
+/// invalid patches.
+pub fn same_node(m: &Mutation, now: &NodeObs) -> bool {
+    matches!(m, Mutation::SetUnschedulable { node, uid, .. } if now.name == *node && now.uid == *uid)
+}
+
 /// After a 409: whether the node is still as Guard read it at commit (same UID, still in the state
 /// the patch changes, Guard's annotation unchanged), so that the patch may be sent again with the
 /// new resourceVersion.

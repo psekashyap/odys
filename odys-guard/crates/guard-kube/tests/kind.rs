@@ -1150,14 +1150,15 @@ async fn node_patch_steps(c: &KubeCluster, w: &str) {
     assert_eq!(d.http_status, Some(200), "{d:?}");
     assert!(!node_facts(c, w).await.unschedulable);
 
-    // Another UID: 409 from the UID in the body, and no second attempt.
+    // Another UID: the API server answers 422 Invalid (`metadata.uid` cannot change); the re-read
+    // shows another UID, so it is a conflict, with no second attempt.
     let mut wrong = set_unschedulable(&n, true, NODE_ACTION);
     if let Mutation::SetUnschedulable { uid, .. } = &mut wrong {
         *uid = "00000000-0000-4000-8000-000000000000".into();
     }
     let r = c.execute(&wrong, &ctx()).await;
     assert!(
-        matches!(&r, ExecResult::Error { reason, http_status: Some(409), attempts: 1, .. } if reason == "conflict"),
+        matches!(&r, ExecResult::Error { reason, http_status: Some(422), attempts: 1, .. } if reason == "conflict"),
         "{r:?}"
     );
 

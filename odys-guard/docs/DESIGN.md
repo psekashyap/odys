@@ -807,7 +807,10 @@ a pod deletion carry `preconditions.uid`. Where a JSON Patch `test` cannot be us
 kind at checkpoint (c) for the `scale` subresource and for nodes), the fallback pin is the
 `resourceVersion` from the commit read. The fallback is a merge patch on the same resource or
 subresource that carries `metadata.resourceVersion` (and `metadata.uid`) from Guard's GET of it at
-commit; a stale value is answered 409. The verbs stay `get` and `patch`. A field that is absent
+commit; a stale value is answered 409. Another UID in the body is answered 422 Invalid
+(`FieldValueInvalid`, since `metadata.uid` cannot change; observed on kind), so on a 422 Guard reads the
+node again and counts the answer as `conflict` when the node is gone or has another UID, and as
+`rejected` otherwise. The verbs stay `get` and `patch`. A field that is absent
 (`spec.unschedulable` on a node never cordoned) cannot be tested and falls to this pin.
 
 A pin can fail in two places, and the two are kept apart. Guard's own re-check comes before
@@ -820,7 +823,7 @@ action ends. Every row is `failed`:
 
 | answer | reason code | the mutation |
 |---|---|---|
-| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else; `detail` carries the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string) | was definitely not applied |
+| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`, or from another UID in a node merge patch as a re-read shows; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else; `detail` carries the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string) | was definitely not applied |
 | none, because the anchor write failed | `execution_error` with `detail.reason: anchor_unavailable` (section 7) | was not attempted |
 | none, because no connection could be opened at all | `execution_error` with `detail.reason: unreachable` | was definitely not applied: nothing was sent |
 | 403 | `execution_forbidden` | was definitely not applied |

@@ -140,6 +140,18 @@ async fn a_node_someone_else_changed_is_not_patched() {
     assert_ne!(Some(uid), Some(n.uid.clone()));
     let r = c.execute(&patch(&n, true, ID), &ExecCtx::default()).await;
     assert!(conflict(&r), "{r:?}");
+    // Another UID in a merge patch is answered 422 Invalid by the API server, as on kind.
+    assert!(
+        matches!(
+            r,
+            ExecResult::Error {
+                http_status: Some(422),
+                attempts: 1,
+                ..
+            }
+        ),
+        "{r:?}"
+    );
 }
 
 #[tokio::test]

@@ -324,7 +324,9 @@ impl FakeState {
                 return (Answer::Status(404, "NotFound", vec![]), attempt);
             };
             if n.uid != *uid {
-                return (Answer::Status(409, "Conflict", vec![]), attempt);
+                // As the API server: another UID in a merge patch is 422 Invalid, which a re-read
+                // shows to be another node (a conflict).
+                return (Answer::TestFailed, attempt);
             }
             if n.resource_version.to_string() != rv {
                 let obs = n.obs();

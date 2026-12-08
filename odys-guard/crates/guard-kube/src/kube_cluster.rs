@@ -671,7 +671,27 @@ impl KubeCluster {
                 Ok(w) => w,
                 Err(r) => return r,
             };
-            let r = self.send_write(write, m, ctx, deadline).await;
+            let mut r = self.send_write(write, m, ctx, deadline).await;
+            // Another UID in the body is answered 422 (`metadata.uid` cannot change; confirmed on
+            // kind, Kubernetes 1.37), like any invalid patch; a re-read tells them apart.
+            if let ExecResult::Error {
+                http_status: Some(422),
+                status_reason,
+                causes,
+                ..
+            } = &r
+            {
+                let reread = tokio::time::timeout_at(deadline, self.read_node(node)).await;
+                let replaced = match reread {
+                    Ok(Ok(None)) => true,
+                    Ok(Ok(Some(now))) => !crate::nodes::same_node(m, &now),
+                    _ => false,
+                };
+                if replaced {
+                    let causes: Vec<&str> = causes.iter().map(String::as_str).collect();
+                    r = results::from_status(422, status_reason.as_deref(), &causes, true);
+                }
+            }
             let conflict = matches!(
                 &r,
                 ExecResult::Error {
