@@ -111,7 +111,19 @@ pub struct ApprovalCard {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuardStatus {
     pub ready: bool,
+    /// The recovery-mode finding (`chain_broken`, `anchor_unreadable`, `anchor_missing`,
+    /// `state_reset_unconfirmed`, `clock_ahead`; DESIGN.md section 7), `None` outside recovery mode.
     pub recovery_mode: Option<String>,
+    /// What the finding was, in words.
+    #[serde(default)]
+    pub recovery_detail: Option<String>,
+    /// Why Guard is not ready outside recovery mode (the genesis record not yet anchored, a log that
+    /// cannot be written).
+    #[serde(default)]
+    pub not_ready: Option<String>,
+    /// The head the in-cluster anchor was last seen to hold (`None` with `audit.anchor: none`).
+    #[serde(default)]
+    pub anchored: Option<AnchorHead>,
     pub stop: bool,
     pub stop_configmap: Option<String>,
     pub freeze_until: Option<String>,

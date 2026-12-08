@@ -13,7 +13,7 @@ use crate::notifier::{Notifier, Notify};
 use async_trait::async_trait;
 use guard_core::policy::Policy;
 use guard_core::reason::Mode;
-use guard_kube::kube_cluster::KubeCluster;
+use guard_kube::kube_cluster::{ConfigMapAnchor, KubeCluster};
 use guard_kube::rbac::RbacSpec;
 use guard_kube::{Anchor, Cluster, NoAnchor};
 use std::net::SocketAddr;
@@ -125,12 +125,11 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
             );
             Arc::new(NoAnchor)
         }
-        AnchorKind::Configmap => {
-            return Err(
-                "audit.anchor: configmap is experimental and not enabled in this build; use none"
-                    .into(),
-            );
-        }
+        AnchorKind::Configmap => Arc::new(ConfigMapAnchor::new(
+            kube.client.clone(),
+            &cfg.guard_namespace,
+            &kube.expected_rbac.anchor_configmap,
+        )),
     };
 
     let notify: Option<Arc<dyn Notify>> = match &cfg.notifier {

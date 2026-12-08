@@ -92,6 +92,9 @@ impl MockApi {
         GuardStatus {
             ready: true,
             recovery_mode: None,
+            recovery_detail: None,
+            not_ready: None,
+            anchored: None,
             stop: false,
             stop_configmap: None,
             freeze_until: None,

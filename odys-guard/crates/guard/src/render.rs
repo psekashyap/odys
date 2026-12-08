@@ -139,12 +139,27 @@ pub fn short_hash(h: &str) -> String {
 /// `guard status` and the answers of stop, resume, freeze and unfreeze.
 pub fn guard_status(s: &GuardStatus) -> String {
     let mut out = String::new();
-    let ready = match (&s.recovery_mode, s.ready) {
-        (Some(m), _) => format!("RECOVERY MODE: {m}"),
-        (None, true) => "ready".into(),
-        (None, false) => "not ready".into(),
+    let ready = match (&s.recovery_mode, s.ready, &s.not_ready) {
+        (Some(m), _, _) => format!(
+            "RECOVERY MODE ({m}): {}",
+            s.recovery_detail.as_deref().unwrap_or("see the logs")
+        ),
+        (None, true, _) => "ready".into(),
+        (None, false, Some(why)) => format!("not ready: {why}"),
+        (None, false, None) => "not ready".into(),
     };
     out.push_str(&format!("guard: {ready}\n"));
+    match s.recovery_mode.as_deref() {
+        Some("anchor_unreadable") => out.push_str(
+            "  Guard grants nothing until it reads the anchor: restore Guard's access to \
+             guard-anchor and restart Guard (guard audit accept-loss is refused meanwhile)\n",
+        ),
+        Some(_) => out.push_str(
+            "  Guard grants nothing: inspect the log, then run guard audit accept-loss \
+             (it keeps what verifies, voids unanchored grants and sets STOP)\n",
+        ),
+        None => {}
+    }
     out.push_str(&format!(
         "STOP: {}{}\n",
         if s.stop { "ENGAGED" } else { "off" },
@@ -175,12 +190,16 @@ pub fn guard_status(s: &GuardStatus) -> String {
         }
     ));
     out.push_str(&format!(
-        "audit head: {}  anchor: {}\n",
+        "audit head: {}  anchor: {}{}\n",
         s.head
             .as_ref()
             .map(ToString::to_string)
             .unwrap_or_else(|| "none".into()),
-        s.anchor
+        s.anchor,
+        s.anchored
+            .as_ref()
+            .map(|a| format!(" at {a}"))
+            .unwrap_or_default()
     ));
     out.push_str(&format!("pending approvals: {}\n", s.pending));
     out.push_str(&format!("policy: {}\n", s.policy_sha256));
@@ -216,5 +235,43 @@ mod tests {
         assert!(out.contains("\\u{202E}evil"));
         assert!(out.ends_with("\nnext"));
         assert_eq!(sanitize_text("a\nb", false), "a\\u{000A}b");
+    }
+
+    fn status() -> GuardStatus {
+        serde_json::from_value(serde_json::json!({
+            "ready": true, "recovery_mode": null, "stop": false, "stop_configmap": null,
+            "freeze_until": null, "mode": "enforce", "admission_validation_actions": ["Deny"],
+            "admission_observing_only": false, "head": {"seq": 7, "hash": "sha256:ab"},
+            "anchor": "configmap", "pending": 0, "policy_sha256": "sha256:00"
+        }))
+        .expect("an older status without the anchor fields still parses")
+    }
+
+    #[test]
+    fn status_names_the_recovery_finding_and_the_exit() {
+        let mut s = status();
+        s.ready = false;
+        s.recovery_mode = Some("anchor_missing".into());
+        s.recovery_detail = Some("the anchor names 9:sha256:cd".into());
+        let out = guard_status(&s);
+        assert!(out.contains("RECOVERY MODE (anchor_missing): the anchor names 9:sha256:cd"));
+        assert!(out.contains("guard audit accept-loss"));
+        s.recovery_mode = Some("anchor_unreadable".into());
+        assert!(guard_status(&s).contains("restore Guard's access to guard-anchor"));
+    }
+
+    #[test]
+    fn status_shows_not_ready_and_the_anchored_head() {
+        let mut s = status();
+        s.anchored = Some(guard_audit::AnchorHead {
+            seq: 5,
+            hash: "sha256:ef".into(),
+        });
+        assert!(guard_status(&s).contains("anchor: configmap at 5:sha256:ef"));
+        s.ready = false;
+        s.not_ready = Some("the genesis record could not be anchored".into());
+        assert!(
+            guard_status(&s).contains("guard: not ready: the genesis record could not be anchored")
+        );
     }
 }
