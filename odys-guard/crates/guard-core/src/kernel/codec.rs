@@ -162,6 +162,27 @@ pub fn recorded_params(req: &ValidatedRequest, flag: &mut bool) -> (Value, Optio
     }
 }
 
+/// The params of an unknown action as recorded (API.md section 16): the redacted value itself when its
+/// JSON is at most [`limits::UNKNOWN_PARAMS_BYTES`], otherwise
+/// `{"truncated": <first bytes of the JSON text>, "bytes": <full length>, "sha256": <of the full text>}`.
+/// The action hash is taken over the full redacted value before this cap.
+pub fn cap_unknown_params(v: Value) -> Value {
+    let text = guard_audit::canonical::to_canonical_string(&v).unwrap_or_else(|_| v.to_string());
+    let max = crate::request::limits::UNKNOWN_PARAMS_BYTES;
+    if text.len() <= max {
+        return v;
+    }
+    let mut cut = max;
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    json!({
+        "truncated": &text[..cut],
+        "bytes": text.len(),
+        "sha256": guard_audit::sha256_tagged(text.as_bytes()),
+    })
+}
+
 pub fn action_str(sel: &ActionSel) -> String {
     match sel {
         ActionSel::Known { name } => name.as_str().to_string(),

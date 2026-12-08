@@ -2,7 +2,8 @@
 
 use super::buckets::{buckets_for, level_at};
 use super::codec::{
-    action_str, reasons_to_wire, recorded_params, redacted, redacted_str, target_json, target_wire,
+    action_str, cap_unknown_params, reasons_to_wire, recorded_params, redacted, redacted_str,
+    target_json, target_wire,
 };
 use super::gates::{Gates, Judgement, Outcome, snapshot_matches};
 use super::{
@@ -148,6 +149,11 @@ impl Kernel {
                 Received::Conflict
             };
         }
+        // The hash covers the full redacted params; the record keeps at most 1 KiB of an unknown one.
+        let params = match req.action {
+            ActionSel::Unknown { .. } => cap_unknown_params(params),
+            ActionSel::Known { .. } => params,
+        };
         let principal = req.principal.to_string();
         if let Some(e) = self.state.actions.values().find(|e| {
             e.principal == principal && e.action_hash == hash && e.step == Step::AwaitingApproval
@@ -754,7 +760,8 @@ impl Kernel {
             before,
             outcome_window: common.outcome_window,
             compensate: common.compensate == crate::policy::Compensate::Auto
-                && name.compensation().is_some(),
+                && name.compensation().is_some()
+                && crate::preconditions::has_compensation(&mutation),
         };
         Committed::Start {
             record: Box::new(self.body(

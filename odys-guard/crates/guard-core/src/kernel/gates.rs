@@ -7,7 +7,7 @@ use super::freeze_covers;
 use super::state::State;
 use crate::action::{ActionName, SYSTEM_NAMESPACES, Target, TargetKey};
 use crate::policy::{BlockOrApproval, Policy, Tier};
-use crate::preconditions::{Findings, LiveFacts, live_checks, static_checks};
+use crate::preconditions::{Findings, LiveFacts, live_checks_result, static_checks};
 use crate::reason::{Reason, ReasonCode as C};
 use crate::request::{ActionSel, EvidenceCheck, TargetSel, ValidatedRequest};
 use crate::snapshot::{Snapshot, SnapshotResult, StopRead, TargetState};
@@ -470,7 +470,7 @@ impl Gates<'_> {
             && let Some(replicas) = live.owner_replicas
         {
             let pct = self.policy.actions.delete_pod.max_percent_of_owner;
-            let allowed = (replicas.max(0).saturating_mul(pct) + 99) / 100;
+            let allowed = crate::preconditions::owner_disruption_limit(replicas, pct);
             let mine: Vec<_> = in_window
                 .iter()
                 .filter(|s| &s.target_key == key && s.action == ActionName::DeletePod.as_str())
@@ -541,13 +541,9 @@ impl Gates<'_> {
         };
         // The snapshot is read before the stages are judged; the live facts give the target key
         // (for delete_pod, the owning workload).
-        let complete = match snapshot {
-            Some(SnapshotResult::Complete { snapshot }) if snapshot_matches(target, snapshot) => {
-                Some(snapshot)
-            }
-            _ => None,
-        };
-        let live = complete.map(|s| live_checks(self.policy, name, params, evidence, s, self.now));
+        // An incomplete snapshot, or one of another object, is `precondition_unknown` (stage 4).
+        let live = snapshot
+            .map(|s| live_checks_result(self.policy, target, name, params, evidence, s, self.now));
         let key = live
             .as_ref()
             .and_then(|(_, lf)| lf.target_key.clone())
@@ -588,47 +584,18 @@ impl Gates<'_> {
         }
 
         // Stage 4.
-        let (found, lf) = match (snapshot, live) {
-            (_, Some(pair)) => pair,
-            (Some(SnapshotResult::Incomplete { what }), None) => {
-                return refuse(
-                    Outcome::Block,
-                    vec![
-                        Reason::new(C::PreconditionUnknown, "the live state could not be read")
-                            .detail(json!({"reason": "snapshot_incomplete", "what": what})),
-                    ],
-                    approval,
-                    None,
-                    Some(key),
-                    None,
-                );
-            }
-            (Some(SnapshotResult::Complete { .. }), None) => {
-                return refuse(
-                    Outcome::Block,
-                    vec![
-                        Reason::new(C::PreconditionUnknown, "the snapshot is not of the target")
-                            .detail(json!({"reason": "snapshot_mismatch"})),
-                    ],
-                    approval,
-                    None,
-                    Some(key),
-                    None,
-                );
-            }
-            (None, None) => {
-                return refuse(
-                    Outcome::Block,
-                    vec![
-                        Reason::new(C::PreconditionUnknown, "no live state was read")
-                            .detail(json!({"reason": "no_snapshot"})),
-                    ],
-                    approval,
-                    None,
-                    Some(key),
-                    None,
-                );
-            }
+        let Some((found, lf)) = live else {
+            return refuse(
+                Outcome::Block,
+                vec![
+                    Reason::new(C::PreconditionUnknown, "no live state was read")
+                        .detail(json!({"reason": "no_snapshot"})),
+                ],
+                approval,
+                None,
+                Some(key),
+                None,
+            );
         };
         let Findings {
             deny,
