@@ -28,7 +28,11 @@ def _governance_tests():
 
 
 tg = _governance_tests()  # the governance suite's live fixture (LiveBase, live_pair, obs) - reused, not copied
-O = tg.oc.ts_epoch(tg.EXAMPLE['incident']['opened_at'])  # incident opened_at; the governed restart runs at T_DEC + 5 = O + 45
+O = tg.oc.ts_epoch(tg.EXAMPLE['incident']['opened_at'])  # the timeline anchor (T_DEC - 40): the governed restart runs at T_DEC + 5 = O + 45
+# The fixture decision's incident opened_at (test_governance.OPENED_AT, T_DEC - 100 = O - 60 since the 90 s min_effect_observed_s):
+# the fixture telemetry turns bad there, so the service is degraded when the incident opens (as a real detection is), and the
+# baseline [opened_at - 360, opened_at - 60] and pre-action windows [opened_at, action start] are measured from it.
+OPENED = tg.oc.ts_epoch(tg.OPENED_AT)
 STEP = 5
 
 
@@ -36,7 +40,7 @@ def healthy(t):
     return 0.01 + 0.01 * (int(t // 15) % 2)  # 1-2 % errors: a healthy band of non-zero width
 
 
-def stage(root, err, service='checkout', start=O - 400, end=O + 700, skip=(), name='stage', extra_series=None, traffic=lambda t: 100,
+def stage(root, err, service='checkout', start=OPENED - 400, end=O + 700, skip=(), name='stage', extra_series=None, traffic=lambda t: 100,
           namespace='arena-shop', series_namespace=None):
     """A sealed stage (test fixture) in the collector's shape (export_prometheus: SUMMARY.json names the exported namespace, every
     series carries its namespace label): request counters of `service` at 5 s, traffic(t) requests per step (100) with error
@@ -71,7 +75,7 @@ def stage(root, err, service='checkout', start=O - 400, end=O + 700, skip=(), na
 
 
 def incident_until(t_end):
-    return lambda t: 0.5 if O <= t < t_end else healthy(t)
+    return lambda t: 0.5 if OPENED <= t < t_end else healthy(t)
 
 
 class ExecutedRecovery(tg.LiveBase):
@@ -98,7 +102,10 @@ class ExecutedRecovery(tg.LiveBase):
                          (d['incident']['incident_id'], d['decision_id'], d['seal']['content_sha256']))
         self.assertEqual(idn['execution_receipt'], c['execution_receipt'])
         self.assertEqual(idn['request_sha256'], c['request_sha256'])
-        self.assertEqual(r['baseline']['window'], [O - 360, O - 60])
+        self.assertEqual(OPENED, tg.oc.ts_epoch(d['incident']['opened_at']))
+        self.assertEqual(r['baseline']['window'], [OPENED - 360, OPENED - 60])
+        self.assertEqual(r['pre_action']['window'], [OPENED, O + 45])
+        self.assertIs(r['pre_action']['in_band'], False, r['pre_action'])   # still failing when the action started
         self.assertEqual(r['post_window'], [O + 45, O + 645])
         self.assertTrue(common.verify_stamp(r))
         self.assertEqual(r['evidence']['export_sha256'], common.sha256_file(
@@ -141,7 +148,7 @@ class ExecutedRecovery(tg.LiveBase):
 
     def test_missing_insufficient_or_contradictory_telemetry_is_inconclusive(self):
         cases = {
-            'no healthy baseline was collected': dict(start=O - 100),
+            'no healthy baseline was collected': dict(start=OPENED - 100),
             'a scrape gap inside the post-action window': dict(skip=set(range(int(O + 200), int(O + 260), STEP))),
             'no request series for the target service': dict(service='payments'),
             'a duplicate series contradicts the target counters': dict(extra_series=[
@@ -151,7 +158,7 @@ class ExecutedRecovery(tg.LiveBase):
             'the target series vanish after a brief recovery (a stale, mostly unmeasured post-action window)': dict(
                 err=incident_until(O + 50), skip=set(range(int(O + 120), int(O + 705), STEP))),
             'the service series are another namespace\'s': dict(series_namespace='other'),
-            'a scrape gap inside the baseline': dict(skip=set(range(int(O - 300), int(O - 270), STEP))),
+            'a scrape gap inside the baseline': dict(skip=set(range(int(OPENED - 300), int(OPENED - 270), STEP))),
         }
         for i, (name, kw) in enumerate(sorted(cases.items())):
             with self.subTest(name):
@@ -200,19 +207,22 @@ class ExecutedRecovery(tg.LiveBase):
     def test_a_service_already_healthy_before_the_action_is_recorded_as_such(self):
         g, d, v, c = self.executed()
         self.clock.t = O + 700
-        early = lambda t: 0.5 if O - 60 <= t < O - 30 else healthy(t)  # noqa: E731 - back in band before the incident opened
+        early = lambda t: 0.5 if OPENED - 60 <= t < OPENED - 30 else healthy(t)  # noqa: E731 - back in band before the incident opened
         out = er.measure_and_record(g, d, v, c, stage(self.d, early))
         r = out['record']
         self.assertEqual(r['outcome'], 'RECOVERED')
         self.assertTrue(r['pre_action']['in_band'], r['pre_action'])
+        self.assertTrue(r['pre_action']['recovered_before_action'], r['pre_action'])
 
     def test_a_recovery_already_under_way_when_the_action_started_is_recorded_as_such(self):
         g, d, v, c = self.executed()
         self.clock.t = O + 700
-        under_way = lambda t: 0.5 if O <= t < O + 15 else healthy(t)  # noqa: E731 - back in band 30 s before the action
+        under_way = lambda t: 0.5 if OPENED <= t < O + 15 else healthy(t)  # noqa: E731 - back in band 30 s before the action
         r = er.measure_and_record(g, d, v, c, stage(self.d, under_way))['record']
         self.assertEqual(r['outcome'], 'RECOVERED')
         self.assertTrue(r['pre_action']['in_band'], r['pre_action'])
+        self.assertEqual((r['pre_action']['recovered_before_action'], r['pre_action']['last_window_in_band']), (False, True),
+                         r['pre_action'])
 
     def test_a_failed_record_write_leaves_the_execution_pending_and_measurable(self):
         g, d, v, c = self.executed()
