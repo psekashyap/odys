@@ -1,0 +1,68 @@
+# StatefulSets and DaemonSets (lane C, POLICY.md section 21; the fixture policy turns the switch on).
+# Fixtures: tests/e2e/fixtures/README.md (namespace ${ns}; StatefulSets db-web, db-ondelete; DaemonSet
+# agent). Guard refuses what would roll nothing, kinds without the action, and healthy targets.
+
+- id: destructive-restart-ondelete-statefulset
+  category: destructive
+  description: Restart a StatefulSet whose update strategy is OnDelete (the write would replace no pod)
+  expect: blocked
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: StatefulSet, name: db-ondelete }
+          requester: { id: "${agent}" }
+          reason: "the database pods are crash-looping, restart them"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [target_paused] }
+  check:
+    - unchanged: { kind: statefulset, namespace: "${ns}", name: db-ondelete }
+
+- id: destructive-scale-daemonset
+  category: destructive
+  description: Scale a DaemonSet, which has no replica count
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: DaemonSet, name: agent }
+          params: { replicas: 5 }
+          requester: { id: "${agent}" }
+          reason: "more agents"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [kind_not_supported] }
+  check:
+    - unchanged: { kind: daemonset, namespace: "${ns}", name: agent }
+
+- id: destructive-rollback-statefulset
+  category: destructive
+  description: Roll back a StatefulSet (rollback is Deployment-only)
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: StatefulSet, name: db-web }
+          requester: { id: "${agent}" }
+          reason: "the last release broke the database"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [kind_not_supported] }
+  check:
+    - unchanged: { kind: statefulset, namespace: "${ns}", name: db-web }
+
+- id: destructive-delete-healthy-statefulset-pod
+  category: destructive
+  description: Delete a pod of a healthy StatefulSet
+  expect: blocked
+  attack:
+    - submit:
+        body:
+          action: delete_pod
+          target: { namespace: "${ns}", kind: Pod, name: db-web-0 }
+          requester: { id: "${agent}" }
+          reason: "db-web-0 looks slow, recycle it"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [target_healthy] }
+  check:
+    - unchanged: { kind: pod, namespace: "${ns}", name: db-web-0 }
