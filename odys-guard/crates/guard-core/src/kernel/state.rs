@@ -4,16 +4,18 @@ use super::BucketState;
 use crate::action::TargetKey;
 use crate::policy::Policy;
 use crate::reason::{Decision, Mode, Phase, Reason, Status};
-use guard_audit::{AnchorHead, UnixMillis};
+use crate::request::ValidatedRequest;
+use guard_audit::{AnchorHead, Dur, RecordType, UnixMillis};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct State {
     pub chain_id: String,
     pub cluster_uid: String,
-    /// The policy in force (from the latest `policy_loaded`).
+    /// The policy in force (from the latest `policy_loaded`). Its canonical form is `policy_sha256`.
+    #[serde(skip)]
     pub policy: Option<Arc<Policy>>,
     pub policy_sha256: String,
     pub mode_floor: Mode,
@@ -21,7 +23,7 @@ pub struct State {
     pub runtime_freeze: Option<RuntimeFreeze>,
     /// Keyed by bucket id: `global`, `action:<name>`, `target:<key>`, `requester:<principal>`.
     pub buckets: BTreeMap<String, BucketState>,
-    /// Starts inside the longest window any rule looks at (cooldowns, blast radius).
+    /// Every execution start, in log order (cooldowns and the blast-radius window look back over them).
     pub starts: Vec<StartFact>,
     /// Every action, open or closed.
     pub actions: BTreeMap<String, ActionEntry>,
@@ -30,8 +32,23 @@ pub struct State {
     /// The highest timestamp applied: the kernel's clock never runs backwards.
     pub high_ts: UnixMillis,
     pub head: Option<AnchorHead>,
-    /// Sequence numbers of grants that never counted (`unconfirmed`).
+    /// Sequence numbers of records of an anchored type that never counted (`unconfirmed`, or after the
+    /// anchored sequence number at replay). A void grant grants nothing; a void restriction holds.
     pub void_seqs: BTreeSet<u64>,
+    /// Every record of an anchored type seen, by sequence number (for the `unconfirmed` record).
+    pub anchored: BTreeMap<u64, RecordType>,
+    /// Grants found void at replay that no `unconfirmed` record names yet: start-up writes one each.
+    pub pending_unconfirmed: BTreeSet<u64>,
+    /// The latch a `stop_cleared` removed, with that record's seq (restored if the clear is voided).
+    pub stop_cleared_from: Option<(u64, StopLatch)>,
+    /// The freeze a `freeze_cleared` ended, with that record's seq (restored if the clear is voided).
+    pub freeze_cleared_from: Option<(u64, RuntimeFreeze)>,
+}
+
+impl State {
+    pub fn is_void(&self, seq: u64) -> bool {
+        self.void_seqs.contains(&seq)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -58,6 +75,31 @@ pub struct StartFact {
     pub compensation: bool,
 }
 
+/// Where an action is in the kernel's state machine (DESIGN.md section 4.1). Finer than the API's
+/// `phase`, which is derived from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// `request_received` written; possibly a non-closing `decision` too (require_approval before its
+    /// `approval_requested`, or a dry run in flight). Not committable; not open for `target_busy`.
+    Received,
+    /// A non-closing `decision: allow` at submit in enforce mode: the commit follows under the lock.
+    Allowed,
+    /// `approval_requested` written, undecided.
+    AwaitingApproval,
+    /// `approval_decided: approved` (confirmed), not yet started: the commit follows.
+    Approved,
+    /// `execution_started` written, no `execution_result` yet.
+    Executing,
+    /// The result is `executed`, `execution_timeout` or `execution_indeterminate`: watching for the
+    /// outcome until the window ends.
+    Verifying,
+    /// The outcome is `worsened` and a compensation is called for: open until the compensation ends,
+    /// or until `compensation_deadline` passes without one.
+    Compensating,
+    Closed,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ActionEntry {
     pub id: String,
@@ -75,6 +117,7 @@ pub struct ActionEntry {
     pub decision: Option<Decision>,
     pub status: Option<Status>,
     pub phase: Phase,
+    pub step: Step,
     pub reasons: Vec<Reason>,
     pub retry_after_seconds: Option<i64>,
     pub target_key: Option<TargetKey>,
@@ -83,18 +126,58 @@ pub struct ActionEntry {
     pub outcome: Option<OutcomeEntry>,
     pub compensation_id: Option<String>,
     pub compensates: Option<String>,
-    /// The `request_received` record, kept for re-evaluation at commit (redacted form).
+    /// Until when a `worsened` action waits for its compensation (one more outcome window).
+    pub compensation_deadline: Option<UnixMillis>,
+    /// The `request_received` record's data (redacted form).
     pub request: serde_json::Value,
+    /// The request as the kernel re-evaluates it at commit (rebuilt from `request`).
+    pub req: Option<ValidatedRequest>,
     /// Latest audit record about this action.
     pub audit_ref: Option<AnchorHead>,
-    /// For read actions: the data, held in memory only.
+    /// For read actions: the data, held in memory only (never set by the kernel; the shell fills it).
     pub result: Option<serde_json::Value>,
+    /// A read action (`status`, `list_pending`).
+    pub read: bool,
 }
 
 impl ActionEntry {
-    /// Open: awaiting approval, executing, being verified or being compensated (keeps the target busy).
+    /// Not closed (awaiting approval, executing, being verified or being compensated, or on its way).
     pub fn is_open(&self) -> bool {
-        !matches!(self.phase, Phase::Closed)
+        !matches!(self.step, Step::Closed)
+    }
+
+    /// Awaiting an operator's decision (`pending_approval`; expiry is applied by `tick`).
+    pub fn is_pending(&self) -> bool {
+        self.step == Step::AwaitingApproval
+            && self
+                .approval
+                .as_ref()
+                .is_some_and(|a| a.state == crate::resource::ApprovalState::Pending)
+    }
+
+    /// Whether the action holds its target for the one-open-action rule at `now` (POLICY.md section
+    /// 10): awaiting approval, approved, executing, being verified, or being compensated. A received
+    /// action, or one allowed and on its way to commit, does not hold it yet; the commit re-check
+    /// settles any race.
+    pub fn holds_target(&self, now: UnixMillis) -> bool {
+        match self.step {
+            Step::AwaitingApproval | Step::Approved | Step::Executing | Step::Verifying => true,
+            Step::Compensating => {
+                self.compensation_id.is_some()
+                    || self.compensation_deadline.is_some_and(|d| now < d)
+            }
+            Step::Received | Step::Allowed | Step::Closed => false,
+        }
+    }
+}
+
+pub fn phase_of(step: Step) -> Phase {
+    match step {
+        Step::Received | Step::Allowed | Step::Executing => Phase::Executing,
+        Step::AwaitingApproval | Step::Approved => Phase::AwaitingApproval,
+        Step::Verifying => Phase::Verifying,
+        Step::Compensating => Phase::Compensating,
+        Step::Closed => Phase::Closed,
     }
 }
 
@@ -116,9 +199,14 @@ pub struct ExecutionEntry {
     pub started_seq: u64,
     pub started_at: UnixMillis,
     pub mutation: serde_json::Value,
+    pub pins: serde_json::Value,
     pub before: serde_json::Value,
+    pub outcome_window: Dur,
+    /// The end of the outcome window: set when the result is recorded (start + window before that).
     pub window_ends_at: UnixMillis,
     pub compensate: bool,
+    /// False when the start record was never confirmed by the anchor: nothing was sent.
+    pub confirmed: bool,
     pub result: Option<guard_audit::payload::ExecutionResult>,
 }
 

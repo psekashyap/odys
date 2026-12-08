@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 552c29f8c553af243181fb29e26765cc624b12e8ada72ca22866fe72eed29cb2 # shrinks to ops = [FreezeSet(1)]
+cc 5ea8f8f8a5becfbb925d04534bdae3ed8925b690ae4dc4fb8fef856a8b8d026f # shrinks to ops = [FreezeSet(1), FreezeClear, FreezeSet(1), FailNextAnchor, FreezeClear]

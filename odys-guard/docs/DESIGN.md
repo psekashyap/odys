@@ -226,6 +226,157 @@ Rules the kernel obeys by construction:
   and `detail.reason: stop_unreadable`. Restrictions go the other way: setting STOP, setting a freeze
   and denying an approval take effect whether or not their anchor write succeeds.
 
+### 4.1 Kernel state machine as built
+
+This section describes the kernel in `guard-core/src/kernel/` as it is implemented. Where it is more
+specific than the rest of section 4, this section describes the code.
+
+**One transition.** `Kernel::apply(&Record)` is the only function that changes state. Every step
+function (`receive`, `evaluate`, `decide`, `commit`, `applied`, `observed`, `tick`, `recover`, ...) is a
+pure function of `(&self, inputs, now)` and returns the record bodies to write. The shell seals and
+appends each body, fsyncs it, anchors it when its type is anchored, and then applies the written record.
+Replay at start-up is `apply` over the whole log, so the live state and the replayed state are equal by
+construction. The property tests check this equality on every sequence they generate. Time is
+`max(now, high_ts)`, where `high_ts` is the highest record timestamp applied so far.
+
+**The shell's contract.**
+
+- It applies every record it writes, in log order.
+- When the anchor write fails for a grant (`approval_decided` with `approved: true`, `stop_cleared` or
+  `freeze_cleared`), it writes `Kernel::unconfirmed(seq)` next, before it releases the lock, and applies
+  that record too. Applying `unconfirmed` voids the grant and undoes it if it was applied.
+- An `execution_started` is always applied, and its debits stand. When its anchor write fails, the shell
+  writes `Kernel::applied` with `anchor_unavailable` and sends nothing. The execution is then marked
+  `confirmed: false`.
+
+**Replay.** `Kernel::replay(records, anchored_seq)` first checks that the log starts with `genesis` and
+that sequence numbers are contiguous. It then marks as void:
+
+- every seq that an `unconfirmed` record names;
+- with `Some(anchored_seq)`, every anchored grant after `anchored_seq`. These grants are also listed in
+  `pending_unconfirmed`, and `recover` writes an `unconfirmed` record for each.
+
+A void grant grants nothing: it is skipped at apply and leaves the same bookkeeping as the live revert. A
+void restriction (`stop_set`, `freeze_set`, `state_reset`, a denial) is honoured. A void
+`execution_started` is applied with `confirmed: false`. Phase 1 passes `anchored_seq: None`.
+
+**State variables** (`State`, serialisable apart from the parsed policy):
+
+| variable | meaning |
+|---|---|
+| `chain_id`, `cluster_uid` | From `genesis`. `cluster_uid` enters every action hash. |
+| `policy`, `policy_sha256`, `mode_floor` | From the latest `policy_loaded`. Without one, the built-in default applies. |
+| `stop` | The STOP latch `{by, since}`. |
+| `runtime_freeze` | `{by, until}`. A second `freeze_set` can only extend it. |
+| `buckets` | Bucket id to `{level, last}`. A bucket that was never debited is full. Levels are clamped to capacity when a policy is loaded. |
+| `starts` | One fact per execution start: action, target key, namespace, pods affected, time, cooldown. Used for cooldowns and the windowed blast radius. |
+| `actions` | Action id to `ActionEntry`: the redacted request, the hash, the decision, the status, `step`, the approval, the execution, the outcome and the compensation links. |
+| `idempotency` | Digest to `(action id, action hash)`. Kept for 24 hours. |
+| `high_ts`, `head` | The latest record time and the chain head. `head` is shown as `audit_ref`. |
+| `anchored`, `void_seqs`, `pending_unconfirmed` | Seqs of anchored records with their types, void seqs, and grants after the anchor that still need an `unconfirmed` record. |
+| `stop_cleared_from`, `freeze_cleared_from` | The latch or freeze that the latest clear removed, so that `unconfirmed` can restore it. |
+
+**Per-action states** (`Step`; the API's `phase` is derived from it):
+
+| step | phase | holds the target |
+|---|---|---|
+| `Received` | `executing` | no |
+| `Allowed` (auto, judged at submit, commit next) | `executing` | no |
+| `AwaitingApproval` | `awaiting_approval` | yes |
+| `Approved` (granted and confirmed, not yet committed) | `awaiting_approval` | yes |
+| `Executing` (`execution_started` written) | `executing` | yes |
+| `Verifying` (result recorded, outcome window open) | `verifying` | yes |
+| `Compensating` (`worsened`, compensation due or running) | `compensating` | yes, while the compensation runs or until the compensation deadline |
+| `Closed` | `closed` | no |
+
+**Transitions.** Each transition is caused by applying one record. The guard is what the step function
+checks before it returns that record. `apply` checks the starred guards again, so a forged or replayed
+record changes nothing.
+
+| from | record | guard | to |
+|---|---|---|---|
+| (none) | `request_received` | `receive`: hash; idempotency hit (`Replay`, `Conflict`) and an identical pending action (`DuplicatePending`) return without a record | `Received` (status hidden) |
+| `Received` | `decision` (stage `submit`, closing) | `evaluate`: stages 2 to 5 of POLICY.md section 20 deny or block; or shadow mode; or a pending limit | `Closed` (`denied` or `blocked`) |
+| `Received` | `decision` (submit, `allow`, not closing) | auto tier, every gate passes, mode `enforce` | `Allowed` |
+| `Received` | `decision` (submit, `require_approval`) then `approval_requested` | an approval rule holds, the pending limits are not reached; pins and `expires_at = t + ttl` are recorded | `AwaitingApproval` |
+| `Received` | `decision` (submit, not closing), then `decision` (stage `dry_run`, closing) | mode `dry_run`: the mutation is planned and sent with `dryRun=All` | `Closed` (`blocked`, `dry_run`) |
+| `AwaitingApproval` | `approval_decided` approved | `decide`, and at apply*: the principal is an operator and not the requester, `shown_hash` equals the action hash, the action is pending and unexpired | `Approved` (`Pending` again if the grant is void) |
+| `AwaitingApproval` | `approval_decided` denied | the same guards*, except that a denial needs no hash | `Closed` (`denied`, `approval_denied`) |
+| `AwaitingApproval`, `Approved` | `approval_expired` | `tick`: `t >= expires_at` and not consumed | `Closed` (`blocked`, `approval_expired`) |
+| `Allowed`, `Approved` | `decision` (stage `commit`, closing) | `commit`: a gate fails on the current policy and a fresh snapshot (STOP latch or ConfigMap, freeze, busy, cooldowns, budgets, blast window, live preconditions, mode); or the approval was voided, expired or is unusable; or an auto action now needs approval (`approval_now_required`); or the pins differ (`target_changed`); or the mutation cannot be planned | `Closed` (`blocked` or `denied`) |
+| `Allowed`, `Approved` | `execution_started` (anchored) | every gate passes; the debits are computed at apply* and must equal the recorded `level_before` and be at least 1 | `Executing`; the approval is consumed; four buckets are debited; a start fact is added |
+| `Executing` | `execution_result` `executed`, `timeout` or `indeterminate` | `applied` or `interrupted_result` | `Verifying`, `window_ends_at = ts + window` |
+| `Executing` | `execution_result` `failed` | the same | `Closed` (`failed`); the debit and cooldown stand |
+| `Verifying` | `outcome` | `observed`; or `tick` after the window plus 60 s grace (`unknown`) | `Compensating` if `worsened`, the action has a compensation (scale, rollback, cordon), `compensate: auto` and it is not itself a compensation; otherwise `Closed` |
+| `Compensating` | `request_received` with `compensates` (principal `guard:compensation`) | `wants_compensation`: before the deadline, none yet | the original stays `Compensating`; the new action is `Received` |
+| new compensation | `decision` (commit, closing) or `execution_started` | `commit_compensation`: STOP, mode, tier `deny`, namespace, snapshot, and Guard's own change still in place; no budget, no cooldown, no approval | `Closed` (`blocked`), or `Executing`; the original is marked `compensated` |
+| any open | `decision` (stage `recovery`, `interrupted`) | `recover` | `Closed` (`blocked`) |
+| any | `unconfirmed` | the shell, after a failed anchor write, or `recover` | the grant named is void and undone |
+
+Records that are not about an action: `stop_set` and `state_reset` set the latch. `state_reset` also voids
+every unconsumed approval. `stop_cleared` clears the latch unless it is void. `freeze_set` sets or extends
+the freeze, and `freeze_cleared` clears it unless it is void. `policy_loaded` replaces the policy, clamps
+the buckets and records the mode floor. A `read` creates a closed entry with status `executed` or
+`denied` and `result: None`.
+
+**Recovery** (`recover(now)`, section 11) writes nothing itself. It returns a `RecoveryPlan`:
+
+- `unconfirmed` records for the grants in `pending_unconfirmed`;
+- `interrupted` for `Received` and `Allowed` actions, and for actions whose approval was voided;
+- `approval_expired` for actions that expired while Guard was down;
+- `commit_once` for an approval that was granted and confirmed but not yet used;
+- `indeterminate` for a confirmed start without a result (the shell reads the target, then calls
+  `interrupted_result`); an unconfirmed start is `interrupted` (`not_anchored`);
+- `resume_watch` for windows still open, and `outcome: unknown` for windows that passed;
+- `rejudge_worsened` for a compensation still inside its deadline.
+
+**Invariants checked by the property tests** (`tests/kernel_props.rs`; random sequences of requests,
+decisions, forged decision records, failed anchor writes, STOP, freezes, policy reloads, outcomes,
+compensations and time):
+
+1. Replaying the log reproduces the live state.
+2. No approval is used twice, and no action starts twice.
+3. The requester never approves its own action. Every approval used was decided by an `operator:`
+   principal that differs from the requester.
+4. Nothing starts while the STOP latch is set or the STOP ConfigMap is present or unreadable. No action
+   other than a compensation starts inside a policy freeze or a run-time freeze.
+5. Every bucket level stays within `[0, capacity]`.
+6. An action that required approval starts only on a confirmed `approval_decided` for the same action and
+   hash, made before the approval expired.
+7. A request that passed every gate at submit is refused at commit, with no debit, when any one gate fails
+   in between. The test covers the STOP latch, a present or unreadable ConfigMap, a run-time freeze, the
+   tier becoming `deny` or `approval`, the namespace or requester leaving the policy, a spent budget, a
+   busy target, a cooldown, an incomplete or mismatched snapshot, a missing target, and a target that is
+   now healthy.
+
+**Additions for the shell** (pure reads, no state change):
+
+- `action_hash_of(req)`: the hash that `receive` records. The engine passes it to `idempotency_digest`.
+- `snapshot_request(id)`: what to read before `evaluate` (target, ReplicaSet history for a rollback,
+  GitOps markers). `None` for reads, closed actions and actions already denied at stage 2.
+- `stop_configmap()`: the name of the STOP ConfigMap in the current policy.
+- `read_allowed(req, ctx)`: the gate for `status` and `list_pending`. `read(id, req, allowed, now)`
+  records the read.
+- `decide_rejected(id, operator, refusal, now)`: the `request_rejected` record for a refused decision.
+- `Evaluated::DryRun { record, mutation }`: in dry-run mode the decision record comes before the
+  `dryRun=All` request, and `finish_dry_run` closes the action.
+- `outcome_plan(id) -> OutcomePlan { target, ends_at, before, desired_after }` (for `delete_pod`, the
+  target is the owning workload) and `started_mutation(id)`. These serve the watcher and recovery.
+- `verified_view(id)`, `claimed_view(id)` and `live_gates(id, now)` for the approval card (section 6).
+  The verified block is built from Guard's own records. The claimed block is the redacted agent text,
+  with ANSI escapes, control characters and bidirectional controls stripped, and each string capped at
+  1 KiB. The live gates list what would refuse the commit now.
+- `ActionEntry::is_pending()`.
+
+**Choices made while building:**
+
+- A `worsened` action waits in `Compensating` for one more outcome window at most. After that its
+  target is free, so a worsened action without a compensation cannot block its target forever.
+- The params of an unknown action are hashed in full after redaction. The record keeps at most 1 KiB of
+  them: the prefix, the length and the SHA-256 of the full value (API.md section 16).
+- A decision record that the rules refuse (wrong principal, self-approval, wrong hash, not pending,
+  expired) is ignored at apply, even when it is well formed.
+
 ## 5. Request lifecycle
 
 ```

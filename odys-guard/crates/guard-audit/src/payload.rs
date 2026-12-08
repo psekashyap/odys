@@ -112,6 +112,14 @@ pub struct RequestReceived {
     /// The bucket / cooldown / busy key: `ns/Kind/name`, or `Node/name`. For `delete_pod` it is the
     /// owning workload; it is filled at the submit decision when the snapshot is known.
     pub mode: String,
+    /// For a known action whose params failed validation: the problems (`[{field, problem}]`), so that
+    /// replay and the submit evaluation refuse it with `invalid_params`. `params` then holds the params
+    /// as sent, redacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params_problems: Option<Value>,
+    /// For a compensating action (principal `guard:compensation`): the id of the action it undoes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compensates: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -302,6 +310,9 @@ pub struct Read {
     pub target: Option<TargetWire>,
     /// `executed` or `denied`.
     pub status: String,
+    /// Why a read was denied (empty when it was executed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<ReasonWire>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
