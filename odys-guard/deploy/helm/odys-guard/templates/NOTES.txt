@@ -1,0 +1,27 @@
+ODYS Guard is installed in namespace {{ .Release.Namespace }}.
+
+Agent listener: http{{ if .Values.server.agentTls.existingSecret }}s{{ end }}://{{ include "odys-guard.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.server.agentPort }}
+Admin listener: loopback only; reach it with
+  kubectl -n {{ .Release.Namespace }} port-forward deploy/{{ include "odys-guard.fullname" . }} {{ .Values.server.adminPort }}:{{ .Values.server.adminPort }}
+
+Allowed namespaces: {{ include "odys-guard.allowedNamespaces" . | fromJsonArray | join ", " | default "none" }}
+{{- if not .Values.tokens.existingSecret }}
+
+WARNING: tokens.existingSecret is empty, so no agent or operator can authenticate.
+{{- end }}
+{{- if .Values.admission.enabled }}
+{{- if not (has "Deny" .Values.admission.validationActions) }}
+
+WARNING: the admission policy guard-workloads.guard.odys.dev is only OBSERVING
+(validationActions [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]). It rejects nothing until you set
+admission.validationActions to [Deny] after a soak (SECURITY.md section 9).
+{{- end }}
+Protect a namespace:  kubectl label namespace <name> guard.odys.dev/protected=true
+{{- else }}
+
+WARNING: admission.enabled is false: nothing stops a leaked credential from bypassing Guard.
+{{- end }}
+
+STOP: kubectl -n {{ .Release.Namespace }} create configmap {{ .Values.stop.configmap }}
+Keep this namespace for administrators only: whoever can create pods, ServiceAccount tokens or
+ConfigMaps here can act as Guard or lift STOP.

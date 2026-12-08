@@ -188,10 +188,14 @@ pub fn run() -> ExitCode {
             };
             match guard_core::policy::load_policy_str(&text, &guard_namespace) {
                 Ok(p) => {
+                    for w in p.warnings() {
+                        eprintln!("warning: {w}");
+                    }
                     println!("valid: {}", guard_core::policy::policy_sha256(&p));
                     ExitCode::SUCCESS
                 }
                 Err(guard_core::policy::PolicyError::Invalid(problems)) => {
+                    // One problem per line, `path: problem` (POLICY.md section 19).
                     for p in problems {
                         eprintln!("{p}");
                     }

@@ -1,0 +1,155 @@
+{{- /*
+Guard's Kubernetes permissions, exactly the table of SECURITY.md section 4 ("Guard's Kubernetes
+permissions"). The Rust generator guard-kube/src/rbac.rs computes the same rules for the start-up
+self-check; keep the two equivalent.
+
+Each allowed namespace (policy.namespaces.allow), Role and RoleBinding "<fullname>":
+  apps        deployments, statefulsets, daemonsets          get, patch
+  apps        deployments/scale, statefulsets/scale          get, patch
+  apps        replicasets                                    list
+  core        pods                                           get, list (+ delete only when
+                                                             actions.delete_pod.evict is false)
+  core        pods/eviction                                  create
+  policy      poddisruptionbudgets                           list
+  autoscaling horizontalpodautoscalers                       list
+  core        events                                         create
+Guard's namespace, Role and RoleBinding "<fullname>-self":
+  core        configmaps  resourceNames [stop.configmap]     get
+  core        configmaps  resourceNames [guard-anchor]       get, update
+  core        events                                         create
+Cluster, ClusterRole and ClusterRoleBinding "<namespace>-<fullname>":
+  core        namespaces                                     get
+  core        nodes                                          get, list (+ patch only when cordon or
+                                                             uncordon is not deny)
+  authentication.k8s.io tokenreviews                         create, only with server.serviceAccountAuth
+
+Never granted: secrets, pods create, pods/exec, pods/attach, pods/portforward, pods/ephemeralcontainers,
+serviceaccounts/token, impersonate, RBAC or admissionregistration writes, any write to the policy
+ConfigMap or Guard's Deployment, configmap create/delete, any wildcard, delete on anything but pods
+(and that only with evict: false).
+*/ -}}
+{{- $fullname := include "odys-guard.fullname" . -}}
+{{- $sa := include "odys-guard.serviceAccountName" . -}}
+{{- $evict := eq (include "odys-guard.evict" .) "true" -}}
+{{- $root := . -}}
+{{- range $ns := (include "odys-guard.allowedNamespaces" . | fromJsonArray) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "odys-guard.labels" $root | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: {{ if $evict }}["get", "list"]{{ else }}["get", "list", "delete"]{{ end }}
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "odys-guard.labels" $root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $root.Release.Namespace }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-self
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ .Values.stop.configmap | quote }}]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["guard-anchor"]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-self
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-self
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "odys-guard.clusterName" . }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: {{ if eq (include "odys-guard.cordonEnabled" .) "true" }}["get", "list", "patch"]{{ else }}["get", "list"]{{ end }}
+{{- if .Values.server.serviceAccountAuth.enabled }}
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "odys-guard.clusterName" . }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "odys-guard.clusterName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}

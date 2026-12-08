@@ -1,0 +1,11 @@
+# A cluster where Argo CD still uses label tracking (its default before 3.0) needs an extra marker,
+# POLICY.md section 14. Every object whose Helm chart sets this label then counts as GitOps-owned.
+apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+namespaces:
+  allow: [shop]
+requesters:
+  - id: "agent:claude-code"
+gitops:
+  extra_markers:
+    - label: app.kubernetes.io/instance

@@ -1,0 +1,21 @@
+# The agent listener only. The admin listener binds to loopback in the pod and has no Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "odys-guard.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "odys-guard.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: agent
+      port: {{ .Values.server.agentPort }}
+      targetPort: agent
+      protocol: TCP

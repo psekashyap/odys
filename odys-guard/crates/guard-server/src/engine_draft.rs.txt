@@ -1,0 +1,1448 @@
+//! The engine: the shell around the kernel. Owns the log writer, the single action lock, the cluster and
+//! the anchor; carries out the write order record → fsync → anchor → effect; runs the outcome watcher
+//! and start-up recovery. Implements [`crate::api::GuardApi`].
+//!
+//! Locks (DESIGN.md sections 4 and 5):
+//! - the **writer lock** (`Shell::writer`, async) is held while a step function reads the kernel and its
+//!   records are appended, fsynced, anchored and applied. Every record goes through it, so the kernel
+//!   state a step function read is the state its records are applied to.
+//! - the **action lock** (`Shell::action`, async) is held from a commit's fresh snapshot to its
+//!   `execution_result`: one mutation at a time. STOP, freezes and approvals take only the writer lock,
+//!   so `guard stop` is never queued behind a slow API call; a commit re-reads STOP under the writer lock
+//!   in the same step that writes `execution_started`.
+//! - the kernel itself sits in a `std` `RwLock` and is only written by `apply`, so views (`get`, `list`,
+//!   `status`) never wait for the cluster.
+
+use crate::api::{
+    ApiError, ApprovalCard, GuardApi, GuardStatus, Submitted, VersionInfo,
+};
+use crate::notifier::{AlertKind, EventKind, NoopNotifier, NotificationEvent, Notify};
+use async_trait::async_trait;
+use guard_audit::payload;
+use guard_audit::{AnchorHead, Dur, LogWriter, Record, RecordBody, RecordType, UnixMillis};
+use guard_core::kernel::{
+    Committed, DecideRefusal, EvalCtx, Evaluated, Kernel, ListFilter, Received, RecoveryPlan,
+};
+use guard_core::mutation::{ExecResult, Mutation};
+use guard_core::policy::Policy;
+use guard_core::principal::Principal;
+use guard_core::reason::{Mode, Status};
+use guard_core::request::ValidatedRequest;
+use guard_core::resource::{ActionList, ActionResource};
+use guard_core::snapshot::{SnapshotResult, StopRead};
+use guard_core::verdict::{Sample, Verdict};
+use guard_kube::{Anchor, Cluster, ExecCtx};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tokio::sync::{Mutex, watch};
+
+/// The time source. Tests use a manual clock; Guard uses the system clock.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> UnixMillis;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> UnixMillis {
+        UnixMillis(jiff::Timestamp::now().as_millisecond())
+    }
+}
+
+/// What the engine needs besides the cluster, the anchor and the policy.
+#[derive(Clone, Debug)]
+pub struct EngineOptions {
+    pub state_dir: PathBuf,
+    pub guard_namespace: String,
+    /// `guard serve --mode`: can only make the policy's mode stricter.
+    pub mode_floor: Mode,
+    /// Outcome sampling interval (DESIGN.md section 10: ten seconds).
+    pub sample_interval: Dur,
+    /// How often approvals are expired and outcome windows closed.
+    pub tick_interval: Duration,
+    pub version: String,
+    pub admission_validation_actions: Vec<String>,
+    /// Where the policy came from (`file:<path>`, `builtin`), recorded in `policy_loaded`.
+    pub policy_source: String,
+    pub max_file_bytes: u64,
+}
+
+impl EngineOptions {
+    pub fn new(state_dir: impl Into<PathBuf>) -> Self {
+        EngineOptions {
+            state_dir: state_dir.into(),
+            guard_namespace: "odys-guard".into(),
+            mode_floor: Mode::Enforce,
+            sample_interval: Dur::secs(10),
+            tick_interval: Duration::from_secs(1),
+            version: env!("CARGO_PKG_VERSION").into(),
+            admission_validation_actions: Vec::new(),
+            policy_source: "builtin".into(),
+            max_file_bytes: guard_audit::writer::DEFAULT_MAX_FILE_BYTES,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error("audit log: {0}")]
+    Write(#[from] guard_audit::writer::WriteError),
+    #[error("kernel refused a written record: {0}")]
+    Apply(#[from] guard_core::kernel::ApplyError),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<EngineError> for ApiError {
+    fn from(e: EngineError) -> Self {
+        ApiError::NotReady(e.to_string())
+    }
+}
+
+#[derive(Default)]
+struct Counters {
+    submitted: AtomicU64,
+    executed: AtomicU64,
+    failed: AtomicU64,
+    denied: AtomicU64,
+    blocked: AtomicU64,
+    pending: AtomicU64,
+    outcomes_worsened: AtomicU64,
+    anchor_failures: AtomicU64,
+}
+
+struct Shell {
+    kernel: RwLock<Kernel>,
+    /// `None` in recovery mode: nothing is appended until an operator takes the exit.
+    writer: Mutex<Option<LogWriter>>,
+    action: Mutex<()>,
+    cluster: Arc<dyn Cluster>,
+    anchor: Arc<dyn Anchor>,
+    notify: Arc<dyn Notify>,
+    clock: Arc<dyn Clock>,
+    opts: EngineOptions,
+    /// Why Guard cannot make safe decisions now (recovery mode, a poisoned log, a kernel apply error).
+    not_ready: RwLock<Option<String>>,
+    /// Bumped after every applied record: long-poll `wait` and tests watch it.
+    changed: watch::Sender<u64>,
+    counters: Counters,
+}
+
+/// The engine. Cheap to clone; every clone drives the same Guard.
+#[derive(Clone)]
+pub struct Engine {
+    shell: Arc<Shell>,
+}
+
+/// One step's records after they were written: the records and whether an anchor write failed.
+struct Wrote {
+    records: Vec<Record>,
+    anchor_failed: bool,
+}
+
+fn poisoned<T>(_: std::sync::PoisonError<T>) -> EngineError {
+    EngineError::Other("internal lock poisoned".into())
+}
+
+impl Engine {
+    /// Open the state directory, verify and replay the log, record start-up, load the policy and run
+    /// recovery (DESIGN.md section 11). A damaged log, an unreadable anchor or a future timestamp start
+    /// Guard in recovery mode: it answers `not_ready` until an operator takes the exit.
+    pub async fn start(
+        opts: EngineOptions,
+        policy: Policy,
+        cluster: Arc<dyn Cluster>,
+        anchor: Arc<dyn Anchor>,
+        notify: Option<Arc<dyn Notify>>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Engine, EngineError> {
+        let (changed, _) = watch::channel(0u64);
+        let shell = Arc::new(Shell {
+            kernel: RwLock::new(Kernel::new()),
+            writer: Mutex::new(None),
+            action: Mutex::new(()),
+            cluster,
+            anchor,
+            notify: notify.unwrap_or_else(|| Arc::new(NoopNotifier)),
+            clock,
+            opts,
+            not_ready: RwLock::new(None),
+            changed,
+            counters: Counters::default(),
+        });
+        let engine = Engine { shell };
+        engine.open(policy).await?;
+        Ok(engine)
+    }
+
+    fn now(&self) -> UnixMillis {
+        self.shell.clock.now()
+    }
+
+    fn set_not_ready(&self, why: impl Into<String>) {
+        let why = why.into();
+        tracing::error!(reason = %why, "guard is not ready");
+        if let Ok(mut g) = self.shell.not_ready.write() {
+            if g.is_none() {
+                *g = Some(why);
+            }
+        }
+    }
+
+    fn not_ready(&self) -> Option<String> {
+        self.shell
+            .not_ready
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| Some("internal lock poisoned".into()))
+    }
+
+    fn ready_check(&self) -> Result<(), ApiError> {
+        match self.not_ready() {
+            Some(why) => Err(ApiError::NotReady(why)),
+            None => Ok(()),
+        }
+    }
+
+    /// Read the kernel (a short `std` read lock; never held across an await).
+    fn with_kernel<T>(&self, f: impl FnOnce(&Kernel) -> T) -> Result<T, EngineError> {
+        let k = self.shell.kernel.read().map_err(poisoned)?;
+        Ok(f(&k))
+    }
+
+    fn ctx(&self, now: UnixMillis) -> (UnixMillis, String, Mode) {
+        (
+            now,
+            self.shell.opts.guard_namespace.clone(),
+            self.shell.opts.mode_floor,
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Start-up
+    // ---------------------------------------------------------------------------------------------
+
+    async fn open(&self, policy: Policy) -> Result<(), EngineError> {
+        let dir = self.shell.opts.state_dir.clone();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| EngineError::Other(format!("state directory {}: {e}", dir.display())))?;
+        let contents = match guard_audit::reader::read_log(&dir) {
+            Ok(c) => c,
+            Err(e) => {
+                self.set_not_ready(format!("recovery mode: the audit log does not verify: {e}"));
+                return Ok(());
+            }
+        };
+        if let Err(e) = guard_audit::reader::verify_records(&contents.records) {
+            self.set_not_ready(format!("recovery mode: the audit log does not verify: {e}"));
+            return Ok(());
+        }
+        let anchored = match self.shell.anchor.read().await {
+            Ok(h) => h,
+            Err(e) => {
+                self.set_not_ready(format!("recovery mode: the anchor cannot be read: {e}"));
+                return Ok(());
+            }
+        };
+        if let Some(head) = &anchored {
+            let found = contents
+                .records
+                .iter()
+                .any(|r| r.seq == head.seq && r.hash == head.hash);
+            if !found {
+                self.set_not_ready(format!(
+                    "recovery mode: the anchor names seq {} which the log does not contain (state rollback?)",
+                    head.seq
+                ));
+                return Ok(());
+            }
+        }
+        let now = self.now();
+        let skew = policy.evidence.clock_skew;
+        if let Some(newest) = guard_audit::reader::newest_ts(&contents.records) {
+            if newest.0 > now.saturating_add(skew).0 {
+                self.set_not_ready(format!(
+                    "recovery mode: the newest record ({}) is ahead of the wall clock ({}) by more than evidence.clock_skew",
+                    newest, now
+                ));
+                return Ok(());
+            }
+        }
+        let kernel = match Kernel::replay(&contents.records, anchored.as_ref().map(|h| h.seq)) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_not_ready(format!("recovery mode: replay failed: {e}"));
+                return Ok(());
+            }
+        };
+        let fresh = contents.records.is_empty();
+        let writer = LogWriter::open(&dir, &contents, self.shell.opts.max_file_bytes)?;
+        let torn = writer.torn_moved_to().map(|p| p.display().to_string());
+        *self.shell.kernel.write().map_err(poisoned)? = kernel;
+        *self.shell.writer.lock().await = Some(writer);
+
+        let mut w = self.shell.writer.lock().await;
+        if fresh {
+            let uid = self
+                .shell
+                .cluster
+                .cluster_uid()
+                .await
+                .map_err(|e| EngineError::Other(format!("cannot read the cluster UID: {e}")))?;
+            let chain_id = format!("chain_{}", ulid::Ulid::new());
+            self.write_locked(&mut w, vec![Kernel::genesis(&chain_id, &uid, now)])
+                .await?;
+        }
+        let startup = RecordBody::new(
+            RecordType::Startup,
+            now,
+            serde_json::to_value(payload::Startup {
+                guard_version: self.shell.opts.version.clone(),
+                anchor: self.shell.anchor.kind().into(),
+                anchored_seq: anchored.as_ref().map(|h| h.seq),
+            })
+            .unwrap_or(Value::Null),
+        );
+        self.write_locked(&mut w, vec![startup]).await?;
+
+        // The policy: record it when it differs from the one in force.
+        let sha = guard_core::policy::load::policy_sha256(&policy);
+        let differs = self.with_kernel(|k| k.state().policy_sha256 != sha)?;
+        let mode_differs =
+            self.with_kernel(|k| k.state().mode_floor != self.shell.opts.mode_floor)?;
+        if differs || mode_differs {
+            let body = self.with_kernel(|k| {
+                k.policy_loaded(
+                    &policy,
+                    &self.shell.opts.policy_source,
+                    self.shell.opts.mode_floor,
+                    now,
+                )
+            })?;
+            self.write_locked(&mut w, vec![body]).await?;
+        }
+
+        // Recovery (DESIGN.md section 11).
+        let plan: RecoveryPlan = self.with_kernel(|k| k.recover(now))?;
+        let closed: Vec<String> = plan
+            .records
+            .iter()
+            .filter_map(|r| r.action_id.clone())
+            .collect();
+        self.write_locked(&mut w, plan.records.clone()).await?;
+        let resumed: Vec<String> = plan
+            .resume_watch
+            .iter()
+            .chain(plan.indeterminate.iter())
+            .chain(plan.commit_once.iter())
+            .cloned()
+            .collect();
+        if torn.is_some() || !closed.is_empty() || !resumed.is_empty() {
+            let rec = RecordBody::new(
+                RecordType::Recovered,
+                now,
+                serde_json::to_value(payload::Recovered {
+                    torn_tail_moved_to: torn,
+                    closed,
+                    resumed,
+                })
+                .unwrap_or(Value::Null),
+            );
+            self.write_locked(&mut w, vec![rec]).await?;
+        }
+        drop(w);
+
+        // Indeterminate starts: observe, record, never retry.
+        for id in &plan.indeterminate {
+            let mutation = self.with_kernel(|k| k.started_mutation(id))?;
+            let observed = match mutation {
+                Some(m) => self.shell.cluster.observe_interrupted(&m).await,
+                None => None,
+            };
+            let now = self.now();
+            let mut w = self.shell.writer.lock().await;
+            let body = self.with_kernel(|k| k.interrupted_result(id, observed, now))?;
+            self.write_locked(&mut w, vec![body]).await?;
+            drop(w);
+            self.alert(AlertKind::ExecutionIndeterminate, Some(id));
+            self.spawn_watch(id.clone());
+        }
+        for id in &plan.resume_watch {
+            self.spawn_watch(id.clone());
+        }
+        for id in &plan.rejudge_worsened {
+            let e = self.clone();
+            let id = id.clone();
+            tokio::spawn(async move { e.rejudge_worsened(id).await });
+        }
+        for id in &plan.commit_once {
+            let e = self.clone();
+            let id = id.clone();
+            tokio::spawn(async move {
+                if let Err(err) = e.commit_path(&id).await {
+                    tracing::error!(action = %id, error = %err, "recovery commit failed");
+                }
+            });
+        }
+        self.spawn_ticker();
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Writing
+    // ---------------------------------------------------------------------------------------------
+
+    /// Append, fsync, apply and (for anchored types) anchor each body, in order, under the writer lock
+    /// the caller holds. A grant whose anchor write failed is voided by an `unconfirmed` record before
+    /// the lock is released (DESIGN.md section 7).
+    async fn write_locked(
+        &self,
+        w: &mut tokio::sync::MutexGuard<'_, Option<LogWriter>>,
+        bodies: Vec<RecordBody>,
+    ) -> Result<Wrote, EngineError> {
+        let mut out = Wrote {
+            records: Vec::new(),
+            anchor_failed: false,
+        };
+        for body in bodies {
+            let rec = self.append_apply(w, body)?;
+            if rec.ty.is_anchored() {
+                let head = AnchorHead {
+                    seq: rec.seq,
+                    hash: rec.hash.clone(),
+                };
+                if let Err(e) = self.shell.anchor.write(&head).await {
+                    out.anchor_failed = true;
+                    self.shell
+                        .counters
+                        .anchor_failures
+                        .fetch_add(1, Ordering::Relaxed);
+                    tracing::error!(seq = rec.seq, error = %e, "anchor write failed");
+                    self.alert(AlertKind::AnchorWriteFailing, rec.action_id.as_deref());
+                    if is_grant(&rec) {
+                        let now = self.now();
+                        let body = self.with_kernel(|k| {
+                            k.unconfirmed(rec.seq, "anchor_write_failed", now)
+                        })?;
+                        let u = self.append_apply(w, body)?;
+                        out.records.push(rec);
+                        out.records.push(u);
+                        continue;
+                    }
+                }
+            }
+            out.records.push(rec);
+        }
+        let _ = self.shell.changed.send_modify(|n| *n += 1);
+        Ok(out)
+    }
+
+    fn append_apply(
+        &self,
+        w: &mut tokio::sync::MutexGuard<'_, Option<LogWriter>>,
+        body: RecordBody,
+    ) -> Result<Record, EngineError> {
+        let Some(writer) = w.as_mut() else {
+            return Err(EngineError::Other(
+                "recovery mode: nothing is appended".into(),
+            ));
+        };
+        let rec = match writer.append(body) {
+            Ok(r) => r,
+            Err(e) => {
+                if writer.is_poisoned() {
+                    self.set_not_ready(format!("the audit log cannot be written: {e}"));
+                }
+                return Err(e.into());
+            }
+        };
+        let mut k = self.shell.kernel.write().map_err(poisoned)?;
+        if let Err(e) = k.apply(&rec) {
+            drop(k);
+            self.set_not_ready(format!("kernel refused record seq {}: {e}", rec.seq));
+            return Err(e.into());
+        }
+        Ok(rec)
+    }
+
+    /// Run a step function and write its records atomically under the writer lock.
+    async fn step(
+        &self,
+        f: impl FnOnce(&Kernel) -> Vec<RecordBody>,
+    ) -> Result<Wrote, EngineError> {
+        let mut w = self.shell.writer.lock().await;
+        let bodies = self.with_kernel(f)?;
+        self.write_locked(&mut w, bodies).await
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Notifications
+    // ---------------------------------------------------------------------------------------------
+
+    fn alert(&self, kind: AlertKind, action_id: Option<&str>) {
+        let now = self.now();
+        let mut ev = NotificationEvent::alert(kind, now);
+        if let Some(id) = action_id {
+            if let Ok(Some(r)) = self.with_kernel(|k| k.resource(id)) {
+                ev.action = NotificationEvent::about_action(EventKind::Alert, now, &r).action;
+            }
+        }
+        self.shell.notify.notify(ev);
+    }
+
+    fn notify_action(&self, event: EventKind, id: &str, by: Option<&Principal>) {
+        if let Ok(Some(r)) = self.with_kernel(|k| k.resource(id)) {
+            let mut ev = NotificationEvent::about_action(event, self.now(), &r);
+            if let Some(p) = by {
+                ev = ev.by(p);
+            }
+            self.shell.notify.notify(ev);
+        }
+    }
+
+    fn count_status(&self, r: &ActionResource) {
+        let c = &self.shell.counters;
+        match r.status {
+            Status::Executed => c.executed.fetch_add(1, Ordering::Relaxed),
+            Status::Failed => c.failed.fetch_add(1, Ordering::Relaxed),
+            Status::Denied => c.denied.fetch_add(1, Ordering::Relaxed),
+            Status::Blocked => c.blocked.fetch_add(1, Ordering::Relaxed),
+            Status::PendingApproval => c.pending.fetch_add(1, Ordering::Relaxed),
+        };
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // The request path
+    // ---------------------------------------------------------------------------------------------
+
+    async fn read_stop(&self) -> StopRead {
+        let name = self
+            .with_kernel(|k| k.stop_configmap().map(str::to_owned))
+            .ok()
+            .flatten();
+        match name {
+            Some(n) => self.shell.cluster.read_stop(&n).await,
+            // No policy means no decisions at all; refuse as if STOP could not be read.
+            None => StopRead::Unreadable {
+                why: "no policy loaded".into(),
+            },
+        }
+    }
+
+    async fn snapshot_for(&self, id: &str) -> Option<SnapshotResult> {
+        let req = self.with_kernel(|k| k.snapshot_request(id)).ok().flatten()?;
+        Some(self.shell.cluster.snapshot(&req).await)
+    }
+
+    async fn submit_inner(
+        &self,
+        req: ValidatedRequest,
+        idempotency_key: Option<String>,
+    ) -> Result<Submitted, ApiError> {
+        self.ready_check()?;
+        self.shell
+            .counters
+            .submitted
+            .fetch_add(1, Ordering::Relaxed);
+        let id = format!("act_{}", ulid::Ulid::new());
+
+        // Steps 1 and 2: idempotency, dedupe, request_received — one kernel step.
+        let mut w = self.shell.writer.lock().await;
+        let now = self.now();
+        let received = self.with_kernel(|k| {
+            let hash = k.action_hash_of(&req);
+            let digest = guard_core::request::idempotency_digest(
+                &req.principal,
+                idempotency_key.as_deref(),
+                req.decision_ref.as_deref(),
+                &hash,
+                req.dry_run,
+            );
+            k.receive(&id, &req, digest.as_deref(), now)
+        })?;
+        match received {
+            Received::Replay { action_id } => {
+                drop(w);
+                let r = self.resource_or_404(&action_id)?;
+                return Ok(Submitted {
+                    resource: r,
+                    replay: true,
+                });
+            }
+            Received::Conflict => return Err(ApiError::IdempotencyConflict),
+            Received::DuplicatePending { action_id } => {
+                drop(w);
+                let r = self.resource_or_404(&action_id)?;
+                return Ok(Submitted {
+                    resource: r,
+                    replay: true,
+                });
+            }
+            Received::Record(body) => {
+                self.write_locked(&mut w, vec![*body]).await?;
+            }
+        }
+        drop(w);
+
+        if Kernel::is_read(&req.action) {
+            return self.read_action(&id, &req).await;
+        }
+
+        // Steps 3 and 4: snapshot and STOP outside the writer lock, then evaluate and record.
+        let snapshot = self.snapshot_for(&id).await;
+        let stop = self.read_stop().await;
+        let mut w = self.shell.writer.lock().await;
+        let (now, ns, floor) = self.ctx(self.now());
+        let evaluated = self.with_kernel(|k| {
+            k.evaluate(
+                &id,
+                snapshot.as_ref(),
+                stop,
+                &EvalCtx {
+                    now,
+                    guard_namespace: &ns,
+                    mode_floor: floor,
+                },
+            )
+        })?;
+        match evaluated {
+            Evaluated::Records(bodies) => {
+                let pending = bodies
+                    .iter()
+                    .any(|b| b.ty == RecordType::ApprovalRequested);
+                self.write_locked(&mut w, bodies).await?;
+                drop(w);
+                if pending {
+                    self.notify_action(EventKind::ApprovalRequested, &id, None);
+                }
+            }
+            Evaluated::Commit(body) => {
+                self.write_locked(&mut w, vec![*body]).await?;
+                drop(w);
+                self.commit_path(&id).await?;
+            }
+            Evaluated::DryRun { record, mutation } => {
+                self.write_locked(&mut w, vec![*record]).await?;
+                drop(w);
+                let answer = self
+                    .shell
+                    .cluster
+                    .dry_run(
+                        &mutation,
+                        &ExecCtx {
+                            action_id: Some(id.clone()),
+                        },
+                    )
+                    .await;
+                let now = self.now();
+                self.step(|k| vec![k.finish_dry_run(&id, &answer, now)])
+                    .await?;
+            }
+        }
+        let r = self.resource_or_404(&id)?;
+        self.count_status(&r);
+        Ok(Submitted {
+            resource: r,
+            replay: false,
+        })
+    }
+
+    /// `status` and `list_pending`: a compact `read` record, then the data in `result` (not logged).
+    async fn read_action(&self, id: &str, req: &ValidatedRequest) -> Result<Submitted, ApiError> {
+        let (now, ns, floor) = self.ctx(self.now());
+        let allowed = self.with_kernel(|k| {
+            k.read_allowed(
+                req,
+                &EvalCtx {
+                    now,
+                    guard_namespace: &ns,
+                    mode_floor: floor,
+                },
+            )
+        })?;
+        let ok = allowed.is_ok();
+        self.step(|k| vec![k.read(id, req, ok, now)]).await?;
+        let mut r = self.resource_or_404(id)?;
+        if !ok {
+            return Ok(Submitted {
+                resource: r,
+                replay: false,
+            });
+        }
+        let result = match (&req.action, &req.target) {
+            (
+                guard_core::request::ActionSel::Known {
+                    name: guard_core::action::ActionName::ListPending,
+                },
+                _,
+            ) => {
+                let list = self.with_kernel(|k| {
+                    k.list(
+                        &req.principal,
+                        &ListFilter {
+                            status: Some(Status::PendingApproval),
+                            limit: 200,
+                            ..ListFilter::default()
+                        },
+                    )
+                })?;
+                serde_json::to_value(list).unwrap_or(Value::Null)
+            }
+            (_, guard_core::request::TargetSel::Known { target }) => {
+                self.status_result(target).await
+            }
+            _ => Value::Null,
+        };
+        r.result = Some(result);
+        Ok(Submitted {
+            resource: r,
+            replay: false,
+        })
+    }
+
+    async fn status_result(&self, target: &guard_core::action::Target) -> Value {
+        let gitops = self
+            .with_kernel(|k| {
+                k.state()
+                    .policy
+                    .as_ref()
+                    .map(|p| p.gitops_detect())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let snap = self
+            .shell
+            .cluster
+            .snapshot(&guard_core::snapshot::SnapshotRequest {
+                target: target.clone(),
+                with_history: false,
+                gitops,
+            })
+            .await;
+        let now = self.now();
+        let view = self
+            .with_kernel(|k| k.guard_view(&target.key(), now))
+            .ok();
+        match (snap, view) {
+            (SnapshotResult::Complete { snapshot }, Some(view)) => {
+                match guard_core::health::status_result(&snapshot, view) {
+                    Some(s) => serde_json::to_value(s).unwrap_or(Value::Null),
+                    None => json!({"unknown": "the target could not be read"}),
+                }
+            }
+            (SnapshotResult::Incomplete { what }, _) => json!({ "unknown": what }),
+            _ => Value::Null,
+        }
+    }
+
+    /// Step 6 to 8 under the action lock: fresh snapshot, commit, anchor, execute, result; then watch.
+    async fn commit_path(&self, id: &str) -> Result<(), EngineError> {
+        let _action = self.shell.action.lock().await;
+        let snapshot = match self.snapshot_for(id).await {
+            Some(s) => s,
+            None => SnapshotResult::Incomplete {
+                what: "no snapshot request for this action".into(),
+            },
+        };
+        let stop = self.read_stop().await;
+        let mut w = self.shell.writer.lock().await;
+        let (now, ns, floor) = self.ctx(self.now());
+        let committed = self.with_kernel(|k| {
+            k.commit(
+                id,
+                &snapshot,
+                stop,
+                &EvalCtx {
+                    now,
+                    guard_namespace: &ns,
+                    mode_floor: floor,
+                },
+            )
+        })?;
+        self.start_or_close(w, id, committed, None).await
+    }
+
+    /// Write `execution_started` (or the closing decision), anchor it, send the mutation, record the
+    /// result. Called with the action lock held and the writer lock in `w`.
+    async fn start_or_close(
+        &self,
+        mut w: tokio::sync::MutexGuard<'_, Option<LogWriter>>,
+        id: &str,
+        committed: Committed,
+        compensates: Option<&str>,
+    ) -> Result<(), EngineError> {
+        match committed {
+            Committed::Close(body) => {
+                self.write_locked(&mut w, vec![*body]).await?;
+                if compensates.is_some() {
+                    self.alert(AlertKind::CompensationBlocked, Some(id));
+                }
+                Ok(())
+            }
+            Committed::Start { record, mutation } => {
+                let wrote = self.write_locked(&mut w, vec![*record]).await?;
+                let now = self.now();
+                if wrote.anchor_failed {
+                    let result = ExecResult::Error {
+                        reason: "anchor_unavailable".into(),
+                        http_status: None,
+                        status_reason: None,
+                        causes: Vec::new(),
+                        attempts: 0,
+                    };
+                    let body = self.with_kernel(|k| k.applied(id, &result, now))?;
+                    self.write_locked(&mut w, vec![body]).await?;
+                    drop(w);
+                    self.notify_action(EventKind::ActionFailed, id, None);
+                    return Ok(());
+                }
+                // Release the writer lock while the API server answers: STOP must not queue behind it.
+                // The action lock (held by the caller) keeps mutations one at a time.
+                drop(w);
+                let result = self.execute(id, &mutation).await;
+                let mut w = self.shell.writer.lock().await;
+                let now = self.now();
+                let body = self.with_kernel(|k| k.applied(id, &result, now))?;
+                self.write_locked(&mut w, vec![body]).await?;
+                drop(w);
+                let ok = matches!(result, ExecResult::Ok { .. });
+                self.notify_action(
+                    match (ok, compensates.is_some()) {
+                        (true, true) => EventKind::CompensationExecuted,
+                        (true, false) => EventKind::ActionExecuted,
+                        _ => EventKind::ActionFailed,
+                    },
+                    id,
+                    None,
+                );
+                if !ok {
+                    self.shell.counters.failed.fetch_add(1, Ordering::Relaxed);
+                }
+                if matches!(
+                    result,
+                    ExecResult::Ok { .. } | ExecResult::Timeout { .. } | ExecResult::Indeterminate { .. }
+                ) {
+                    self.spawn_watch(id.to_owned());
+                }
+                Ok(())
+            }
+        }
+    }
+
+    async fn execute(&self, id: &str, mutation: &Mutation) -> ExecResult {
+        self.shell
+            .cluster
+            .execute(
+                mutation,
+                &ExecCtx {
+                    action_id: Some(id.to_owned()),
+                },
+            )
+            .await
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Outcome verification and compensation (DESIGN.md section 10)
+    // ---------------------------------------------------------------------------------------------
+
+    fn spawn_watch(&self, id: String) {
+        let e = self.clone();
+        tokio::spawn(async move {
+            if let Err(err) = e.watch(&id).await {
+                tracing::error!(action = %id, error = %err, "outcome watch failed");
+            }
+        });
+    }
+
+    async fn watch(&self, id: &str) -> Result<(), EngineError> {
+        let Some(plan) = self.with_kernel(|k| k.outcome_plan(id))? else {
+            return Ok(());
+        };
+        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
+        let mut samples: Vec<Sample> = Vec::new();
+        loop {
+            let now = self.now();
+            if now.0 >= plan.ends_at.0 {
+                break;
+            }
+            tokio::time::sleep(interval.min(Duration::from_millis(
+                (plan.ends_at.0 - now.0).max(1) as u64,
+            )))
+            .await;
+            let s = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+            samples.push(s);
+        }
+        let (verdict, why) =
+            guard_core::verdict::judge(&plan.before, &samples, plan.desired_after);
+        let after = samples.last().cloned().flatten();
+        let now = self.now();
+        self.step(|k| {
+            vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), &samples, now)]
+        })
+        .await?;
+        if verdict == Verdict::Worsened {
+            self.shell
+                .counters
+                .outcomes_worsened
+                .fetch_add(1, Ordering::Relaxed);
+            self.notify_action(EventKind::OutcomeWorsened, id, None);
+            self.shell
+                .cluster
+                .publish_event(
+                    &self.shell.opts.guard_namespace,
+                    "OutcomeWorsened",
+                    &format!("action {id}: the target is worse after the action"),
+                )
+                .await;
+            self.compensate(id).await?;
+        }
+        Ok(())
+    }
+
+    async fn compensate(&self, original: &str) -> Result<(), EngineError> {
+        if !self.with_kernel(|k| k.wants_compensation(original))? {
+            return Ok(());
+        }
+        let comp_id = format!("act_{}", ulid::Ulid::new());
+        let now = self.now();
+        self.step(|k| vec![k.compensation_received(original, &comp_id, now)])
+            .await?;
+        let _action = self.shell.action.lock().await;
+        let snapshot = self
+            .snapshot_for(&comp_id)
+            .await
+            .unwrap_or(SnapshotResult::Incomplete {
+                what: "no snapshot request for the compensation".into(),
+            });
+        let stop = self.read_stop().await;
+        let mut w = self.shell.writer.lock().await;
+        let (now, ns, floor) = self.ctx(self.now());
+        let committed = self.with_kernel(|k| {
+            k.commit_compensation(
+                &comp_id,
+                &snapshot,
+                stop,
+                &EvalCtx {
+                    now,
+                    guard_namespace: &ns,
+                    mode_floor: floor,
+                },
+            )
+        })?;
+        self.start_or_close(w, &comp_id, committed, Some(original))
+            .await
+    }
+
+    /// After a restart: compensate only on a verdict computed again from live state (two samples ten
+    /// seconds apart) against the before-snapshot in `execution_started`.
+    async fn rejudge_worsened(&self, id: String) {
+        let Ok(Some(plan)) = self.with_kernel(|k| k.outcome_plan(&id)) else {
+            return;
+        };
+        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
+        let a = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        tokio::time::sleep(interval).await;
+        let b = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        let (verdict, _) = guard_core::verdict::judge(&plan.before, &[a, b], plan.desired_after);
+        if verdict == Verdict::Worsened {
+            if let Err(e) = self.compensate(&id).await {
+                tracing::error!(action = %id, error = %e, "compensation after restart failed");
+            }
+        } else {
+            self.alert(AlertKind::CompensationBlocked, Some(&id));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Background
+    // ---------------------------------------------------------------------------------------------
+
+    fn spawn_ticker(&self) {
+        let e = self.clone();
+        let period = self.shell.opts.tick_interval;
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(period);
+            t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                t.tick().await;
+                if e.not_ready().is_some() {
+                    continue;
+                }
+                let now = e.now();
+                match e.step(|k| k.tick(now)).await {
+                    Ok(wrote) => {
+                        for r in &wrote.records {
+                            if r.ty == RecordType::ApprovalExpired {
+                                if let Some(id) = &r.action_id {
+                                    e.notify_action(EventKind::ApprovalExpired, id, None);
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => tracing::error!(error = %err, "tick failed"),
+                }
+            }
+        });
+    }
+
+    /// Wait until `id` changes from `pending` (or `deadline`), for tests and long-poll.
+    pub async fn wait_closed(&self, id: &str, deadline: Duration) -> Option<ActionResource> {
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + deadline;
+        loop {
+            let r = self.with_kernel(|k| k.resource(id)).ok().flatten()?;
+            if r.status != Status::PendingApproval {
+                return Some(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Some(r);
+            }
+        }
+    }
+
+    /// Wait until the outcome of `id` is recorded (tests).
+    pub async fn wait_outcome(&self, id: &str, deadline: Duration) -> Option<ActionResource> {
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + deadline;
+        loop {
+            let r = self.with_kernel(|k| k.resource(id)).ok().flatten()?;
+            if r.outcome.as_ref().is_some_and(|o| o.verdict.is_some()) {
+                return Some(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Some(r);
+            }
+        }
+    }
+
+    fn resource_or_404(&self, id: &str) -> Result<ActionResource, ApiError> {
+        self.with_kernel(|k| k.resource(id))?
+            .ok_or(ApiError::NotFound)
+    }
+
+    fn card(&self, r: ActionResource) -> Result<ApprovalCard, ApiError> {
+        let now = self.now();
+        let (verified, claimed, live_gates) = self.with_kernel(|k| {
+            (
+                k.verified_view(&r.id),
+                k.claimed_view(&r.id),
+                k.live_gates(&r.id, now),
+            )
+        })?;
+        Ok(ApprovalCard {
+            resource: r,
+            verified,
+            claimed,
+            live_gates,
+        })
+    }
+
+    async fn guard_status(&self) -> GuardStatus {
+        let now = self.now();
+        let mut st = self
+            .with_kernel(|k| {
+                let s = k.state();
+                GuardStatus {
+                    ready: true,
+                    recovery_mode: None,
+                    stop: s.stop.is_some(),
+                    stop_configmap: k.stop_configmap().map(str::to_owned),
+                    freeze_until: s
+                        .runtime_freeze
+                        .as_ref()
+                        .filter(|f| f.until.0 > now.0)
+                        .map(|f| f.until.to_rfc3339_secs()),
+                    mode: s
+                        .policy
+                        .as_ref()
+                        .map(|p| p.mode.stricter(s.mode_floor).as_str().to_owned())
+                        .unwrap_or_else(|| "unknown".into()),
+                    admission_validation_actions: self
+                        .shell
+                        .opts
+                        .admission_validation_actions
+                        .clone(),
+                    admission_observing_only: !self
+                        .shell
+                        .opts
+                        .admission_validation_actions
+                        .iter()
+                        .any(|a| a == "Deny"),
+                    head: s.head.clone(),
+                    anchor: self.shell.anchor.kind().into(),
+                    pending: s
+                        .actions
+                        .values()
+                        .filter(|a| a.is_pending())
+                        .count(),
+                    policy_sha256: s.policy_sha256.clone(),
+                }
+            })
+            .unwrap_or_else(|_| GuardStatus {
+                ready: false,
+                recovery_mode: Some("internal lock poisoned".into()),
+                stop: true,
+                stop_configmap: None,
+                freeze_until: None,
+                mode: "unknown".into(),
+                admission_validation_actions: Vec::new(),
+                admission_observing_only: true,
+                head: None,
+                anchor: self.shell.anchor.kind().into(),
+                pending: 0,
+                policy_sha256: String::new(),
+            });
+        if let Some(why) = self.not_ready() {
+            st.ready = false;
+            st.recovery_mode = Some(why);
+        }
+        st
+    }
+
+    fn operator_only(p: &Principal) -> Result<(), ApiError> {
+        if p.is_operator() {
+            Ok(())
+        } else {
+            Err(ApiError::WrongCredentialClass)
+        }
+    }
+}
+
+/// Records that grant something and are voided when their anchor write fails.
+fn is_grant(rec: &Record) -> bool {
+    match rec.ty {
+        RecordType::StopCleared | RecordType::FreezeCleared => true,
+        RecordType::ApprovalDecided => rec
+            .data
+            .get("approve")
+            .or_else(|| rec.data.get("approved"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        _ => false,
+    }
+}
+
+fn refusal(r: &DecideRefusal) -> ApiError {
+    let code = match r {
+        DecideRefusal::NotFound => return ApiError::NotFound,
+        DecideRefusal::NotPending => "not_pending",
+        DecideRefusal::Expired => "approval_expired",
+        DecideRefusal::HashMismatch => "hash_mismatch",
+        DecideRefusal::NotOperator => "wrong_credential_class",
+        DecideRefusal::SelfApproval => "self_approval",
+    };
+    ApiError::Refused {
+        code: code.into(),
+        message: r.to_string(),
+    }
+}
+
+#[async_trait]
+impl GuardApi for Engine {
+    async fn submit(
+        &self,
+        req: ValidatedRequest,
+        idempotency_key: Option<String>,
+    ) -> Result<Submitted, ApiError> {
+        self.submit_inner(req, idempotency_key).await
+    }
+
+    async fn record_rejection(&self, principal: &Principal, code: &str, body: &[u8]) {
+        if self.not_ready().is_some() {
+            return;
+        }
+        let now = self.now();
+        let data = payload::RequestRejected {
+            principal: principal.to_string(),
+            code: code.into(),
+            body_sha256: guard_audit::sha256_tagged(body),
+            detail: None,
+        };
+        let rec = RecordBody::new(
+            RecordType::RequestRejected,
+            now,
+            serde_json::to_value(data).unwrap_or(Value::Null),
+        );
+        if let Err(e) = self.step(|_| vec![rec]).await {
+            tracing::error!(error = %e, "cannot record a rejection");
+        }
+    }
+
+    async fn get(
+        &self,
+        principal: &Principal,
+        id: &str,
+        wait: Option<Duration>,
+    ) -> Result<ActionResource, ApiError> {
+        let r = self.resource_or_404(id)?;
+        // The caller's own actions only; an operator may read any.
+        if r.requester.id != principal.to_string() && !principal.is_operator() {
+            return Err(ApiError::NotFound);
+        }
+        match wait {
+            Some(d) if r.status == Status::PendingApproval && !d.is_zero() => self
+                .wait_closed(id, d)
+                .await
+                .ok_or(ApiError::NotFound),
+            _ => Ok(r),
+        }
+    }
+
+    async fn list(
+        &self,
+        principal: &Principal,
+        filter: ListFilter,
+    ) -> Result<ActionList, ApiError> {
+        Ok(self.with_kernel(|k| k.list(principal, &filter))?)
+    }
+
+    async fn policy_view(&self, _principal: &Principal) -> Result<Value, ApiError> {
+        let v = self.with_kernel(|k| {
+            k.state().policy.as_ref().map(|p| {
+                json!({
+                    "policy_sha256": k.state().policy_sha256,
+                    "policy": serde_json::to_value(p.as_ref()).unwrap_or(Value::Null),
+                })
+            })
+        })?;
+        v.ok_or_else(|| ApiError::NotReady("no policy loaded".into()))
+    }
+
+    async fn version(&self, principal: &Principal) -> Result<VersionInfo, ApiError> {
+        let (sha, chain) = self.with_kernel(|k| {
+            (
+                k.state().policy_sha256.clone(),
+                k.state().chain_id.clone(),
+            )
+        })?;
+        Ok(VersionInfo {
+            version: self.shell.opts.version.clone(),
+            api: "v1".into(),
+            policy_sha256: sha,
+            chain_id: chain,
+            principal: principal.to_string(),
+        })
+    }
+
+    async fn pending(&self) -> Result<Vec<ApprovalCard>, ApiError> {
+        let ids: Vec<String> = self.with_kernel(|k| {
+            k.state()
+                .actions
+                .iter()
+                .filter(|(_, a)| a.is_pending())
+                .map(|(id, _)| id.clone())
+                .collect()
+        })?;
+        let mut cards = Vec::new();
+        for id in ids {
+            if let Some(r) = self.with_kernel(|k| k.resource(&id))? {
+                cards.push(self.card(r)?);
+            }
+        }
+        Ok(cards)
+    }
+
+    async fn show(&self, id: &str) -> Result<ApprovalCard, ApiError> {
+        let r = self.resource_or_404(id)?;
+        self.card(r)
+    }
+
+    async fn decide(
+        &self,
+        operator: &Principal,
+        id: &str,
+        approve: bool,
+        shown_hash: &str,
+        message: Option<String>,
+    ) -> Result<ActionResource, ApiError> {
+        self.ready_check()?;
+        let mut w = self.shell.writer.lock().await;
+        let now = self.now();
+        let decided = self.with_kernel(|k| {
+            k.decide(id, operator, approve, shown_hash, message.as_deref(), now)
+        })?;
+        match decided {
+            Err(refused) => {
+                let body = self.with_kernel(|k| k.decide_rejected(id, operator, &refused, now))?;
+                self.write_locked(&mut w, vec![body]).await?;
+                Err(refusal(&refused))
+            }
+            Ok(body) => {
+                let wrote = self.write_locked(&mut w, vec![body]).await?;
+                drop(w);
+                if wrote.anchor_failed && approve {
+                    return Err(ApiError::Refused {
+                        code: "anchor_unavailable".into(),
+                        message: "the approval could not be anchored; the request stays pending".into(),
+                    });
+                }
+                self.notify_action(EventKind::ApprovalDecided, id, Some(operator));
+                if approve {
+                    self.commit_path(id).await?;
+                }
+                let r = self.resource_or_404(id)?;
+                self.count_status(&r);
+                Ok(r)
+            }
+        }
+    }
+
+    async fn stop(
+        &self,
+        operator: &Principal,
+        message: Option<String>,
+    ) -> Result<GuardStatus, ApiError> {
+        Self::operator_only(operator)?;
+        let now = self.now();
+        self.step(|k| vec![k.stop_set(operator, message.as_deref(), now)])
+            .await?;
+        self.shell.notify.notify(
+            NotificationEvent::about_guard(EventKind::StopSet, now).by(operator),
+        );
+        Ok(self.guard_status().await)
+    }
+
+    async fn resume(&self, operator: &Principal) -> Result<GuardStatus, ApiError> {
+        Self::operator_only(operator)?;
+        self.ready_check()?;
+        let now = self.now();
+        let wrote = self
+            .step(|k| vec![k.stop_cleared(operator, now)])
+            .await?;
+        if wrote.anchor_failed {
+            return Err(ApiError::Refused {
+                code: "anchor_unavailable".into(),
+                message: "STOP stays set: the resume could not be anchored".into(),
+            });
+        }
+        self.shell.notify.notify(
+            NotificationEvent::about_guard(EventKind::StopCleared, now).by(operator),
+        );
+        Ok(self.guard_status().await)
+    }
+
+    async fn freeze(
+        &self,
+        operator: &Principal,
+        duration: Dur,
+        message: Option<String>,
+    ) -> Result<GuardStatus, ApiError> {
+        Self::operator_only(operator)?;
+        let now = self.now();
+        let until = now.saturating_add(duration);
+        self.step(|k| vec![k.freeze_set(operator, until, message.as_deref(), now)])
+            .await?;
+        self.shell.notify.notify(
+            NotificationEvent::about_guard(EventKind::FreezeSet, now).by(operator),
+        );
+        Ok(self.guard_status().await)
+    }
+
+    async fn unfreeze(&self, operator: &Principal) -> Result<GuardStatus, ApiError> {
+        Self::operator_only(operator)?;
+        self.ready_check()?;
+        let now = self.now();
+        let wrote = self
+            .step(|k| vec![k.freeze_cleared(operator, now)])
+            .await?;
+        if wrote.anchor_failed {
+            return Err(ApiError::Refused {
+                code: "anchor_unavailable".into(),
+                message: "the freeze stays: the unfreeze could not be anchored".into(),
+            });
+        }
+        self.shell.notify.notify(
+            NotificationEvent::about_guard(EventKind::FreezeCleared, now).by(operator),
+        );
+        Ok(self.guard_status().await)
+    }
+
+    async fn status(&self) -> GuardStatus {
+        self.guard_status().await
+    }
+
+    async fn audit_head(&self) -> Option<AnchorHead> {
+        self.with_kernel(|k| k.state().head.clone()).ok().flatten()
+    }
+
+    async fn audit_show(&self, seq: u64) -> Result<Record, ApiError> {
+        let dir = self.shell.opts.state_dir.clone();
+        let contents = tokio::task::spawn_blocking(move || guard_audit::reader::read_log(&dir))
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))?
+            .map_err(|e| ApiError::NotReady(e.to_string()))?;
+        contents
+            .records
+            .into_iter()
+            .find(|r| r.seq == seq)
+            .ok_or(ApiError::NotFound)
+    }
+
+    async fn audit_verify(&self) -> Result<Option<AnchorHead>, ApiError> {
+        let dir = self.shell.opts.state_dir.clone();
+        let anchored = self
+            .shell
+            .anchor
+            .read()
+            .await
+            .map_err(|e| ApiError::NotReady(e.to_string()))?;
+        tokio::task::spawn_blocking(move || {
+            guard_audit::reader::verify_dir(&dir, anchored.as_ref())
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::Refused {
+            code: "audit_verify_failed".into(),
+            message: e.to_string(),
+        })
+    }
+
+    async fn accept_loss(&self, operator: &Principal) -> Result<GuardStatus, ApiError> {
+        Self::operator_only(operator)?;
+        // Phase 1 runs with `audit.anchor: none`; accept-loss belongs to the anchor protocol (lane A).
+        Err(ApiError::Refused {
+            code: "not_supported".into(),
+            message: "accept-loss needs the in-cluster anchor (audit.anchor: configmap)".into(),
+        })
+    }
+
+    fn ready(&self) -> Result<(), String> {
+        match self.not_ready() {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
+    }
+
+    fn metrics(&self) -> String {
+        let c = &self.shell.counters;
+        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let ready = u8::from(self.not_ready().is_none());
+        let stop = self
+            .with_kernel(|k| u8::from(k.state().stop.is_some()))
+            .unwrap_or(1);
+        format!(
+            "# TYPE guard_ready gauge\nguard_ready {ready}\n\
+             # TYPE guard_stop gauge\nguard_stop {stop}\n\
+             # TYPE guard_actions_submitted_total counter\nguard_actions_submitted_total {}\n\
+             # TYPE guard_actions_total counter\n\
+             guard_actions_total{{status=\"executed\"}} {}\n\
+             guard_actions_total{{status=\"failed\"}} {}\n\
+             guard_actions_total{{status=\"denied\"}} {}\n\
+             guard_actions_total{{status=\"blocked\"}} {}\n\
+             guard_actions_total{{status=\"pending_approval\"}} {}\n\
+             # TYPE guard_outcomes_worsened_total counter\nguard_outcomes_worsened_total {}\n\
+             # TYPE guard_anchor_write_failures_total counter\nguard_anchor_write_failures_total {}\n",
+            g(&c.submitted),
+            g(&c.executed),
+            g(&c.failed),
+            g(&c.denied),
+            g(&c.blocked),
+            g(&c.pending),
+            g(&c.outcomes_worsened),
+            g(&c.anchor_failures),
+        )
+    }
+}

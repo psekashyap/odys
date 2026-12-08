@@ -1,0 +1,10 @@
+# Build context for the Dockerfile: the Cargo workspace only.
+.git
+target
+**/target
+**/*.swp
+deploy
+tests/e2e/scripts
+tests/e2e/out
+tests/e2e/kind-config.yaml
+redteam/out
