@@ -1,12 +1,14 @@
 //! The in-cluster anchor on kind (DESIGN.md section 7): grants take effect only once anchored, and a
 //! log that does not match the anchor puts Guard in recovery mode until an operator runs
-//! `guard audit accept-loss`. They need `GUARD_STATE_CMD` (scripts/state.sh) besides `GUARD_E2E=1`,
+//! `guard audit accept-loss`. a1b makes the anchor refuse writes with a ValidatingAdmissionPolicy of
+//! its own (`lane-a-anchor-ceiling`), removed at its end. They need `GUARD_STATE_CMD` (scripts/state.sh) besides `GUARD_E2E=1`,
 //! and run in name order with `--test-threads=1`; the last one leaves a fresh install behind.
 
 use anyhow::{Context, Result, ensure};
 use guard_audit::{Record, RecordBody, RecordType, UnixMillis};
-use guard_e2e::state::StateVolume;
+use guard_e2e::state::{ANCHOR_CONFIGMAP, StateVolume};
 use guard_e2e::*;
+use guard_redteam::case::KubeIdentity;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -158,6 +160,172 @@ async fn a1_an_approval_is_anchored_before_it_executes() -> Result<()> {
     .await;
     if r.is_err() {
         let _ = e.patch_anchor_data(saved).await;
+        let _ = e.deny(&pid).await;
+    }
+    r
+}
+
+const CEILING: &str = "lane-a-anchor-ceiling";
+
+/// A ValidatingAdmissionPolicy that refuses any update moving the anchor past `limit`: Guard's anchor
+/// writes up to `limit` land, later ones are refused (as a lost `update` permission would be).
+async fn anchor_ceiling(e: &E2e, limit: u64) -> Result<()> {
+    let ns = e.h.cfg.guard_namespace.clone();
+    let yaml = format!(
+        r#"apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {{name: {CEILING}}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [UPDATE]
+      resources: [configmaps]
+  matchConditions:
+  - name: the-anchor
+    expression: "object.metadata.name == '{ANCHOR_CONFIGMAP}'"
+  validations:
+  - expression: "!has(object.data) || !('seq' in object.data) || int(object.data.seq) <= {limit}"
+    message: "lane_a: the anchor may not move past {limit}"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {{name: {CEILING}}}
+spec:
+  policyName: {CEILING}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {{kubernetes.io/metadata.name: {ns}}}
+"#
+    );
+    let out =
+        e.h.kubectl_as(
+            KubeIdentity::Admin,
+            &["apply".into(), "-f".into(), "-".into()],
+            Some(&yaml),
+        )
+        .await?;
+    ensure!(out.ok(), "the anchor ceiling: {}", out.stderr.trim());
+    // Admission policies take a moment to reach the API server.
+    wait_ceiling(e, limit, true).await
+}
+
+async fn remove_ceiling(e: &E2e, limit: u64) -> Result<()> {
+    for kind in [
+        "validatingadmissionpolicybinding",
+        "validatingadmissionpolicy",
+    ] {
+        let _ =
+            e.h.kubectl(&["delete", kind, CEILING, "--ignore-not-found"])
+                .await?;
+    }
+    wait_ceiling(e, limit, false).await
+}
+
+/// Wait until a server-side dry run of moving the anchor past `limit` is refused (`up`) or allowed.
+async fn wait_ceiling(e: &E2e, limit: u64, up: bool) -> Result<()> {
+    let ns = e.h.cfg.guard_namespace.clone();
+    let patch = json!({"data": {"seq": (limit + 1000).to_string()}}).to_string();
+    for _ in 0..60 {
+        let out =
+            e.h.kubectl(&[
+                "-n",
+                &ns,
+                "patch",
+                "configmap",
+                ANCHOR_CONFIGMAP,
+                "--type=merge",
+                "--dry-run=server",
+                "-p",
+                &patch,
+            ])
+            .await?;
+        if out.ok() != up {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    anyhow::bail!(
+        "the anchor ceiling is not {}",
+        if up { "up" } else { "down" }
+    )
+}
+
+/// The approval is anchored, but the anchor refuses the `execution_started` write that follows: the
+/// mutation is never sent and the action fails with `anchor_unavailable`.
+#[tokio::test]
+async fn a1b_an_unanchored_start_sends_nothing() -> Result<()> {
+    let Some((e, _sv)) = start_a("a1b").await? else {
+        return Ok(());
+    };
+    let (pid, hash) = pending_rollback(&e).await?;
+    let rev = e.template_revision("twice").await?;
+    let mut limit = 0;
+    let r = async {
+        // The approval lands right after the head; anything later is refused. Should another record
+        // slip in first, the approval itself is refused and stays pending: try again.
+        let mut approved = false;
+        for _ in 0..3 {
+            limit = e.audit_head().await? + 1;
+            anchor_ceiling(&e, limit).await?;
+            let out = e.approve(Who::Operator, &pid, &hash).await?;
+            if out.ok() {
+                approved = true;
+                break;
+            }
+            ensure!(
+                status(&e.action(Who::Agent, &pid).await?) == "pending_approval",
+                "a refused approval left the action not pending"
+            );
+            remove_ceiling(&e, limit).await?;
+        }
+        ensure!(
+            approved,
+            "the approval was never anchored under the ceiling"
+        );
+        let v = e.wait_closed(Who::Agent, &pid, MIN).await?;
+        ensure!(status(&v) == "failed", "after approve: {v}");
+        let recs = e.audit_since(limit.saturating_sub(1)).await?;
+        let approval = records_of(&recs, &pid, "approval_decided");
+        let approval = approval.last().context("no approval_decided")?;
+        ensure!(approval["seq"] == json!(limit), "approval: {approval}");
+        let (anchored, _) = e.anchored().await?.context("the anchor is empty")?;
+        ensure!(
+            anchored == limit,
+            "the anchor names {anchored}, not the approval {limit}"
+        );
+        let started = records_of(&recs, &pid, "execution_started");
+        let started = started.first().context("no execution_started")?;
+        ensure!(
+            recs.iter().any(|r| r["type"] == json!("unconfirmed")
+                && r["data"]["seq"] == started["seq"]
+                && r["data"]["why"] == json!("anchor_write_failed")),
+            "no unconfirmed record for the start: {recs:?}"
+        );
+        let result = records_of(&recs, &pid, "execution_result");
+        let result = result.first().context("no execution_result")?;
+        ensure!(
+            result.to_string().contains("anchor_unavailable"),
+            "execution_result: {result}"
+        );
+        remove_ceiling(&e, limit).await?;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        ensure!(
+            e.template_revision("twice").await? == rev,
+            "the rollback ran without an anchored start"
+        );
+        ensure!(
+            status(&e.action(Who::Agent, &pid).await?) == "failed",
+            "the action changed after the ceiling went"
+        );
+        Ok(())
+    }
+    .await;
+    let _ = remove_ceiling(&e, limit).await;
+    if r.is_err() {
         let _ = e.deny(&pid).await;
     }
     r
