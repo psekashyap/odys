@@ -1,0 +1,170 @@
+apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+metadata:
+  name: default                 # label only; appears in the audit log
+
+mode: enforce                   # enforce | shadow | dry_run            (section 4)
+
+namespaces:
+  allow: []                     # exact namespace names; empty allows no namespaced action
+                                # always denied, whatever is listed: kube-system, kube-public,
+                                # kube-node-lease, and Guard's own namespace
+
+requesters: []                  # principals that may submit actions     (section 5)
+# - id: "agent:claude-code"     # required; "agent:<name>" or "sa:<namespace>:<name>"
+#   actions: ["*"]              # default: every action the policy enables
+#   namespaces: ["*"]           # default: every allowed namespace
+#   always_require_approval: false   # true: every mutating action from this requester needs approval
+#   budget: { capacity: 5, refill_every: 10m }   # overrides budgets.per_requester for this requester
+
+evidence:                       # section 7
+  required: true                # mutating actions must carry evidence with at least one signal
+  max_age: 5m                   # oldest acceptable observed_at
+  clock_skew: 30s               # how far in the future a timestamp may be; also the start-up clock check
+  on_contradiction: block       # block | require_approval, when a checkable signal disagrees with the cluster
+
+approvals:                      # section 8
+  ttl: 15m                      # an undecided request expires after this
+  max_pending_per_requester: 3
+  max_pending_total: 20
+
+budgets:                        # token buckets, section 9
+  global:        { capacity: 10, refill_every: 6m }
+  per_requester: { capacity: 5,  refill_every: 10m }
+  per_target:    { capacity: 2,  refill_every: 30m }
+  # per-action buckets are under actions.<name>.budget
+
+cooldowns:                      # section 10
+  global: 0s                    # between any two started actions in the cluster
+  namespace: 1m                 # between any two started actions in one namespace
+  # per-target cooldowns are under actions.<name>.cooldown
+
+blast_radius:                   # section 11
+  window: 1h
+  max_targets_per_namespace: 3  # distinct workloads acted on in one namespace inside the window
+  max_pods_per_namespace: 30    # pods affected in one namespace inside the window
+
+rollout:                        # section 13
+  suppress: true
+  settle: 2m                    # also wait this long after a rollout completes
+
+gitops:                         # section 14
+  detect: [argocd, flux]        # which built-in ownership signals to look for
+  extra_markers: []             # more markers, for example for Argo CD label tracking; with
+                                # detect: [] and no extra markers, detection is off
+  # - label: app.kubernetes.io/instance
+  # - annotation: example.com/managed-by
+
+freezes: []                     # section 12
+# - name: weekend
+#   weekly: { days: [sat, sun], from: "00:00", to: "24:00", timezone: "Europe/Paris" }
+#   namespaces: ["*"]
+#   actions: ["*"]
+#   during: block               # block | require_approval
+# - name: peak-sale
+#   from: "2026-11-27T00:00:00Z"
+#   to:   "2026-11-30T00:00:00Z"
+
+stop:                           # section 15
+  configmap: guard-stop         # a ConfigMap of this name in Guard's namespace engages STOP by existing;
+                                # a human creates it, Guard only reads it
+
+outcome:                        # section 16
+  window: 3m                    # how long Guard watches the target after executing
+  compensate: auto              # auto | off
+  # actions.<name>.outcome overrides either value for one action; an action that sets none inherits
+
+nodes:
+  max_cordoned: 1               # nodes cordoned by Guard at the same time
+  min_schedulable: 2            # a cordon must leave at least this many schedulable worker nodes
+  allow_control_plane: false
+
+databases: []                   # PostgreSQL instances terminate_db_connections may act on
+# - name: orders
+#   namespace: shop
+#   pod: orders-postgres-0
+#   port: 5432
+#   credentials: orders         # mounted into Guard at /etc/guard/db/orders/{username,password}; the role is
+#                               # a member of pg_signal_backend and pg_read_all_stats (SECURITY.md section 4)
+#   tls: require                # require (default) | disable. require verifies the server certificate chain
+#                               # against the CA file mounted beside the credentials
+#                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
+#                               # require and no CA file or no server_name is refused at load. disable must
+#                               # be written explicitly and logs a warning at load (for a plain-text
+#                               # in-cluster instance)
+#   server_name: orders-postgres.shop.svc   # the name the server certificate must carry; required with
+#                               # tls: require
+#   saturation_percent: 80      # act only when connections >= this share of max_connections
+#   max_terminate: 20
+#   protected_users: []         # roles whose backends are never terminated
+
+actions:                        # section 17
+  restart:
+    tier: auto                  # auto | approval | deny
+    kinds: [Deployment, StatefulSet, DaemonSet]
+    when_healthy: block         # block | require_approval
+    gitops_owned: allow         # allow | require_approval | deny       (section 14)
+    max_pods: 20                # refuse to restart a workload with more replicas than this
+    cooldown: 10m               # per target
+    budget: { capacity: 3, refill_every: 10m }
+    # outcome: not set, so the top-level outcome.window applies
+
+  scale:
+    tier: auto
+    kinds: [Deployment, StatefulSet]
+    bounds:
+      min_replicas: 1
+      max_replicas: 20
+      max_step: 5               # largest change in replicas in one action
+      max_step_percent: 100     # and at most this share of the current replicas (rounded up)
+      allow_zero: false
+    when_hpa: block             # block | require_approval
+    decrease: require_approval  # allow | require_approval | deny; a scale that lowers the replica count
+    gitops_owned: deny
+    cooldown: 5m
+    budget: { capacity: 3, refill_every: 10m }
+    # outcome: not set, so the top-level outcome.window and outcome.compensate apply
+
+  rollback:
+    tier: approval              # floor: cannot be auto
+    kinds: [Deployment]
+    gitops_owned: deny
+    max_pods: 30
+    cooldown: 30m
+    budget: { capacity: 1, refill_every: 30m }
+    outcome: { window: 5m }     # compensate not set: inherits outcome.compensate
+
+  delete_pod:
+    tier: auto
+    when_healthy: block
+    unmanaged_pods: deny        # deny | require_approval
+    evict: true                 # use the Eviction API so PodDisruptionBudgets are enforced by the API server;
+                                # false deletes directly and needs the delete verb on pods (section 17)
+    max_percent_of_owner: 34    # pods of one workload disrupted inside blast_radius.window, rounded up
+    cooldown: 2m                # per owning workload, as are the per-target budget and the
+                                # one-open-action rule for this action (section 10)
+    budget: { capacity: 5, refill_every: 5m }
+    # outcome: not set, so the top-level outcome.window applies
+
+  cordon:
+    tier: approval
+    cooldown: 0s
+    budget: { capacity: 2, refill_every: 30m }
+    outcome: { window: 2m }     # compensate not set: inherits outcome.compensate
+
+  uncordon:
+    tier: auto
+    only_guard_cordoned: true   # a node cordoned by someone else needs approval
+    cooldown: 0s
+    budget: { capacity: 2, refill_every: 30m }
+
+  terminate_db_connections:
+    tier: approval              # floor: cannot be auto
+    cooldown: 15m
+    budget: { capacity: 1, refill_every: 30m }
+    outcome: { window: 2m }
+
+  status:
+    tier: auto                  # read-only; auto | deny
+  list_pending:
+    tier: auto                  # read-only; auto | deny

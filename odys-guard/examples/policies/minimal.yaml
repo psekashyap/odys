@@ -1,0 +1,6 @@
+apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+namespaces:
+  allow: [shop]
+requesters:
+  - id: "agent:claude-code"

@@ -1,17 +1,32 @@
-//! The policy file (POLICY.md). Types carry the shipped defaults; [`load`] parses YAML with a closed
-//! schema (unknown or duplicate keys at any depth are errors), applies defaults and checks the envelope.
+//! The policy file (POLICY.md). Types carry the shipped defaults; [`load_policy_str`] parses YAML with a
+//! closed schema (unknown or duplicate keys at any depth are errors), applies defaults and checks the
+//! envelope. The types are the effective policy: what `policy_loaded` records carry and what
+//! [`policy_sha256`] hashes.
 
 mod load;
+mod read;
+mod validate;
 
-pub use load::{PolicyError, PolicyProblem, load_policy_str, policy_sha256};
+pub use load::{MAX_POLICY_BYTES, PolicyError, PolicyProblem, load_policy_str, policy_sha256};
 
 use crate::action::{ActionName, TargetKind};
 use crate::reason::Mode;
+use crate::snapshot::GitopsDetect;
 use guard_audit::{Dur, UnixMillis};
 use serde::{Deserialize, Serialize};
 
 pub const API_VERSION: &str = "guard.odys.dev/v1alpha1";
 pub const KIND: &str = "Policy";
+
+/// The system namespaces no policy can allow (POLICY.md section 18). Guard's own namespace is the fourth,
+/// known only at run time.
+pub const SYSTEM_NAMESPACES: [&str; 3] = ["kube-system", "kube-public", "kube-node-lease"];
+
+/// Whether `namespace` is one Guard never acts on, whatever the policy lists: a system namespace or
+/// Guard's own.
+pub fn is_protected_namespace(namespace: &str, guard_namespace: &str) -> bool {
+    namespace == guard_namespace || SYSTEM_NAMESPACES.contains(&namespace)
+}
 
 /// The effective policy, every default filled in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,6 +77,20 @@ impl Selector {
     }
     pub fn matches(&self, item: &str) -> bool {
         self.0.iter().any(|s| s == "*" || s == item)
+    }
+    /// `["*"]`.
+    pub fn is_all(&self) -> bool {
+        self.0.iter().any(|s| s == "*")
+    }
+}
+
+impl Requester {
+    /// Whether this requester's own scope covers the action, and the namespace when the target has one.
+    /// It narrows what the policy allows and never widens it: the namespace must also be on
+    /// `namespaces.allow`, and the action's tier still applies.
+    pub fn allows(&self, action: ActionName, namespace: Option<&str>) -> bool {
+        self.actions.matches(action.as_str())
+            && namespace.is_none_or(|n| self.namespaces.matches(n))
     }
 }
 
@@ -477,6 +506,51 @@ impl Policy {
         self.databases
             .iter()
             .find(|d| d.namespace == namespace && d.pod == pod)
+    }
+
+    /// Whether `namespace` is on `namespaces.allow` and is not protected (POLICY.md section 5). A loaded
+    /// policy never lists a protected namespace; the second test keeps the answer right for a policy built
+    /// in code.
+    pub fn namespace_allowed(&self, namespace: &str, guard_namespace: &str) -> bool {
+        !is_protected_namespace(namespace, guard_namespace)
+            && self.namespaces.allow.iter().any(|n| n == namespace)
+    }
+
+    /// The bucket of one requester: its own `budget`, or `budgets.per_requester`.
+    pub fn requester_budget(&self, requester: &Requester) -> Bucket {
+        requester.budget.unwrap_or(self.budgets.per_requester)
+    }
+
+    /// The GitOps markers the cluster reader looks for (POLICY.md section 14).
+    pub fn gitops_detect(&self) -> GitopsDetect {
+        let mut d = GitopsDetect {
+            argocd: self.gitops.detect.contains(&GitopsTool::Argocd),
+            flux: self.gitops.detect.contains(&GitopsTool::Flux),
+            ..GitopsDetect::default()
+        };
+        for m in &self.gitops.extra_markers {
+            match m {
+                Marker::Label(k) => d.extra_labels.push(k.clone()),
+                Marker::Annotation(k) => d.extra_annotations.push(k.clone()),
+            }
+        }
+        d
+    }
+
+    /// Settings that load but deserve a warning in the log (POLICY.md section 3: `tls: disable`).
+    pub fn warnings(&self) -> Vec<PolicyProblem> {
+        self.databases
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.tls == DbTls::Disable)
+            .map(|(i, d)| PolicyProblem {
+                path: format!("databases[{i}].tls"),
+                problem: format!(
+                    "TLS is disabled for database {:?}: credentials and queries cross the network in clear text",
+                    d.name
+                ),
+            })
+            .collect()
     }
 }
 
