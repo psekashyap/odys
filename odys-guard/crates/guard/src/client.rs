@@ -230,7 +230,11 @@ impl GuardClient {
         }
         let resp = req.send().await.map_err(|e| ClientError::Transport {
             url: self.base.clone(),
-            message: e.to_string(),
+            message: if e.is_connect() {
+                format!("could not connect, nothing was sent ({e})")
+            } else {
+                e.to_string()
+            },
         })?;
         let status = resp.status().as_u16();
         let retry_after = resp

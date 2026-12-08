@@ -35,9 +35,19 @@ pub fn sanitize(s: &str) -> String {
     sanitize_text(s, true)
 }
 
-/// Pretty JSON, safe for a terminal.
+/// Pretty JSON, safe for a terminal and still valid JSON: the characters [`sanitize`] escapes can
+/// only stand inside strings here (serde_json already escapes C0), so they become `\uXXXX`.
 pub fn json_block(v: &Value) -> String {
-    sanitize(&serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".into()))
+    let pretty = serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".into());
+    let mut out = String::with_capacity(pretty.len());
+    for c in pretty.chars() {
+        if c != '\n' && (c.is_control() || is_hidden_format(c)) {
+            out.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The one-line summary of an action: `STATUS code: message [id]`.
@@ -180,6 +190,18 @@ pub fn guard_status(s: &GuardStatus) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_block_is_terminal_safe_and_still_json() {
+        let v = serde_json::json!({"reason": "ok \u{202E}evil\u{202C} \u{1b}[2J \u{85}"});
+        let out = json_block(&v);
+        assert!(
+            !out.chars()
+                .any(|c| c.is_control() && c != '\n' || is_hidden_format(c))
+        );
+        let back: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(back, v);
+    }
 
     #[test]
     fn escapes_terminal_tricks() {
