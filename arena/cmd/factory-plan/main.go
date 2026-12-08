@@ -113,7 +113,10 @@ func plan(base live.EpisodeWorld, seed int64, episodeID string) map[string]any {
 		"async_provider": async, "entry_services": b.World.EntryServices}
 	if lp := b.World.LoadProfile; lp != nil {
 		out["load_profile"] = map[string]any{"profile": lp.Profile, "eligibility": lp.Eligibility, "ineligible_reason": lp.IneligibleReason,
-			"target_milli_rps": lp.TargetMilliRPS, "safe_peak_milli_rps": lp.SafePeakMilliRPS}
+			"target_milli_rps": lp.TargetMilliRPS, "safe_peak_milli_rps": lp.SafePeakMilliRPS,
+			// the deploy's qualification traffic decision for a load-profile episode is the profile's target and burst
+			// (liveworld applyLoadProfileTrafficPolicyToManifest); the planner predicts the queue qualification with them
+			"shape": lp.Shape, "burst_multiplier": lp.BurstMultiplier}
 	}
 	out["episode_traffic"] = episodeTraffic(b.World, int(episodeharness.Traffic.BaseRPS))
 	out["amplification"] = amplification(b)
