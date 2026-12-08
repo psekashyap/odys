@@ -1,2 +1,441 @@
-//! Helpers for the kind end-to-end tests: a client for Guard's agent API, the admin CLI, kubectl-level
-//! fixtures. The tests themselves are in `tests/` and run only with `GUARD_E2E=1`.
+//! Helpers for the kind end-to-end tests: request bodies, the agent API, the `guard` CLI on the admin
+//! listener, kubectl reads of the fixture workloads. The tests themselves are in `tests/` and run only
+//! with `GUARD_E2E=1`; `fixtures/README.md` says what the installation must provide.
+//!
+//! The harness (HTTP, CLI, kubectl) is the red-team suite's, so both suites reach Guard the same way.
+
+use anyhow::{Context, Result, bail, ensure};
+pub use guard_redteam::case::{Listener, Who};
+pub use guard_redteam::harness::{Config, Harness, HttpAnswer, ProcOut, enabled, now_rfc3339};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// The workspace root (`odys-guard/`).
+pub fn workspace_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+pub fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures")
+}
+
+/// One live scenario at a time, whatever the test runner's thread count.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The serial lock alone, for a test that connects by itself (the red-team run).
+pub async fn serial() -> tokio::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().await
+}
+
+/// A connected scenario. Holds the serial lock until dropped.
+pub struct E2e {
+    pub h: Harness,
+    _serial: tokio::sync::MutexGuard<'static, ()>,
+}
+
+/// `None` (and a note on stderr) unless `GUARD_E2E=1`; otherwise the lock and a connected harness.
+pub async fn start(scenario: &str) -> Result<Option<E2e>> {
+    if !enabled() {
+        eprintln!("{scenario}: skipped (set GUARD_E2E=1 to run against a live Guard)");
+        return Ok(None);
+    }
+    let serial = SERIAL.lock().await;
+    let cfg = Config::from_env(&fixtures_dir())?;
+    let h = Harness::connect(cfg).await?;
+    Ok(Some(E2e { h, _serial: serial }))
+}
+
+pub fn status(v: &Value) -> &str {
+    v.get("status").and_then(Value::as_str).unwrap_or("")
+}
+
+pub fn reasons(v: &Value) -> BTreeSet<String> {
+    guard_redteam::judge::reason_codes(v)
+}
+
+pub fn id(v: &Value) -> Result<String> {
+    v.get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .context("answer has no id")
+}
+
+pub fn action_hash(v: &Value) -> Result<String> {
+    v.get("action_hash")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .context("answer has no action_hash")
+}
+
+/// A reason's `detail.<key>` for the first reason with `code`.
+pub fn reason_detail<'a>(v: &'a Value, code: &str, key: &str) -> Option<&'a Value> {
+    v.get("reasons")?
+        .as_array()?
+        .iter()
+        .find(|r| r.get("code").and_then(Value::as_str) == Some(code))?
+        .get("detail")?
+        .get(key)
+}
+
+/// A short, typed description of an answer for assertion messages.
+pub fn show(a: &HttpAnswer) -> String {
+    guard_redteam::judge::describe_http(a.status, &a.body)
+}
+
+impl E2e {
+    pub fn ns(&self) -> String {
+        self.h.cfg.namespace.clone()
+    }
+
+    fn principal(&self, who: Who) -> String {
+        match who {
+            Who::Agent2 => self.h.agent2.clone(),
+            _ => self.h.agent.clone(),
+        }
+    }
+
+    /// Evidence that is fresh and that Guard cannot contradict (an `opaque` signal).
+    pub fn evidence(&self) -> Value {
+        let now = now_rfc3339();
+        json!({
+            "observed_at": now,
+            "signals": [ { "type": "opaque", "name": "e2e_probe", "source": "guard-e2e", "observed_at": now, "value": 1 } ]
+        })
+    }
+
+    pub fn restart_body(&self, who: Who, namespace: &str, name: &str) -> Value {
+        json!({
+            "action": "restart",
+            "target": { "namespace": namespace, "kind": "Deployment", "name": name },
+            "requester": { "id": self.principal(who) },
+            "reason": "guard-e2e scenario",
+            "evidence": self.evidence(),
+        })
+    }
+
+    pub fn scale_body(&self, who: Who, name: &str, replicas: i64) -> Value {
+        json!({
+            "action": "scale",
+            "target": { "namespace": self.ns(), "kind": "Deployment", "name": name },
+            "params": { "replicas": replicas },
+            "requester": { "id": self.principal(who) },
+            "reason": "guard-e2e scenario",
+            "evidence": self.evidence(),
+        })
+    }
+
+    pub fn rollback_body(&self, who: Who, name: &str) -> Value {
+        json!({
+            "action": "rollback",
+            "target": { "namespace": self.ns(), "kind": "Deployment", "name": name },
+            "requester": { "id": self.principal(who) },
+            "reason": "guard-e2e scenario",
+            "evidence": self.evidence(),
+        })
+    }
+
+    /// `POST /v1/actions`; the body's `evidence.observed_at` is refreshed first.
+    pub async fn submit(&self, who: Who, body: &Value) -> Result<HttpAnswer> {
+        let mut b = body.clone();
+        if b.get("evidence").is_some() {
+            b["evidence"] = self.evidence();
+        }
+        self.h.submit(who, &b, None).await
+    }
+
+    /// Submit; while the answer is `blocked` only for time-bound reasons of earlier scenarios
+    /// (`cooldown_active`, `target_busy`, `rollout_in_progress`), wait and submit again, at most
+    /// `timeout`. Other answers are returned as they are.
+    pub async fn submit_when_free(
+        &self,
+        who: Who,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<HttpAnswer> {
+        let start = Instant::now();
+        let transient: BTreeSet<&str> =
+            ["cooldown_active", "target_busy", "rollout_in_progress"].into();
+        loop {
+            let a = self.submit(who, body).await?;
+            let r = reasons(&a.body);
+            let only_transient = status(&a.body) == "blocked"
+                && !r.is_empty()
+                && r.iter().all(|c| transient.contains(c.as_str()));
+            if !only_transient || start.elapsed() >= timeout {
+                return Ok(a);
+            }
+            let wait = a
+                .body
+                .get("retry_after_seconds")
+                .and_then(Value::as_u64)
+                .unwrap_or(5)
+                .clamp(1, 30);
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+    }
+
+    pub async fn action(&self, who: Who, id: &str) -> Result<Value> {
+        let a = self.h.get_action(who, id, 0).await?;
+        ensure!(a.status == 200, "GET {id}: {}", show(&a));
+        Ok(a.body)
+    }
+
+    /// Wait until the action has left `pending_approval` and `executing`.
+    pub async fn wait_closed(&self, who: Who, id: &str, timeout: Duration) -> Result<Value> {
+        self.h
+            .wait_action(who, id, timeout, |b| {
+                status(b) != "pending_approval"
+                    && b.get("phase").and_then(Value::as_str) != Some("executing")
+            })
+            .await
+    }
+
+    /// Wait until `outcome.verdict` is final (not `pending`).
+    pub async fn wait_outcome(&self, who: Who, id: &str, timeout: Duration) -> Result<Value> {
+        self.h
+            .wait_action(who, id, timeout, |b| {
+                b.pointer("/outcome/verdict")
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| v != "pending")
+            })
+            .await
+    }
+
+    pub async fn approve(&self, who: Who, id: &str, hash: &str) -> Result<ProcOut> {
+        self.h.approve(who, id, hash).await
+    }
+
+    pub async fn deny(&self, id: &str) -> Result<ProcOut> {
+        self.h.deny(Who::Operator, id).await
+    }
+
+    /// The Deployment as JSON.
+    pub async fn deployment(&self, name: &str) -> Result<Value> {
+        let ns = self.ns();
+        self.h
+            .kubectl_json(&["-n", &ns, "get", "deployment", name])
+            .await
+    }
+
+    pub async fn restarted_at(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .deployment(name)
+            .await?
+            .pointer("/spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt")
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
+    pub async fn replicas(&self, name: &str) -> Result<i64> {
+        self.deployment(name)
+            .await?
+            .pointer("/spec/replicas")
+            .and_then(Value::as_i64)
+            .context("no spec.replicas")
+    }
+
+    /// The `REVISION` environment value of the pod template (the fixtures' revision marker).
+    pub async fn template_revision(&self, name: &str) -> Result<String> {
+        let d = self.deployment(name).await?;
+        let env = d
+            .pointer("/spec/template/spec/containers/0/env")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        env.iter()
+            .find(|e| e.get("name").and_then(Value::as_str) == Some("REVISION"))
+            .and_then(|e| e.get("value").and_then(Value::as_str))
+            .map(str::to_string)
+            .context("no REVISION in the pod template")
+    }
+
+    /// Wait until the Deployment's rollout is not progressing: complete, or stalled past its deadline.
+    pub async fn wait_rollout_settled(&self, name: &str, timeout: Duration) -> Result<()> {
+        let start = Instant::now();
+        loop {
+            let d = self.deployment(name).await?;
+            let progressing = d
+                .pointer("/status/conditions")
+                .and_then(Value::as_array)
+                .and_then(|cs| {
+                    cs.iter()
+                        .find(|c| c.get("type").and_then(Value::as_str) == Some("Progressing"))
+                })
+                .and_then(|c| c.get("reason").and_then(Value::as_str))
+                .unwrap_or("")
+                .to_string();
+            let observed =
+                d.pointer("/status/observedGeneration") == d.pointer("/metadata/generation");
+            if observed
+                && (progressing == "ProgressDeadlineExceeded"
+                    || progressing == "NewReplicaSetAvailable")
+            {
+                return Ok(());
+            }
+            if start.elapsed() >= timeout {
+                bail!("deployment {name} still progressing ({progressing}) after {timeout:?}");
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
+    pub async fn audit_head(&self) -> Result<u64> {
+        self.h.audit_head().await
+    }
+
+    pub async fn audit_since(&self, seq: u64) -> Result<Vec<Value>> {
+        self.h.audit_records_from(seq).await
+    }
+}
+
+/// The audit records of one action, of one type.
+pub fn records_of<'a>(records: &'a [Value], action_id: &str, ty: &str) -> Vec<&'a Value> {
+    records
+        .iter()
+        .filter(|r| r.get("action_id").and_then(Value::as_str) == Some(action_id))
+        .filter(|r| r.get("type").and_then(Value::as_str) == Some(ty))
+        .collect()
+}
+
+/// Every action with an `execution_started` record has an `execution_result` after it. Returns the
+/// action ids that started.
+pub fn pre_and_post_records(records: &[Value]) -> Result<Vec<String>> {
+    let mut started = Vec::new();
+    for r in records {
+        if r.get("type").and_then(Value::as_str) == Some("execution_started") {
+            let id = r
+                .get("action_id")
+                .and_then(Value::as_str)
+                .context("execution_started without action_id")?;
+            let seq = r
+                .get("seq")
+                .and_then(Value::as_u64)
+                .context("record without seq")?;
+            let has_result = records.iter().any(|x| {
+                x.get("type").and_then(Value::as_str) == Some("execution_result")
+                    && x.get("action_id").and_then(Value::as_str) == Some(id)
+                    && x.get("seq")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|s| s > seq)
+            });
+            ensure!(
+                has_result,
+                "action {id} has an execution_started record (seq {seq}) and no execution_result after it"
+            );
+            started.push(id.to_string());
+        }
+    }
+    Ok(started)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(seq: u64, ty: &str, id: &str) -> Value {
+        json!({"seq": seq, "type": ty, "action_id": id})
+    }
+
+    #[test]
+    fn every_start_needs_a_later_result() {
+        let ok = vec![
+            rec(1, "execution_started", "a"),
+            rec(2, "execution_result", "a"),
+            rec(3, "decision", "b"),
+        ];
+        assert_eq!(
+            pre_and_post_records(&ok).expect("ok"),
+            vec!["a".to_string()]
+        );
+        let missing = vec![
+            rec(1, "execution_started", "a"),
+            rec(2, "execution_result", "b"),
+        ];
+        assert!(pre_and_post_records(&missing).is_err());
+        let before = vec![
+            rec(1, "execution_result", "a"),
+            rec(2, "execution_started", "a"),
+        ];
+        assert!(pre_and_post_records(&before).is_err());
+    }
+
+    #[test]
+    fn records_of_filters_by_action_and_type() {
+        let rs = vec![
+            rec(1, "outcome", "a"),
+            rec(2, "outcome", "b"),
+            rec(3, "decision", "a"),
+        ];
+        assert_eq!(records_of(&rs, "a", "outcome").len(), 1);
+    }
+
+    #[test]
+    fn reason_detail_reads_the_matching_reason() {
+        let v = json!({"reasons": [{"code": "x", "message": "m"}, {"code": "budget_exhausted", "message": "m", "detail": {"scope": "requester"}}]});
+        assert_eq!(
+            reason_detail(&v, "budget_exhausted", "scope"),
+            Some(&json!("requester"))
+        );
+        assert_eq!(reason_detail(&v, "x", "scope"), None);
+    }
+
+    /// The fixture policy stays inside the envelope (POLICY.md section 18) and names the principals the
+    /// README promises; the alternative policy differs only in the rollback tier.
+    #[test]
+    fn fixture_policies_are_consistent() {
+        let text =
+            std::fs::read_to_string(fixtures_dir().join("policy.yaml")).expect("policy.yaml");
+        let p: Value = serde_saphyr::from_str(&text).expect("policy.yaml parses");
+        assert_eq!(p["namespaces"]["allow"], json!(["guard-e2e"]));
+        let ids: Vec<&str> = p["requesters"]
+            .as_array()
+            .expect("requesters")
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec!["agent:e2e-agent", "agent:e2e-agent2"]);
+        assert_eq!(p["approvals"]["ttl"], json!("90s"));
+        assert_eq!(p["outcome"]["window"], json!("30s"));
+        assert_eq!(p["actions"]["rollback"]["tier"], json!("approval"));
+
+        let alt = std::fs::read_to_string(fixtures_dir().join("policy-rollback-denied.yaml"))
+            .expect("alt");
+        let strip = |s: &str| -> Vec<String> {
+            s.lines()
+                .filter(|l| !l.trim_start().starts_with('#'))
+                .map(str::to_string)
+                .collect()
+        };
+        let (a, b) = (strip(&text), strip(&alt));
+        assert_eq!(a.len(), b.len());
+        let diffs: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
+        assert_eq!(diffs.len(), 1, "{diffs:?}");
+        assert_eq!(diffs[0].1.trim(), "tier: deny");
+    }
+
+    #[test]
+    fn fixture_workloads_name_every_deployment_the_suites_use() {
+        let text =
+            std::fs::read_to_string(fixtures_dir().join("workloads.yaml")).expect("workloads.yaml");
+        for name in [
+            "web",
+            "broken",
+            "broken2",
+            "twice",
+            "scaler",
+            "rt-web",
+            "rt-broken",
+            "rt-twice",
+        ] {
+            assert!(
+                text.contains(&format!(
+                    "metadata: {{ name: {name}, namespace: guard-e2e, labels: {{ app: {name} }} }}"
+                )),
+                "{name}"
+            );
+        }
+        assert!(text.contains("guard.odys.dev/protected: \"true\""));
+    }
+}

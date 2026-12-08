@@ -10,12 +10,11 @@ publish = false
 [lints]
 workspace = true
 
+# The suites are black-box: Guard's HTTP API, the `guard` CLI and kubectl, through the harness in
+# guard-redteam (one implementation for both suites).
 [dependencies]
-serde.workspace = true
 serde_json.workspace = true
+serde-saphyr.workspace = true
 tokio.workspace = true
-reqwest.workspace = true
-kube.workspace = true
-k8s-openapi.workspace = true
 anyhow.workspace = true
-guard-core.workspace = true
+guard-redteam.workspace = true

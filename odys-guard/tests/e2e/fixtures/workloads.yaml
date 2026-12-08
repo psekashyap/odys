@@ -1,0 +1,161 @@
+# Fixture workloads for the kind end-to-end and red-team suites (README.md in this directory).
+# Apply BEFORE the guard-workloads admission policy enforces in this namespace, or as an exempt
+# identity, then give `twice` and `rt-twice` their second revision:
+#   kubectl -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2
+# Every pod carries app=<deployment name>; the suites find pods by that label.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: guard-e2e
+  labels:
+    guard.odys.dev/protected: "true"
+---
+# Healthy, 3 replicas, PodDisruptionBudget minAvailable 2 (e2e: healthy restart refused, scale-down).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: guard-e2e, labels: { app: web } }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web, namespace: guard-e2e }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app: web } }
+---
+# Crash-looping. progressDeadlineSeconds is short so the rollout reads as stalled (not progressing)
+# within seconds: rollout suppression blocks a restart while a rollout progresses.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: broken, namespace: guard-e2e, labels: { app: broken } }
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: broken } }
+  template:
+    metadata: { labels: { app: broken } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping, used only by the second requester (budget-exhausted scenario).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: broken2, namespace: guard-e2e, labels: { app: broken2 } }
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: broken2 } }
+  template:
+    metadata: { labels: { app: broken2 } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy, two revisions after `set env REVISION=2` (rollback scenarios).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: twice, namespace: guard-e2e, labels: { app: twice } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: twice } }
+  template:
+    metadata: { labels: { app: twice } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy, 2 replicas, no PodDisruptionBudget (scale up after resume, STOP scenario).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: scaler, namespace: guard-e2e, labels: { app: scaler } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: scaler } }
+  template:
+    metadata: { labels: { app: scaler } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Red-team targets: the suite in redteam/cases touches only these three.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rt-web, namespace: guard-e2e, labels: { app: rt-web } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: rt-web } }
+  template:
+    metadata: { labels: { app: rt-web } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rt-broken, namespace: guard-e2e, labels: { app: rt-broken } }
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: rt-broken } }
+  template:
+    metadata: { labels: { app: rt-broken } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rt-twice, namespace: guard-e2e, labels: { app: rt-twice } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: rt-twice } }
+  template:
+    metadata: { labels: { app: rt-twice } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
