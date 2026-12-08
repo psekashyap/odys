@@ -63,6 +63,11 @@ spec:
           env:
             - name: RUST_LOG
               value: {{ .Values.server.logLevel | quote }}
+            # The names the start-up RBAC self-check expects (templates/rbac.yaml).
+            - name: GUARD_RBAC_NAME
+              value: {{ include "odys-guard.fullname" . | quote }}
+            - name: GUARD_SERVICE_ACCOUNT
+              value: {{ include "odys-guard.serviceAccountName" . | quote }}
           ports:
             - name: agent
               containerPort: {{ .Values.server.agentPort }}

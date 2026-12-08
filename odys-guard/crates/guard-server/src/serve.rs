@@ -97,7 +97,7 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot reach the Kubernetes API: {e}"))?;
     let allowed: Vec<String> = policy.namespaces.allow.to_vec();
-    kube.expected_rbac = RbacSpec::new(&cfg.guard_namespace, &allowed);
+    kube.expected_rbac = expected_rbac(&cfg, &policy, &allowed);
     let kube = Arc::new(kube);
     let report = kube.self_check(&cfg.guard_namespace, &allowed).await;
     if !report.is_clean() {
@@ -213,5 +213,62 @@ async fn shutdown() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// The RBAC the chart grants for this configuration (deploy/helm/odys-guard/templates/rbac.yaml): the
+/// release and ServiceAccount names come from the chart's `GUARD_RBAC_NAME` and `GUARD_SERVICE_ACCOUNT`
+/// (default `odys-guard`); eviction, node actions, the STOP ConfigMap and TokenReview access follow
+/// the policy and the config, as the chart's templates do.
+pub fn expected_rbac(cfg: &ServerConfig, policy: &Policy, allowed: &[String]) -> RbacSpec {
+    use guard_core::action::ActionName;
+    use guard_core::policy::Tier;
+    let mut spec = RbacSpec::new(&cfg.guard_namespace, allowed);
+    if let Ok(name) = std::env::var("GUARD_RBAC_NAME")
+        && !name.is_empty()
+    {
+        spec.name = name;
+    }
+    if let Ok(sa) = std::env::var("GUARD_SERVICE_ACCOUNT")
+        && !sa.is_empty()
+    {
+        spec.service_account = sa;
+    }
+    spec.evict = policy.actions.delete_pod.evict;
+    spec.stop_configmap = policy.stop.configmap.clone();
+    spec.serviceaccount_auth = cfg.auth.serviceaccount.enabled;
+    if policy.actions.cordon.tier != Tier::Deny {
+        spec.actions.insert(ActionName::Cordon);
+    }
+    if policy.actions.uncordon.tier != Tier::Deny {
+        spec.actions.insert(ActionName::Uncordon);
+    }
+    spec
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guard_core::action::ActionName;
+
+    #[test]
+    fn expected_rbac_follows_the_policy_and_config() {
+        let cfg: ServerConfig = serde_saphyr::from_str(
+            "state_dir: /tmp/x\nguard_namespace: odys-guard\nauth:\n  serviceaccount:\n    enabled: true\n    audience: odys-guard\n",
+        )
+        .unwrap();
+        let policy = guard_core::policy::load_policy_str(
+            "apiVersion: guard.odys.dev/v1alpha1\nkind: Policy\nnamespaces:\n  allow: [shop]\n\
+             stop:\n  configmap: my-stop\nactions:\n  delete_pod:\n    evict: false\n  \
+             cordon:\n    tier: approval\n  uncordon:\n    tier: deny\n",
+            "odys-guard",
+        )
+        .unwrap();
+        let spec = expected_rbac(&cfg, &policy, &["shop".to_string()]);
+        assert!(!spec.evict);
+        assert_eq!(spec.stop_configmap, "my-stop");
+        assert!(spec.serviceaccount_auth);
+        assert!(spec.actions.contains(&ActionName::Cordon));
+        assert!(!spec.actions.contains(&ActionName::Uncordon));
     }
 }
