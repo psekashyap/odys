@@ -891,6 +891,63 @@ class LocalEnv(LocalBase):
         self.assertEqual(out['status'], 'VERIFIED')
         self.assertEqual(self.rbac_objects(self.WORLD), [])
 
+    # ---- the executor token and the live loop's connector binding (F06 ep-82baef0951ddfa52c1b3)
+    def config_sha(self):
+        return common.sha256_file(os.path.join(self.home, 'connector', 'config.json'))
+
+    def minted(self):
+        return list(self.host.clusters['odys-local']['minted'])
+
+    def test_the_episode_rbac_step_never_renews_the_token_the_live_loop_bound(self):
+        # F06: the token had 48 min left when the loop bound the connector config; the episode's RBAC step re-minted it
+        # 3 min later (less than EXECUTOR_TOKEN_RENEW_S left), rewrote config.json, and governance refused every decision
+        self.up()
+        self.world()
+        bound = self.config_sha()                       # what the live loop's governance.operator_binding read
+        late = NOW + le.EXECUTOR_TOKEN_TTL_S - 48 * 60
+        self.host.now = late
+        # env None: the process environment `odys up` wrote the config with (the child inherits it)
+        out = le.rbac_after_world_created(self.WORLD, home=self.home, sh=self.host, now=late, which=all_tools)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.minted(), [le.EXECUTOR_TOKEN_TTL_S], 'no token is minted inside an episode')
+        self.assertEqual(self.config_sha(), bound, 'the connector config the loop bound is unchanged')
+        # the operator command outside an episode still renews (the original rule)
+        le.world_rbac(self.home, self.WORLD, sh=self.host, now=late, which=all_tools)
+        self.assertEqual(len(self.minted()), 2)
+
+    def test_an_unusable_token_inside_an_episode_is_refused_never_reminted(self):
+        self.up()
+        self.world()
+        bound = self.config_sha()
+        expired = NOW + le.EXECUTOR_TOKEN_TTL_S + 60    # the session (12 h) is still in force
+        self.host.now = expired
+        with self.assertRaisesRegex(le.LocalRefused, 'never renewed inside an episode'):
+            le.rbac_after_world_created(self.WORLD, home=self.home, sh=self.host, now=expired, which=all_tools)
+        self.assertEqual(self.minted(), [le.EXECUTOR_TOKEN_TTL_S])
+        self.assertEqual(self.config_sha(), bound)
+
+    def test_odys_run_renews_the_token_before_the_live_loop_binds_when_it_would_not_outlive_the_episode(self):
+        self.up()
+        self.world()
+        first = self.config_sha()
+        early = NOW + le.EXECUTOR_TOKEN_TTL_S - le.EXECUTOR_TOKEN_EPISODE_HORIZON_S - 60
+        self.host.now = early
+        con = le.executor_credentials_for_episode(self.home, now=early, sh=self.host, which=all_tools)
+        self.assertEqual((self.minted(), con['config_sha256']), ([le.EXECUTOR_TOKEN_TTL_S], first), 'enough left: kept')
+        loop_start = NOW + le.EXECUTOR_TOKEN_TTL_S - 48 * 60   # F06's loop start: 48 min left
+        self.host.now = loop_start
+        con = le.executor_credentials_for_episode(self.home, now=loop_start, sh=self.host, which=all_tools)
+        self.assertEqual(len(self.minted()), 2, 'renewed before the loop binds')
+        bound = self.config_sha()
+        self.assertEqual(con['config_sha256'], bound)
+        self.assertNotEqual(bound, first)
+        self.assertGreater(schemas.parse_ts(con['executor_token_expires_at']) - loop_start, le.EXECUTOR_TOKEN_RENEW_S)
+        rbac_at = loop_start + 171                       # the episode's RBAC step, 2 min 51 s later (F06)
+        self.host.now = rbac_at
+        out = le.rbac_after_world_created(self.WORLD, home=self.home, sh=self.host, now=rbac_at, which=all_tools)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual((len(self.minted()), self.config_sha()), (2, bound), 'the binding the loop read stays in force')
+
     # ---- the episode's world (WorldRbac: arena_episode's supervision loop polls it, its cleanup tears it down)
     def watcher(self):
         t = [0.0]
@@ -3652,6 +3709,31 @@ class LocalFactory(LocalFactoryBase):
         self.assertIn('live lane root', out['reason'])
         self.assertEqual(common.read_json(out['campaign'])['episodes'][0]['outcome'], 'NOT_LAUNCHED')
 
+    def test_the_executor_token_is_renewed_before_each_live_loop_binds_never_after(self):
+        events = []
+
+        def renew(sl, t):
+            events.append(('renew', sl['name']))
+        out = self.execute(['F01', 'F03'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), executor_renew=renew)
+        self.assertEqual(out['status'], 'COMPLETE')
+        self.assertEqual([x[0] for x in events], ['renew', 'start', 'child', 'signal_stop', 'stop',
+                                                  'renew', 'start', 'child', 'signal_stop', 'stop'])
+        events = []
+        self.execute(['F01'], runner=self.loop_runner(events), plan_only=True, live_loop=self.LoopDouble(events),
+                     executor_renew=renew)
+        self.assertEqual(events, [('child', 'F01')], 'a plan binds no loop and renews nothing')
+
+    def test_executor_credentials_that_cannot_be_renewed_launch_nothing_of_the_wave(self):
+        events = []
+
+        def refuse(sl, t):
+            events.append(('renew', sl['name']))
+            raise le.LocalRefused('the API server refuses tokens')
+        out = self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), executor_renew=refuse)
+        self.assertEqual((out['status'], events), ('REFUSED', [('renew', 'odys-local')]), 'no loop, no child')
+        self.assertIn('executor credentials before the episode: the API server refuses tokens', out['reason'])
+        self.assertEqual(common.read_json(out['campaign'])['episodes'][0]['outcome'], 'NOT_LAUNCHED')
+
 
 class LiveLoopLauncher(LocalBase):
     """The production launcher (LiveLoops) with a stand-in loop script: its own session, its log, no inherited descriptor,
@@ -3810,6 +3892,8 @@ def public_doubles(state_dir, script):
         world_images.cluster_facts = lambda ctx, kubeconfig: (['odys-local-worker'], 'ks-uid')
         world_images.prepare_f06 = lambda store, name, ctx, kc, man, nodes, uid, **kw: log(fn='prepare_f06', name=name) or 'f06'
         le.heavy_processes = lambda ps=None: list(state.get('heavy') or [])   # the process table of the test's host
+        # the cluster side of the executor token check before each live loop binds (execute's renew_by)
+        le.executor_credentials_for_episode = lambda home, name, now, **kw: log(fn='executor_credentials_for_episode', name=name) or {}
         return
     host = FactoryHost()
     host.clusters = _clusters_from_json(state['clusters'])

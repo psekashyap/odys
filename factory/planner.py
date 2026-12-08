@@ -13,7 +13,9 @@ Selection rule (SELECTION_RULE): candidate keys <family>.1, <family>.2, ... unde
 odys-factory/<cluster uid prefix>/<family>; seed = campaign.entry_seed(campaign id, key) (outcome-blind, fixed before any
 world exists); a seed already consumed by any run is skipped; the FIRST candidate passing every check in order wins:
   1 the world generates and its HEALTHY_LOW load profile is ELIGIBLE
-  2 the executor's static deploy admission passes
+  2 the executor's static deploy admission passes, and every queue can show progress in the deploy's post-activation
+    traffic qualification at the traffic the episode deploys (queue_progress_problem: Kafka's own modelled-rate rule,
+    Redis Streams' predicted no-progress risk)
   3 the family has a static target fact (first in service order; for slot families the fact names its slot)
   4 the front-door rate the executor will drive is at most INGRESS_SHARE of the guard ingress ceiling: the larger of the
     world's load-profile target and the executor's episode traffic (the scenario's steady plan rate clamped to the world's
@@ -407,6 +409,7 @@ CHECKPOINT_BACKSCAN = 1 << 20  # bytes searched backwards for the checkpoint's h
 # reason categories, for the refusal histogram
 REASON_CATEGORIES = (
     ('could not be generated', 'generate_error'), ('load profile is not eligible', 'load_profile'),
+    ('traffic qualification would refuse', 'queue_progress'),
     ('executor would refuse', 'static_admission'), ('it has no ', 'no_target'), ('front-door rate is unknown', 'front_door_unknown'),
     ('its front door would carry', 'front_door_ceiling'), ('request amplification is unknown', 'amplification_unknown'),
     ('its projected', 'traffic_projection_ceiling'), ('does not fit this host', 'host_capacity'), ('no planner output', 'no_output'),
@@ -1206,6 +1209,87 @@ def front_door_rps(rec):
     return max(lp, ep), 'plan %s rps clamped to %.2f rps by %s' % (et.get('planned_rps'), ep, et.get('limiting_cause') or 'capacity')
 
 
+# ---------------------------------------------------------------- the deploy's post-activation queue qualification
+# Kafka: arena/internal/liveworld/kafka_traffic_qualification.go checkKafkaTrafficQualificationFeasible refuses a world when a
+# queue's modelled arrival rate (attachQueueNoiseModels: effective milli-rps / 1000 x effective burst x the queue's arrival
+# multiplicity) carries fewer than KAFKA_MIN_EXPECTED_PROGRESS_RECORDS x KAFKA_PROGRESS_MODEL_MARGIN records in its progress
+# window: a refusal AFTER the world was deployed (F05 ep-d9055c0e7903115e5fae, F04 ep-aa8a95584de16b865ec8). The same rule,
+# constants and message here; the shared fixture arena/internal/liveworld/testdata/queue-progress-screen.json is checked by
+# both sides (Go TestQueueProgressScreenFixtureMatchesTheDeployRule, Python test_planner_queue_progress) so they cannot drift.
+KAFKA_PROGRESS_WINDOW_S = 600                 # kafkaTrafficProgressWindow (10m0s)
+KAFKA_MIN_EXPECTED_PROGRESS_RECORDS = 7.0     # kafkaMinExpectedProgressRecords
+KAFKA_PROGRESS_MODEL_MARGIN = 4.0             # kafkaProgressModelMargin
+KAFKA_QUALIFICATION_REFUSAL = 'Kafka traffic qualification cannot complete within its declared budget'
+# Redis Streams (legacy queues): redis_traffic_qualification_window.go verifyRedisTraffic takes a baseline, then
+# defaultTrafficQualificationSampleCount samples defaultTrafficQualificationPollInterval apart, each after one semantic /work
+# probe per traffic ingress, and refuses a queue whose stream did not grow ("queue %s produced no progress: stream length
+# %d -> %d"; DC-2v2 ep-c5f7f5d8db892afa41ba queue-002, smoke ep-1075d3a9e52721b10001 queue-003). It has no progress window and
+# no feasibility rule of its own, so the planner predicts it: records = rate x (samples - 1) x poll + samples x ingresses x
+# multiplicity, Poisson; a queue expected to carry fewer than REDIS_MIN_EXPECTED_PROGRESS_RECORDS (P(no record) above 1 %)
+# would be refused at deploy too often and the world is skipped.
+REDIS_QUALIFICATION_SAMPLES = 6               # defaultTrafficQualificationSampleCount
+REDIS_QUALIFICATION_POLL_S = 2                # defaultTrafficQualificationPollInterval
+REDIS_MIN_EXPECTED_PROGRESS_RECORDS = 4.605   # ln(100): a healthy queue shows no record with probability <= 1 %
+DEPLOY_LOAD_PROFILE, DEPLOY_STEADY = 'load_profile', 'steady'
+
+
+def _go_duration(s):
+    """Go's time.Duration String() of whole seconds (600 -> 10m0s)."""
+    h, rest = divmod(int(s), 3600)
+    m, sec = divmod(rest, 60)
+    return ('%dh%dm%ds' % (h, m, sec)) if h else ('%dm%ds' % (m, sec)) if m else '%ds' % sec
+
+
+def qualification_traffic(rec, deploy=DEPLOY_LOAD_PROFILE):
+    """(effective milli-rps, effective burst multiplier) the deploy's qualification traffic decision uses, or None: a factory
+    E2 episode deploys its world's load profile (arena-gate episodeSpec: LoadProfileSpec; the decision is the profile's target
+    and burst, applyLoadProfileTrafficPolicyToManifest), a compound the scenario's steady plan clamped to the world's capacity
+    (episode_traffic, burst 1)."""
+    if deploy == DEPLOY_STEADY:
+        et = rec.get('episode_traffic') or {}
+        return (et['effective_milli_rps'], 1.0) if not et.get('error') and et.get('effective_milli_rps') else None
+    lp = rec.get('load_profile') or {}
+    if not lp.get('target_milli_rps'):
+        return None
+    return lp['target_milli_rps'], max(1.0, float(lp.get('burst_multiplier') or 1))
+
+
+def queue_progress_problem(rec, deploy=DEPLOY_LOAD_PROFILE):
+    """None when every queue of the world can show progress in the deploy's post-activation traffic qualification, else why
+    (the Kafka refusal in the executor's own words, or the predicted Redis Streams no-progress risk)."""
+    comp, a = rec.get('composition') or {}, rec.get('amplification') or {}
+    queues = a.get('queues') or {}
+    provider = comp.get('async_provider') or ''
+    if not queues or provider not in ('kafka', '', 'redis_streams'):
+        return None
+    traffic = qualification_traffic(rec, deploy)
+    if traffic is None:
+        return 'the qualification traffic of its queues is unknown'
+    milli, burst = traffic
+    ingresses = max(1, len(comp.get('entry_services') or []))
+    for q in sorted(queues):
+        mult = float(queues[q].get('records_per_request') or 0)
+        rate = float(milli) / 1000 * burst * mult
+        if rate <= 0:
+            continue
+        if provider == 'kafka':
+            needed = KAFKA_PROGRESS_MODEL_MARGIN * KAFKA_MIN_EXPECTED_PROGRESS_RECORDS
+            expected = rate * KAFKA_PROGRESS_WINDOW_S
+            if expected < needed:
+                return ('%s: queue %s is predicted to receive %.4f records/s, %.1f records in the %s progress window; %.0f '
+                        '(%.0f x %.0f model margin) are needed to demonstrate progress' % (
+                            KAFKA_QUALIFICATION_REFUSAL, q, rate, expected, _go_duration(KAFKA_PROGRESS_WINDOW_S), needed,
+                            KAFKA_MIN_EXPECTED_PROGRESS_RECORDS, KAFKA_PROGRESS_MODEL_MARGIN))
+        else:
+            window = (REDIS_QUALIFICATION_SAMPLES - 1) * REDIS_QUALIFICATION_POLL_S
+            expected = rate * window + REDIS_QUALIFICATION_SAMPLES * ingresses * mult
+            if expected < REDIS_MIN_EXPECTED_PROGRESS_RECORDS:
+                return ('Redis Streams traffic qualification would likely see no progress: queue %s is predicted to receive '
+                        '%.4f records/s, %.2f records in its %d s sample window with %d probes (at least %.1f needed)' % (
+                            q, rate, expected, window, REDIS_QUALIFICATION_SAMPLES * ingresses, REDIS_MIN_EXPECTED_PROGRESS_RECORDS))
+    return None
+
+
 def episode_http_seconds(scenario='E2'):
     """Seconds of executed traffic one episode of `scenario` carries (the calibrated margin plus its timeline growth; an
     unlisted scenario takes the longest timeline, so the projection never under-counts)."""
@@ -1288,9 +1372,11 @@ def traffic_share(family):
     return TRAFFIC_SHARE if family in LIVE_VERIFIED_FAMILIES else UNVERIFIED_TRAFFIC_SHARE
 
 
-def judge_candidate(family, rec, policy, store_root, host, f02_route=None):
+def judge_candidate(family, rec, policy, store_root, host, f02_route=None, deploy=DEPLOY_LOAD_PROFILE):
     """(ok, reason, choice): one candidate world under the published rule; reasons are for a human. F02 runs as the
-    ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored)."""
+    ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored). deploy:
+    the traffic the episode deploys its world with (a family's E2: the load profile; a compound member: steady), which the
+    deploy's queue qualification is predicted at (queue_progress_problem)."""
     spec = FAMILIES[family]
     lim = safety_policy.effective_limits(policy)['limits']
     if rec.get('error'):
@@ -1300,7 +1386,10 @@ def judge_candidate(family, rec, policy, store_root, host, f02_route=None):
         return False, 'its healthy load profile is not eligible (%s)' % (lp.get('ineligible_reason') or lp.get('eligibility')), None
     if rec.get('static_admission_error'):
         return False, 'the executor would refuse to deploy it (%s)' % rec['static_admission_error'][:140], None
-    facts = [f for f in rec.get('target_facts') or [] if f.get('fault_family') == spec['fact']]
+    why = queue_progress_problem(rec, deploy)
+    if why:
+        return False, 'the deploy\'s traffic qualification would refuse it (%s)' % why, None
+    facts =[f for f in rec.get('target_facts') or [] if f.get('fault_family') == spec['fact']]
     if not facts:
         return False, 'it has no %s target for %s' % (spec['fact'].lower().replace('_', ' '), family), None
     ceiling = float(lim.get('guard.ceilings.ingress', 3.0))
@@ -1553,6 +1642,56 @@ def _closure(rec, svc):
     return seen
 
 
+# Cause families whose actuation STOPS a consumer's consumption of its slot's queue for the whole cause interval (F07: the
+# Kafka fetch pause, partition -1 = the whole topic; F08 only delays each record, so its consumer keeps calling).
+CONSUMPTION_STOPPING_CAUSES = ('F07',)
+
+
+def _live_with_consumption_stopped(rec, consumer, queue):
+    """The services that still receive traffic while `consumer` consumes nothing from `queue`: reachable from the traffic
+    entries through runtime sync calls (incl. front-door routes) and queue producer -> consumer links, the stopped link
+    excepted. None when the record has no call graph or no entry."""
+    a = rec.get('amplification') or {}
+    entries = list(a.get('traffic_entries') or [])
+    if a.get('error') or not isinstance(a.get('calls'), list) or not entries:
+        return None
+    adj = {}
+    for c in a['calls']:
+        adj.setdefault(c['caller'], set()).add(c['target'])
+    for q in a.get('queue_links') or []:
+        if not (q['queue'] == queue and q['consumer'] == consumer):
+            adj.setdefault(q['producer'], set()).add(q['consumer'])
+    live, todo = set(), entries
+    while todo:
+        s = todo.pop()
+        if s not in live:
+            live.add(s)
+            todo.extend(adj.get(s, ()))
+    return live
+
+
+def effect_observability_problem(compound, fa, fb, rec):
+    """None when the F01 effect member of a causal chain can be observed while its cause is active, else why. The harness
+    establishes a pod crash only from a failed in-world call to the crashed service (its callers' call slots and routes) in
+    the outage of a few seconds before the replacement is Ready; a cause that stops the only traffic reaching every caller
+    of the effect makes that impossible (QW-1v2 ep-a6883ba4197e73e4e148: F07 paused svc-018's consumption of queue-001,
+    svc-018 is svc-024's only caller and is reached only through that queue; no call to svc-024 from 45 s before the crash
+    to 4 min after it -> F-POD-CRASH NOT_OBSERVED, INVALID)."""
+    c = COMPOUNDS[compound]
+    if c['relationship'] != 'causal_chain' or c['members'][-1] != 'F01' or c['members'][0] not in CONSUMPTION_STOPPING_CAUSES:
+        return None
+    a, b = fa['service'], fb['service']
+    queue = (((rec.get('amplification') or {}).get('slot_queues') or {}).get(a) or {}).get(fa.get('slot') or '')
+    live = _live_with_consumption_stopped(rec, a, queue) if queue else None
+    if live is None:
+        return 'the traffic that reaches the effect %s while the cause stops %s\'s consumption is unknown' % (b, a)
+    callers = sorted({x['caller'] for x in (rec.get('amplification') or {}).get('calls') or [] if x['target'] == b})
+    if not any(s in live for s in callers):
+        return ('with %s\'s consumption of %s stopped by the cause, no in-world caller of the effect %s (%s) receives traffic: '
+                'the crash could never be observed' % (a, queue, b, ', '.join(callers) or 'none'))
+    return None
+
+
 def relation_problem(compound, fa, fb, rec):
     """None when the two member targets satisfy the compound's contract, else why. independent (E3): distinct services, neither
     a traffic entry, and neither can reach the other through the runtime call graph or a queue (structural independence;
@@ -1593,7 +1732,7 @@ def relation_problem(compound, fa, fb, rec):
     if a != b and (a, b) not in we:
         # the executor's own E4 rule (factoryRelationProblems) reads WorldSpec.Edges: without the edge there it would refuse
         return 'effect %s is a runtime callee of %s but not a WorldSpec edge, which the executor\'s E4 check requires' % (b, a)
-    return None
+    return effect_observability_problem(compound, fa, fb, rec)
 
 
 # ---------------------------------------------------------------- DC-1 v2: the release's failure-retry bound K, mirrored
@@ -1806,7 +1945,8 @@ def judge_compound(compound, rec, policy, store_root, host, screen=None):
     c = COMPOUNDS[compound]
     choices = []
     for m in c['members']:
-        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, f02_route='A' if c.get('gate') else None)
+        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, f02_route='A' if c.get('gate') else None,
+                                      deploy=DEPLOY_STEADY)
         if not ok:
             return False, '%s member: %s' % (m, why), None
         choices.append(ch)

@@ -25,6 +25,11 @@ type BoundWorld struct {
 	// service mapping (the world's slot ground truth). It is what lets the
 	// in-world callers of a service be observed.
 	Calls map[string]map[string]string
+	// Routes maps each world service to its private routing slot -> ordered
+	// target services (the world's slot ground truth: a front door's
+	// round-robin routing). A routed call is observed per target index, so the
+	// requests a router sends a service are in-world calls of that service too.
+	Routes map[string]map[string][]string
 	// Datastores maps each world service to its private datastore slot ->
 	// datastore resource mapping. It is what resolves an episode datastore
 	// target (service, dN) to the one datastore it names, and finds every
@@ -46,21 +51,34 @@ type BoundWorld struct {
 
 var namespacePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
+// maxRouteTargets bounds a routing slot's targets: the arena-node registry
+// records route/r<N>/<i> for target indexes 0..999 only.
+const maxRouteTargets = 1000
+
+// episodeRouteSlotPattern is a world service's routing slot (r<N>).
+var episodeRouteSlotPattern = regexp.MustCompile(`^r[0-9]{1,3}$`)
+
 // ErrEpisodeBinding reports an unusable or conflicting episode binding.
 var ErrEpisodeBinding = errors.New("live: episode binding")
 
 // callerSlot is one observed workload path of one in-world service: a call
-// slot whose callee is the observed service, or a datastore slot whose
-// datastore is the observed one.
+// slot whose callee is the observed service, a routing slot whose target at
+// index target is the observed service, or a datastore slot whose datastore
+// is the observed one.
 type callerSlot struct {
 	service string
 	slot    string
+	// target is the routing slot's target index (r<N> only; 0 otherwise).
+	target int
 }
 
 // path is the registry observation path of the slot.
 func (c callerSlot) path() string {
-	if c.slot[0] == 'd' {
+	switch c.slot[0] {
+	case 'd':
 		return "update/" + c.slot
+	case 'r':
+		return fmt.Sprintf("route/%s/%d", c.slot, c.target)
 	}
 
 	return "call/" + c.slot
@@ -72,6 +90,9 @@ type episodeBinding struct {
 	// callers maps a callee service to every (caller, slot) that calls it,
 	// sorted, so observation order is deterministic.
 	callers map[string][]callerSlot
+	// routers maps a routed-to service to every (router, routing slot,
+	// target index) that routes to it, sorted.
+	routers map[string][]callerSlot
 	// datastores is service -> datastore slot -> datastore resource.
 	datastores map[string]map[string]string
 	// users maps a datastore resource to every (service, slot) that uses it.
@@ -82,6 +103,16 @@ type episodeBinding struct {
 
 func (b *episodeBinding) callersOf(service string) []callerSlot {
 	return append([]callerSlot(nil), b.callers[service]...)
+}
+
+// inboundOf is every observed in-world path into a service: its callers'
+// call slots, then its routers' routing slot targets. A service-scoped
+// mutation (F1, F6) is felt by both: a front door routes most of the world's
+// traffic to its first tier, often to a service with few or no call-slot
+// callers (F01 ep-8f2a8ab6a329a4bcdfb5: the crash failed a routed front-door
+// request while the one call-slot caller made no call during the outage).
+func (b *episodeBinding) inboundOf(service string) []callerSlot {
+	return append(b.callersOf(service), b.routers[service]...)
 }
 
 func (b *episodeBinding) usersOf(datastore string) []callerSlot {
@@ -118,6 +149,23 @@ func (r *Resolver) BindEpisode(w BoundWorld) error {
 			callers[callee] = append(callers[callee], callerSlot{service: caller, slot: slot})
 		}
 	}
+	routers := map[string][]callerSlot{}
+	for router, routes := range w.Routes {
+		if !episodeServicePattern.MatchString(router) {
+			return fmt.Errorf("%w: service %q is not a world service name", ErrEpisodeBinding, router)
+		}
+		for slot, targets := range routes {
+			if !episodeRouteSlotPattern.MatchString(slot) || len(targets) == 0 || len(targets) > maxRouteTargets {
+				return fmt.Errorf("%w: service %q has a routing slot %q outside r<N> with 1..%d targets", ErrEpisodeBinding, router, slot, maxRouteTargets)
+			}
+			for i, target := range targets {
+				if !episodeServicePattern.MatchString(target) {
+					return fmt.Errorf("%w: service %q routing slot %q names %q, not a world service", ErrEpisodeBinding, router, slot, target)
+				}
+				routers[target] = append(routers[target], callerSlot{service: router, slot: slot, target: i})
+			}
+		}
+	}
 	datastores := map[string]map[string]string{}
 	users := map[string][]callerSlot{}
 	for service, slots := range w.Datastores {
@@ -140,15 +188,18 @@ func (r *Resolver) BindEpisode(w BoundWorld) error {
 		}
 		reachable[ds] = ok
 	}
-	for _, m := range []map[string][]callerSlot{callers, users} {
+	for _, m := range []map[string][]callerSlot{callers, routers, users} {
 		for k := range m {
 			sort.Slice(m[k], func(i, j int) bool {
 				a, b := m[k][i], m[k][j]
 				if a.service != b.service {
 					return a.service < b.service
 				}
+				if slotNumber(a.slot) != slotNumber(b.slot) {
+					return slotNumber(a.slot) < slotNumber(b.slot)
+				}
 
-				return slotNumber(a.slot) < slotNumber(b.slot)
+				return a.target < b.target
 			})
 		}
 	}
@@ -160,13 +211,15 @@ func (r *Resolver) BindEpisode(w BoundWorld) error {
 		}
 		addresses[ds] = parsed.String()
 	}
-	bound := &episodeBinding{namespace: w.Namespace, callers: callers, datastores: datastores, users: users, reachable: reachable, addresses: addresses}
+	bound := &episodeBinding{namespace: w.Namespace, callers: callers, routers: routers, datastores: datastores, users: users,
+		reachable: reachable, addresses: addresses}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.episode != nil {
 		if r.episode.namespace == bound.namespace && sameCallers(r.episode.callers, bound.callers) &&
+			sameCallers(r.episode.routers, bound.routers) &&
 			sameCallers(r.episode.users, bound.users) && sameFlags(r.episode.reachable, bound.reachable) &&
 			sameStrings(r.episode.addresses, bound.addresses) {
 			return nil
@@ -319,8 +372,8 @@ func execControl(ctx context.Context, kube *kubectl.Adapter, ref provider.Ref, n
 // passively from the arena-node runtime registries of the observed services:
 //
 //   - for a service-scoped mutation (F1, F6), every synchronous call an
-//     in-world caller made to the service in the window, and those that
-//     failed;
+//     in-world caller made to the service in the window, on a call slot or
+//     routed to it by a routing slot (inboundOf), and those that failed;
 //   - for a datastore-scoped mutation (F4), every contention-row update an
 //     in-world user of the datastore started in the window, and those that
 //     waited at least intervention.LockWaitThreshold (including updates still
