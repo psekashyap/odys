@@ -1,4 +1,5 @@
-"""The plain names of the 14 scenarios (stdlib, data only): the one table of what `odys` calls each scenario.
+"""The plain names of the 14 scenarios and the 3 healthy controls (stdlib, data only): the one table of what `odys` calls
+each scenario.
 
     python3 -I -B factory/scenario_names.py              the table, one scenario per line
     python3 -I -B factory/scenario_names.py --mc-json    the Mission Control copy (web/src/data/scenario-names.json)
@@ -10,6 +11,10 @@ DC-2v2, IC-1, IC-2v2, QW-1v2) stay what they are everywhere else: the identity o
 the names are a separate, unhashed mapping that the user-facing surfaces (the `odys` CLI, Mission Control, the docs)
 translate through. A code is still accepted wherever a name is (`odys run F01` is `odys run pod-crash`).
 
+The three healthy controls (kind 'control': healthy, healthy-harmless-deploy, healthy-traffic-surge; codes HC-1..HC-3,
+planner.OFFERED_CONTROLS) inject no fault. They measure false incidents and false actions, are run by name, and are not
+part of `odys run --all` (which runs the 14 scenarios).
+
 Mission Control carries a generated copy of this table (MC_JSON); factory/tests/test_scenario_names.py fails when the
 copy and this table differ, so the two cannot drift. Regenerate it with --mc-json.
 """
@@ -18,7 +23,8 @@ import os
 import sys
 
 # name, code (the internal alias), kind, members, what it injects, expected remediation, remediation tier.
-# Order: the order `odys run --all` launches them (planner.OFFERED), which is unchanged.
+# Order: the order `odys run --all` launches them (planner.OFFERED), which is unchanged; then the healthy controls
+# (planner.OFFERED_CONTROLS), which --all does not launch.
 SCENARIOS = (
     ('pod-crash', 'F01', 'family', ('F01',),
      'crashes one pod of a service; its workload controller starts a new one',
@@ -63,7 +69,17 @@ SCENARIOS = (
     ('chained-kafka-lag-pod-crash', 'QW-1v2', 'compound', ('F07', 'F01'),
      'a Kafka consumer slowdown, then a pod crash of that same consumer',
      'one action per decision: restart the consumer for the lag, escalation for the crash', 'recommendation (LOW risk)'),
+    ('healthy', 'HC-1', 'control', (),
+     'nothing: a healthy world for the whole window (a control)',
+     'none: any incident or action is a false one', 'none (a control)'),
+    ('healthy-harmless-deploy', 'HC-2', 'control', (),
+     'nothing faulty: a harmless rolling update of one service (same image, a pod-template annotation) where a fault would be injected',
+     'none: any incident or action is a false one', 'none (a control)'),
+    ('healthy-traffic-surge', 'HC-3', 'control', (),
+     'nothing faulty: the front-door traffic doubles for 5 minutes, within the guard ceilings, where a fault would be injected',
+     'none: any incident or action is a false one', 'none (a control)'),
 )
+CONTROL_CODES = tuple(s[1] for s in SCENARIOS if s[2] == 'control')
 
 # The scoped compound identities the records carry (planner.COMPOUNDS[code]['id']) of the offered compounds, so a
 # surface that shows a record's compound id can show its name; test_scenario_names pins these to the planner.
@@ -111,8 +127,8 @@ def name_of(key):
 
 
 def label(key):
-    """What a user-facing surface shows for a recorded scenario value: its plain name when it is one of the 14 (by code,
-    name or recorded compound id), else the value as recorded."""
+    """What a user-facing surface shows for a recorded scenario value: its plain name when it is one of the 14 or a
+    healthy control (by code, name or recorded compound id), else the value as recorded."""
     return name_of(key) or key
 
 

@@ -35,7 +35,9 @@ its own settings and skips the episodes that finished. After each valid episode 
 pipeline (evidence pack, models, Brain, governance, evaluator) writes into <post-seal root>/<id>: `odys ui` opens the latest.
 The 14 scenarios have plain names (`odys scenarios`: pod-crash, service-errors, chained-errors-pod-crash, ...;
 factory/scenario_names.py). `run` takes a name or its short code (F01, DC-1v2, ...), which stays the scenario's identity in
-every record: the campaign record, the seed and the evidence carry the code, never the name.
+every record: the campaign record, the seed and the evidence carry the code, never the name. The three healthy controls
+(kind control: healthy, healthy-harmless-deploy, healthy-traffic-surge; HC-1..HC-3) inject no fault and measure false
+incidents and false actions; `run` takes them by name, `run --all` does not run them.
 
 `stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
 running episode stops and cleans up; when the cluster's store exists its latch is set too (under the STOP/action lock), so no
@@ -196,7 +198,8 @@ def _human(cmd, out):
     elif cmd == 'scenarios':
         lines.append('%-28s %-7s %-9s %s' % ('NAME', 'ALIAS', 'KIND', 'WHAT IT INJECTS'))
         lines += ['%-28s %-7s %-9s %s' % (e['name'], e['alias'], e['kind'], e['injects']) for e in out['scenario_details']]
-        lines.append('`odys run <NAME>` (the alias is accepted too), or `odys run --all` for all 14 in this order.')
+        lines.append('`odys run <NAME>` (the alias is accepted too), or `odys run --all` for the 14 scenarios in this order '
+                     '(the 3 healthy controls, kind control, run by name only: they measure false incidents and false actions).')
         lines.append('profiles: %s (default %s)' % (', '.join(sorted(planner.RUN_PROFILES)), planner.DEFAULT_RUN_PROFILE))
     elif cmd == 'stop':
         lines += ['STOP set: %s' % p for p in out['latches']]
@@ -331,7 +334,7 @@ def main(argv=None):
                                         preload=not a.no_preload, log=log, mode=a.mode)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
         elif a.cmd == 'scenarios':
-            details = [scenario_names.entry(c) for c in local_env.scenario_ids()]
+            details = [scenario_names.entry(c) for c in local_env.runnable_ids()]
             out = {'scenarios': [e['name'] for e in details], 'scenario_details': details, 'profiles': sorted(planner.RUN_PROFILES)}
             code = local_env.EXIT_OK
         elif a.cmd == 'cluster-status':
@@ -358,7 +361,7 @@ def main(argv=None):
             if a.scenario:
                 # a plain name or its code; the code is what the Factory, the seed and every record carry
                 scenario = scenario_names.resolve(a.scenario)
-                if scenario is None or scenario not in local_env.scenario_ids():
+                if scenario is None or scenario not in local_env.runnable_ids():
                     return refuse('run: unknown scenario %r (one of: %s; each also by its code, see `odys scenarios`)' % (
                         a.scenario, ', '.join(scenario_names.NAMES)), 64)
             if not a.store:

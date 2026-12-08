@@ -161,6 +161,22 @@ COMPOUNDS = {
 OFFERED_FAMILIES = ('F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09')
 OFFERED_COMPOUNDS = ('DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2')
 OFFERED = OFFERED_FAMILIES + OFFERED_COMPOUNDS
+# The healthy controls (no fault): run by name only, never by `odys run --all` (which runs OFFERED). Each is the E1 shape
+# under its world's own load-profile plan on the fixed Factory timing, through an exact executor token (arena-gate
+# factory-run E1/v15, E1/v16, E1/v17; episodeharness FactoryHealthyVersion / FactoryHarmlessDeployVersion /
+# FactoryTrafficSurgeVersion). control: the no-fault action at CONTROL_OFFSET_S (none; a rolling update of the world's
+# first entry service to a pod template that differs only by an annotation; the front door at CONTROL_SURGE_MULTIPLIER x
+# its plan for CONTROL_SURGE_S). They measure false incidents and false actions (decision_eval control scoring).
+CONTROLS = {
+    'HC-1': {'id': 'V2-HC-1:healthy/v1', 'scenario': 'E1/v15', 'control': 'NONE'},
+    'HC-2': {'id': 'V2-HC-2:harmless-deploy/v1', 'scenario': 'E1/v16', 'control': 'HARMLESS_ROLLOUT'},
+    'HC-3': {'id': 'V2-HC-3:traffic-surge/v1', 'scenario': 'E1/v17', 'control': 'TRAFFIC_SURGE'},
+}
+OFFERED_CONTROLS = ('HC-1', 'HC-2', 'HC-3')
+RUNNABLE = OFFERED + OFFERED_CONTROLS
+CONTROL_OFFSET_S = 180              # episodeharness.ControlOffset (FactoryFaultMinPreInjection)
+CONTROL_SURGE_S = 300               # episodeharness.SurgeDuration
+CONTROL_SURGE_MULTIPLIER = 2        # healthycontrol.SurgeReplicas: the traffic driver at 2 replicas
 # `odys run --profile`: (profile id in profiles/, worldgen regime). large-sparse has no envelope of its own; it is judged
 # under the large-dense envelope, an upper bound (large_sparse worlds have 80-150 services, large_dense 120-200).
 RUN_PROFILES = {'small-sparse': ('small-sparse', 'small_sparse'), 'medium': ('medium-mixed', 'medium_mixed'),
@@ -196,7 +212,7 @@ def installed_release_revision(store_root=None):
 
 def compound_key(name):
     """The COMPOUNDS / FAMILIES key for a case-insensitive name (experiment ids are lowercase), or None."""
-    return {k.lower(): k for k in list(COMPOUNDS) + list(FAMILIES)}.get(str(name or '').lower())
+    return {k.lower(): k for k in list(COMPOUNDS) + list(FAMILIES) + list(CONTROLS)}.get(str(name or '').lower())
 
 
 TRAFFIC_SHARE = 2.0 / 3.0          # projected load kept below this share of every guard ceiling
@@ -774,7 +790,10 @@ def scoped_world_identity(scope, world_id):
 def experiment_identity(family, world_id, choice, scope=None, rec=None):
     """World identity + release/cluster scope + scenario version + target placement + fault parameters + the world's
     workload (healthy load profile and executed episode traffic) + the F04 world overrides."""
-    if family in COMPOUNDS:
+    if family in CONTROLS:
+        scen = [CONTROLS[family]['id'], CONTROLS[family]['scenario']]
+        members = [(family, choice)]
+    elif family in COMPOUNDS:
         scen = [COMPOUNDS[family]['id'], COMPOUNDS[family]['scenario']]
         members = list(zip(COMPOUNDS[family]['members'], choice.get('members') or []))
     else:
@@ -1521,11 +1540,92 @@ def f02_gate(store_root, cluster_uid, build_id=None):
     return f02_screen.gate(store_root, build_id, cluster_uid or 'unknown')
 
 
+def is_control(family):
+    """Whether the scenario code is a healthy control (CONTROLS)."""
+    return family in CONTROLS
+
+
+def control_spec(family, choice):
+    """The spec's control block of a control selection (spec.control_problems)."""
+    c = CONTROLS[family]
+    kind = c['control']
+    return {'code': family, 'id': c['id'], 'executor_scenario': c['scenario'], 'kind': kind,
+            'service': choice.get('service') if kind == 'HARMLESS_ROLLOUT' else None,
+            'offset_s': CONTROL_OFFSET_S if kind != 'NONE' else 0,
+            'duration_s': CONTROL_SURGE_S if kind == 'TRAFFIC_SURGE' else 0,
+            'multiplier': CONTROL_SURGE_MULTIPLIER if kind == 'TRAFFIC_SURGE' else 1}
+
+
+def judge_control(family, rec, policy, store_root, host):
+    """(ok, reason, choice): one candidate world for a healthy control, under the family rule's steps that do not need a
+    fault: 1 the world generates and its load profile is ELIGIBLE, 2 the executor's static deploy admission and the
+    deploy's queue progress, 4 the front door the executor drives -- the world's own load-profile plan at its peak, and for
+    the traffic surge CONTROL_SURGE_MULTIPLIER x that peak -- is at most INGRESS_SHARE of the guard ingress ceiling (the
+    kept ceilings are never raised), 5 the projected internal peak, cumulative HTTP and trace spans (at that front door)
+    stay within the unverified share of the guard ceilings, the harmless rollout has a world entry service to roll, and
+    7 the host admits the world. There is no target fact and no family rule: nothing is injected."""
+    kind = CONTROLS[family]['control']
+    lim = safety_policy.effective_limits(policy)['limits']
+    if rec.get('error'):
+        return False, 'the world could not be generated (%s)' % rec['error'][:120], None
+    lp = rec.get('load_profile') or {}
+    if lp.get('eligibility') != 'ELIGIBLE':
+        return False, 'its healthy load profile is not eligible (%s)' % (lp.get('ineligible_reason') or lp.get('eligibility')), None
+    if rec.get('static_admission_error'):
+        return False, 'the executor would refuse to deploy it (%s)' % rec['static_admission_error'][:140], None
+    why = queue_progress_problem(rec, DEPLOY_LOAD_PROFILE)
+    if why:
+        return False, "the deploy's traffic qualification would refuse it (%s)" % why, None
+    lt = rec.get('load_profile_traffic') or {}
+    if lt.get('error') or not lt.get('effective_milli_rps'):
+        return False, 'its load-profile plan is unknown (%s)' % (lt.get('error') or 'the planner reported none'), None
+    plan_rps = lt['effective_milli_rps'] / 1000.0
+    mult = CONTROL_SURGE_MULTIPLIER if kind == 'TRAFFIC_SURGE' else 1
+    rps = plan_rps * mult
+    ceiling = float(lim.get('guard.ceilings.ingress', 3.0))
+    if rps > ceiling * INGRESS_SHARE:
+        return False, ('its front door would carry %.2f rps (%s plan peak %.3f rps x %d), too close to the %.1f rps guard '
+                       'ceiling (limit %.2f)' % (rps, lt.get('kind'), plan_rps, mult, ceiling, ceiling * INGRESS_SHARE)), None
+    proj = traffic_projection(rec, rps)
+    if proj is None:
+        return False, 'its request amplification is unknown (the planner reported none)', None
+    share = traffic_share(family)
+    for k, key, label in (('internal_peak_rps', 'guard.ceilings.internal', 'internal HTTP peak %.1f rps'),
+                          ('cumulative_http', 'guard.ceilings.cumulative', 'cumulative HTTP %.0f requests'),
+                          ('trace_spans', 'guard.ceilings.trace', 'trace volume %.0f spans')):
+        c = float(lim.get(key) or 0)
+        if not c or proj[k] > c * share:
+            return False, 'its projected %s exceeds %.0f%% of the guard ceiling %.0f' % (label % proj[k], share * 100, c), None
+    service = None
+    if kind == 'HARMLESS_ROLLOUT':
+        entries = (rec.get('composition') or {}).get('entry_services') or []
+        if not entries or not re.match(r'^svc-[0-9]{3}$', str(entries[0])):
+            return False, 'it has no entry service to roll out (%r)' % (entries,), None
+        service = entries[0]
+    services = (rec.get('composition') or {}).get('services') or 0
+    margin_host = dict(host, mem_available_gib=host['mem_available_gib'] - SELECTION_MARGIN_GIB)
+    sa = rec.get('static_admission') or {}
+    cap = hc.admit(services, policy, store_root, host=margin_host, requested_memory_mib=sa.get('requested_memory_mib'),
+                   requested_cpu_milli=sa.get('requested_cpu_milli'))
+    if cap['status'] != hc.VERIFIED:
+        return False, 'it does not fit this host (%d services): %s' % (services, cap['reason']), None
+    what = {'NONE': 'no action', 'HARMLESS_ROLLOUT': 'harmless rollout of %s' % service,
+            'TRAFFIC_SURGE': 'front door %.2f -> %.2f rps for %d s' % (plan_rps, rps, CONTROL_SURGE_S)}[kind]
+    return True, 'eligible: %d services, front door %.2f rps (plan %.3f rps), %s, projected %.1f GiB, %.0f HTTP / %.0f spans' % (
+        services, rps, plan_rps, what, cap['world_projected_gib'], proj['cumulative_http'], proj['trace_spans']), {
+        'control': kind, 'service': service, 'fact': {'service': service or '', 'slot': ''}, 'actuator': None,
+        'provider_kind': None, 'params': {}, 'services': services, 'front_door_rps': rps, 'plan_front_door_rps': plan_rps,
+        'surge_multiplier': mult, 'capacity': cap, 'traffic': proj, 'topic': None, 'world_overrides': None,
+        'executor_contract': None}
+
+
 def offer_problem(family, store_root=None, lab_identity=None, _member=False, bad_image_pending=False):
     """None when the scenario is offered, else the precise refusal. Only a scenario's own safety or contract rule refuses
     it: a compound contract hold, F06 without its verified bad image on every node. Members of a compound are judged by
     their own rules (_member). bad_image_pending (a plan, `odys run --plan`): F06 problems that the executed run's image
     build removes (f06_image_pending) are not a refusal; a missing node or cluster identity still is."""
+    if family in OFFERED_CONTROLS:
+        return None          # a healthy control injects nothing: no contract hold or image applies
     if not _member and family not in OFFERED:
         if family in COMPOUNDS or family in FAMILIES:
             return '%s is not offered (superseded; offered: %s)' % (family, ', '.join(OFFERED))
@@ -1575,6 +1675,8 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
     cid = campaign_id(cluster_uid, key_family(family, route))
 
     def judge(rec, seed, r):
+        if family in CONTROLS:
+            return judge_control(family, rec, policy, store_root, host) + (rec,)
         ok, why2, choice = judge_candidate(family, rec, policy, store_root, host, f02_route=route)
         if ok and choice.get('world_overrides'):
             # F04: the world lock_timeout is a generation input; regenerate with it and re-judge the overridden world
@@ -2193,6 +2295,9 @@ def scenario_identity(family, route=None):
     """The explicit scenario identity a selection / spec carries when it is not the ordinary one ({} otherwise)."""
     if family == 'F02':
         return {'scenario_identity': f02_screen.SCENARIO_IDENTITY, 'non_comparable_with': list(f02_screen.NON_COMPARABLE_WITH)}
+    if family in CONTROLS:
+        # a healthy control: its exact id and executor token are part of the admitted spec (factory_episode.spec_route)
+        return {'scenario_identity': CONTROLS[family]['id'], 'executor_scenario': CONTROLS[family]['scenario']}
     c = COMPOUNDS.get(family) or {}
     if c.get('scenario') in fi.VERSIONED_SCENARIOS:
         # a versioned compound: its exact id and executor token are part of the admitted spec (factory_episode.spec_route
@@ -2208,6 +2313,8 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
     if selection.get('preview_only'):
         raise PlannerRefused('a readiness preview is not executable: %s' % selection.get('held_by'))
     family, c = selection['family'], selection['choice']
+    if family in CONTROLS:
+        return _write_control_inputs(selection, block, environment, out_dir, profile_id)
     route = 'A' if family == 'F02' else None
     gated = family == 'F02' or bool(family in COMPOUNDS and COMPOUNDS[family].get('gate'))
     gate_screen = None
@@ -2287,3 +2394,33 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
             'experiment_options': None, 'experiment_options_sha256': None,
             'screen_basis': ({'rule_id': f02_screen.RULE_ID, 'gate': gate['gate']} if gate else None), **scenario_identity(family, route),
             **({'pre_injection_gate': gate['path'], 'pre_injection_gate_sha256': gate['sha256']} if gate else {})}
+
+
+def _write_control_inputs(selection, block, environment, out_dir, profile_id):
+    """spec.json, targets.json and world.json of a healthy control: a spec with NO step and its control block, a targets
+    document whose episode binds no fault (only the world), and the world record. Nothing here is a fault."""
+    family, c = selection['family'], selection['choice']
+    world = dict(copy.deepcopy(block), seed=selection['seed'])
+    if selection.get('world_regime'):
+        world['regime'] = selection['world_regime']
+    targets = {'episode': {'faults': {}, 'world': world}, 'targets': {}}
+    p = prof.builtin_profiles()[profile_id]
+    spec = {'budget': {'grant_id': 'odys-factory-lab', 'max_wallclock_s': 3599},
+            'environment': {'cluster_uid': environment['cluster']['uid'], 'context': environment['context'],
+                            'environment_sha256': environment['content_sha256']},
+            'experiment_id': experiment_id(selection['campaign_id'], selection['key']), 'factory_auto_remediation': False,
+            'profile': {'profile_id': profile_id, 'sha256': prof.profile_sha256(p), 'version': p.get('version')},
+            'schema': specmod.SCHEMA, 'seed': selection['seed'], 'steps': [], 'control': control_spec(family, c)}
+    spec.update(scenario_identity(family))
+    why = specmod.validate(spec)
+    if why:
+        raise PlannerRefused('the generated control spec does not validate: %s' % why)
+    os.makedirs(out_dir, mode=0o700, exist_ok=False)
+    for n, o in (('targets.json', targets), ('spec.json', spec),
+                 ('world.json', {'seed': selection['seed'], 'regime': world.get('regime'), 'service_count': selection['service_count'],
+                                 'world_bundle_sha256': selection['world_bundle_sha256'], 'selection': selection})):
+        common.write_once(os.path.join(out_dir, n), o, mode=0o444)
+    return {'spec': os.path.join(out_dir, 'spec.json'), 'targets': os.path.join(out_dir, 'targets.json'),
+            'world': os.path.join(out_dir, 'world.json'), 'spec_sha256': specmod.spec_sha256(spec),
+            'min_running_containers': selection['service_count'] + 2, 'scenario': CONTROLS[family]['scenario'],
+            'experiment_options': None, 'experiment_options_sha256': None, 'screen_basis': None, **scenario_identity(family)}

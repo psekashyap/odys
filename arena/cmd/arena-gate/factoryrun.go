@@ -2,7 +2,15 @@ package main
 
 // factory-run is the FACTORY episode entry point (ODYS Factory V2):
 //
-//	arena-gate factory-run <E1|E2|E3|E3/v10|E4|E4/v11|E5> <episode-id> <episode-seed> [fault-id ...]
+//	arena-gate factory-run <E1|E1/v15|E1/v16|E1/v17|E2|E3|E3/v10|E4|E4/v11|E5> <episode-id> <episode-seed> [fault-id ...]
+//
+// E1/v15, E1/v16 and E1/v17 are the healthy controls (episodeharness
+// FactoryHealthyVersion, FactoryHarmlessDeployVersion,
+// FactoryTrafficSurgeVersion): the E1 shape with zero faults under the
+// world's own load-profile plan on the fixed Factory timing, with no action
+// (v15), a harmless rollout of the world's first entry service (v16) or a
+// front-door traffic surge (v17) at the instant a fault would be injected.
+// They take no fault id.
 //
 // E3/v10 is the independent compound with an F01 member
 // (episodeharness.IndependentF01MemberVersion, NewE3IndependentF01Member):
@@ -91,6 +99,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/live"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
+	"github.com/psekashyap/odys/arena/internal/healthycontrol"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
@@ -144,7 +153,8 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	id, version, ok := factoryScenarioToken(args[0])
 	if !ok {
-		return refuse(exitUsage, "unknown scenario or scenario version %q; one of E1 E2 E3 %s E4 %s E5", args[0], factoryE3MemberToken, factoryCausalChainToken)
+		return refuse(exitUsage, "unknown scenario or scenario version %q; one of E1 %s E2 E3 %s E4 %s E5", args[0],
+			strings.Join(factoryHealthyControlTokens(), " "), factoryE3MemberToken, factoryCausalChainToken)
 	}
 	arity := scenarioArity[id]
 	episodeID, seedRaw, faultIDs := args[1], args[2], args[3:]
@@ -225,6 +235,18 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 			return refuse(exitUsage, "scenario %s: %v", args[0], err)
 		}
 	}
+	if episodeharness.IsHealthyControlVersion(version) {
+		// The healthy controls run their world's own load-profile plan
+		// (never the 10 rps tier); the rollout control's service is the
+		// world's first entry service. No experiment options: a control
+		// is the fixed Factory timing only.
+		if optionsRequested(d.getenv) {
+			return refuse(exitUsage, "scenario %s takes no V2 experiment options", args[0])
+		}
+		if scenario, err = factoryHealthyControlScenario(version, bundle.World); err != nil {
+			return refuse(exitUsage, "scenario %s: %v", args[0], err)
+		}
+	}
 	if factoryCompoundOverlay(id, version) && !optionsRequested(d.getenv) {
 		// COMPOUND-LP: the compounds run their world's own load-profile
 		// plan, as the bare E2 does, never the 10 rps tier clamped to the
@@ -253,6 +275,10 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 
 	fmt.Fprintf(stdout, "factory\tADMITTED\tgate=FACTORY_EPISODE\tqualification=NOT_CLAIMED\tscenario=%s\tepisode=%s\tseed=%d\tworld=%s\tmax_run_s=%d\n",
 		args[0], episodeID, seed, bundle.WorldBundleSHA256, int(expect.maxRun/time.Second))
+	if c := scenario.Control; c != nil {
+		fmt.Fprintf(stdout, "factory\tCONTROL\tkind=%s\tservice=%s\toffset_s=%d\tduration_s=%d\n",
+			c.Kind, c.Service, int(c.Offset/time.Second), int(c.Duration/time.Second))
+	}
 	for _, c := range scenario.Faults {
 		def, _ := actuator.DefinitionSHA256(c.FaultID)
 		fmt.Fprintf(stdout, "factory\tFAULT\t%s\tdefinition_sha256=%s\tservice=%s\tslot=%s\tparams=%s\n",
@@ -285,16 +311,34 @@ var (
 	factoryCausalChainToken = fmt.Sprintf("%s/v%d", episodeharness.E4, episodeharness.CausalChainVersion)
 )
 
+// factoryHealthyControlTokens are the healthy controls' tokens, E1/v15,
+// E1/v16 and E1/v17.
+func factoryHealthyControlTokens() []string {
+	out := []string{}
+	for _, v := range []int{episodeharness.FactoryHealthyVersion, episodeharness.FactoryHarmlessDeployVersion,
+		episodeharness.FactoryTrafficSurgeVersion} {
+		out = append(out, fmt.Sprintf("%s/v%d", episodeharness.E1, v))
+	}
+
+	return out
+}
+
 // factoryScenarioToken parses factory-run's scenario argument: a bare
-// scenario ID (version 0: its built-in version), or exactly E3/v10 or
-// E4/v11. Every other token, including any other version suffix (the retired
-// E4/v9 among them), is unknown.
+// scenario ID (version 0: its built-in version), or exactly E3/v10, E4/v11,
+// E1/v15, E1/v16 or E1/v17. Every other token, including any other version
+// suffix (the retired E4/v9 among them), is unknown.
 func factoryScenarioToken(arg string) (episodeharness.ID, int, bool) {
 	switch arg {
 	case factoryE3MemberToken:
 		return episodeharness.E3, episodeharness.IndependentF01MemberVersion, true
 	case factoryCausalChainToken:
 		return episodeharness.E4, episodeharness.CausalChainVersion, true
+	}
+	for i, tok := range factoryHealthyControlTokens() {
+		if arg == tok {
+			return episodeharness.E1, []int{episodeharness.FactoryHealthyVersion, episodeharness.FactoryHarmlessDeployVersion,
+				episodeharness.FactoryTrafficSurgeVersion}[i], true
+		}
 	}
 	id := episodeharness.ID(arg)
 	_, known := scenarioArity[id]
@@ -308,6 +352,10 @@ func factoryScenarioToken(arg string) (episodeharness.ID, int, bool) {
 func factoryVersioned(sc episodeharness.Scenario, version int) (episodeharness.Scenario, error) {
 	switch version {
 	case 0:
+		return sc, nil
+	case episodeharness.FactoryHealthyVersion, episodeharness.FactoryHarmlessDeployVersion, episodeharness.FactoryTrafficSurgeVersion:
+		// Built from the expected world once it is generated
+		// (factoryHealthyControlScenario); the bare E1 binds nothing.
 		return sc, nil
 	case episodeharness.IndependentF01MemberVersion:
 		return episodeharness.NewE3IndependentF01Member(sc.Faults[0], sc.Faults[1])
@@ -533,6 +581,32 @@ func factoryBackstopScenario(sc episodeharness.Scenario, world worldgen.WorldSpe
 	}
 
 	return sc.WithFactoryLoadTraffic(plan)
+}
+
+// factoryHealthyControlScenario is the healthy control of the version on
+// world: its own load-profile plan, and for the harmless rollout the world's
+// first entry service.
+func factoryHealthyControlScenario(version int, world worldgen.WorldSpec) (episodeharness.Scenario, error) {
+	if world.LoadProfile == nil {
+		return episodeharness.Scenario{}, fmt.Errorf("the episode world has no load profile")
+	}
+	plan, err := world.LoadProfile.TrafficProfile()
+	if err != nil {
+		return episodeharness.Scenario{}, fmt.Errorf("episode world load profile has no traffic plan: %w", err)
+	}
+	kind, service := healthycontrol.KindNone, ""
+	switch version {
+	case episodeharness.FactoryHarmlessDeployVersion:
+		kind = healthycontrol.KindHarmlessRollout
+		if len(world.EntryServices) == 0 {
+			return episodeharness.Scenario{}, fmt.Errorf("the episode world has no entry service to roll out")
+		}
+		service = world.EntryServices[0]
+	case episodeharness.FactoryTrafficSurgeVersion:
+		kind = healthycontrol.KindTrafficSurge
+	}
+
+	return episodeharness.NewFactoryHealthyControl(kind, plan, service)
 }
 
 // factoryCompoundOverlay: factory-run runs this token as a compound

@@ -86,7 +86,10 @@ class Template(unittest.TestCase):
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(TESTS))))
         from factory import scenario_names
         import providers
-        words = re.compile(r'(?<![\w-])(%s)(?![\w-])' % '|'.join(re.escape(w) for w in scenario_names.NAMES + scenario_names.CODES))
+        # the plain control name 'healthy' is ordinary report vocabulary (a service reads healthy): the hyphenated control
+        # names and the control codes still may not appear
+        names = [n for n in scenario_names.NAMES if n != 'healthy']
+        words = re.compile(r'(?<![\w-])(%s)(?![\w-])' % '|'.join(re.escape(w) for w in names + list(scenario_names.CODES)))
         for b in self.bundles:
             for shown in (template.render(b), json.dumps(providers.build_prompt(b), sort_keys=True), json.dumps(b, sort_keys=True)):
                 self.assertEqual(words.findall(shown), [])

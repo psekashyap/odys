@@ -171,6 +171,8 @@ def executor_evidence(st, expected=None):
         out['binding_mismatch'] = True
         return out
     ids = [f.get('fault_id') for f in faults]
+    if exp.get('control') or man.get('control'):
+        return _control_evidence(out, man, exp, st, mans[0])
     if not faults or not all(isinstance(i, str) and FAULT_ID_RE.match(i) for i in ids):
         out['reason'] = 'manifest faults %r unrecognised' % (ids,)
         return out
@@ -212,6 +214,42 @@ def executor_evidence(st, expected=None):
         out['recovery'] = 'RECOVERED'
     elif rec and all(r in ('RECOVERED', 'RECOVERY_NOT_OBSERVED') for r in rec):
         out['recovery'] = 'NOT_RECOVERED'
+    return out
+
+
+NO_FAULT = 'NO_FAULT'
+CONTROL_COMPLETED = 'COMPLETED'
+
+
+def _control_evidence(out, man, exp, st, man_path):
+    """executor_evidence for a healthy control (expected['control'], healthycontrol in the executor): the manifest names NO
+    fault, its control record is the expected kind, and the action COMPLETED (a plain healthy control always does). The
+    fault facts are NO_FAULT (nothing was injected, so nothing is removed or recovers); a control that is not the expected
+    one, or a fault in the manifest, is a binding mismatch."""
+    c = man.get('control') if isinstance(man.get('control'), dict) else None
+    faults = man['phases'].get('faults') or []
+    if faults or (exp.get('faults') or []):
+        out.update(reason='a healthy control names no fault (manifest %r, expected %r)' % (
+            [f.get('fault_id') for f in faults], exp.get('faults')), binding_mismatch=True)
+        return out
+    if c is None or (exp.get('control') and c.get('kind') != exp['control']):
+        out.update(reason='the manifest control %r is not the expected %r' % ((c or {}).get('kind'), exp.get('control')),
+                   binding_mismatch=c is not None)
+        return out
+    b = man['phases'].get('baseline') or {}
+    out.update(available=True, episode_id=man.get('episode_id'), episode_seed=man.get('episode_seed'),
+               scenario_shape=man.get('scenario_shape'), scenario_version=man.get('scenario_version'), faults=[],
+               cleanup_state=man.get('cleanup_state', UNKNOWN), episode_state=man.get('episode_state'),
+               recovery_class=(man.get('decision') or {}).get('recovery_class'), control=c,
+               control_kind=c.get('kind'), control_status=c.get('status'))
+    if b.get('criterion') == 'ADMITTED' and b.get('stop_reason') == 'MINIMUM_EVIDENCE_AND_STABLE' \
+            and (b.get('consecutive') or 0) > 0 and b.get('start') and b.get('end'):
+        out['baseline'] = 'MEASURED'
+        out['baseline_window'] = {'start': b['start'], 'end': b['end']}
+    if c.get('status') == CONTROL_COMPLETED:
+        out.update(injection=NO_FAULT, effect=NO_FAULT, recovery=NO_FAULT, fault_removed=True)
+    else:
+        out['reason'] = 'the control action did not complete: %s' % (c.get('reason') or c.get('status'))
     return out
 
 
@@ -521,7 +559,7 @@ class GuardedArenaBackend(lifecycle.Backend):
 
     def _fact(self, phase):
         v = (self.stage or {}).get('facts', {}).get(phase)
-        return v if v in ('MEASURED', 'INJECTED', 'OBSERVED', 'NOT_OBSERVED', 'RECOVERED', 'NOT_RECOVERED') else UNKNOWN
+        return v if v in ('MEASURED', 'INJECTED', 'OBSERVED', 'NOT_OBSERVED', 'RECOVERED', 'NOT_RECOVERED', NO_FAULT) else UNKNOWN
 
     def inject(self, spec, step):
         s = (self.stage or {}).get('summary') or {}
@@ -530,6 +568,18 @@ class GuardedArenaBackend(lifecycle.Backend):
         if not s.get('experiment_exec_attempted'):
             return {'status': 'NOT_INJECTED', 'reason': 'the barrier never released the experiment (states %s)' % s.get('barrier_states')}
         return {'status': self._fact('injection'), 'by': 'the arena executor, inside the guarded stage'}
+
+    def inject_control(self, spec):
+        """A healthy control (no step): NO_FAULT once the executor's records show its control action COMPLETED with no fault
+        (executor_evidence), else what is known of the stage."""
+        s = (self.stage or {}).get('summary') or {}
+        if 'BARRIER-EVIDENCE.jsonl' in s.get('evidence_missing', ['BARRIER-EVIDENCE.jsonl']):
+            return {'status': UNKNOWN, 'reason': 'no barrier evidence: whether the experiment ran is unknown'}
+        if not s.get('experiment_exec_attempted'):
+            return {'status': 'NOT_RUN', 'reason': 'the barrier never released the experiment (states %s)' % s.get('barrier_states')}
+        facts = (self.stage or {}).get('facts') or {}
+        return {'status': self._fact('injection'), 'control_status': facts.get('control_status'),
+                'by': 'the arena executor, inside the guarded stage'}
 
     def observe(self, spec, timeline):
         eff = self._fact('effect')
@@ -640,7 +690,10 @@ def independent_verdict(sealed, expected=None):
     guard_ok = (s['barrier_ready'] and s['experiment_exec_attempted'] and s['runner_result'] == 'COMPLETE'
                 and s['guard_outcome'] == 'EXPERIMENT_EXITED' and s['guard_cleanup_verified'] is True
                 and s['namespace_present_after'] is False)
-    exec_ok = ev['available'] and ev['injection'] == 'INJECTED' and ev['fault_removed'] is True and ev['cleanup_state'] == 'COMPLETE'
+    control = isinstance(expected, dict) and bool(expected.get('control'))
+    # a healthy control: no fault; its action COMPLETED (executor_evidence: injection NO_FAULT) instead of injected and removed
+    exec_ok = ev['available'] and ev['injection'] == (NO_FAULT if control else 'INJECTED') and ev['fault_removed'] is True \
+        and ev['cleanup_state'] == 'COMPLETE'
     missing = list(s['evidence_missing']) + ([] if ev['available'] else ['executor episode records (%s)' % ev.get('reason')])
     if not isinstance(expected, dict):
         missing.append('no expected episode binding: the evidence is not bound to an intended episode')
@@ -653,6 +706,8 @@ def independent_verdict(sealed, expected=None):
         ('barrier refused', 'REFUSED' in s['barrier_states']),
         ('executor reports the fault not injected', ev['injection'] == 'NOT_INJECTED'),
         ('executor reports the fault not removed', ev['available'] and ev['fault_removed'] is False),
+        ('the healthy control action did not complete (%s)' % ev.get('reason'),
+         control and ev['available'] and ev.get('control_status') not in (None, CONTROL_COMPLETED)),
         ('the stage records another episode, seed or fault (%s)' % ev.get('reason'), ev.get('binding_mismatch') is True)) if bad]
     if guard_ok and exec_ok:
         verdict = 'VALID_EXECUTION'      # every required fact is present and positive
@@ -662,7 +717,8 @@ def independent_verdict(sealed, expected=None):
         verdict = 'INCONCLUSIVE'         # missing or unknown evidence: never upgraded
     return {'verdict': verdict, 'execution_validity': {'VALID_EXECUTION': 'VALID', 'INVALID': 'INVALID'}.get(verdict, UNKNOWN),
             'failures': failure,
-            'fault_manifestation': ev['effect'] if ev['effect'] in ('OBSERVED', 'NOT_OBSERVED') else UNKNOWN,
+            'fault_manifestation': ev['effect'] if ev['effect'] in ('OBSERVED', 'NOT_OBSERVED', NO_FAULT) else UNKNOWN,
+            **({'control': ev.get('control')} if control else {}),
             'baseline': ev['baseline'], 'injection': ev['injection'], 'recovery': ev['recovery'], 'fault_removed': ev['fault_removed'],
             'episode_id': ev.get('episode_id'), 'missing': missing,
             # kept separate from execution validity and manifestation (project rule K); FACTORY never claims either

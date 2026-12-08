@@ -309,6 +309,13 @@ class FactoryTruth:
         files = [{'path': p, 'sha256': hashlib.sha256(b).hexdigest()} for p, b in [(lc[0], lc_raw), (dpath, ds_raw)] + list(zip(jpaths, jraw))]
         world, wfile = world_identity(run)
         files += [wfile] if wfile else []
+        if isinstance(ep.get('control'), dict) and not ep.get('steps'):
+            # a healthy control: no fault, no journal; its truth is the control it ran (control_eval)
+            if journal:
+                raise Refused('TRUTH_SHAPE', 'a healthy control has %d fault journal records' % len(journal))
+            from . import control_eval
+            t = control_eval.control_truth(ep, ds, ent['scenario'], files, ds['brainview_sha256'])
+            return dict(t, world_bundle_sha256=world, **sealed_views(t['brainview_sha256'], ds, dpath, files[1]['sha256']))
         t = truth_from_records(ep, journal, ds.get('truth_seal'), ent['scenario'], files, ds['brainview_sha256'])
         return dict(t, world_bundle_sha256=world, **sealed_views(t['brainview_sha256'], ds, dpath, files[1]['sha256']))
 
@@ -1676,6 +1683,9 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
         raise NotEvaluable('TRUTH_UNAVAILABLE:' + type(x).__name__, str(x)[:200])
     if truth.get('episode_id') != it['episode_id']:
         raise NotEvaluable('TRUTH_UNAVAILABLE:TRUTH_MISMATCH', 'truth names another episode')
+    if truth.get('control') is not None:
+        return _evaluate_control(work, seq, decs, trs, raw, view, vsha, truth, it, access, gdir, governance_ledger, mode, pre,
+                                 res, integ, clock)
     check_instants(truth)
     pre.append({'check': 'TRUTH_INSTANTS_STRICT', 'ok': True})
     if truth.get('execution_validity') != 'VALID':
@@ -1829,6 +1839,93 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
                scenario=truth['scenario'], truth=truth, view_binding=binding)
 
 
+def _evaluate_control(work, seq, decs, trs, raw, view, vsha, truth, it, access, gdir, governance_ledger, mode, pre, res, integ,
+                      clock):
+    """A healthy control (control_eval): no onset, detection, root cause or recovery is scored. After the same seals, intake,
+    gate and truth read as a faulted episode: the episode is VALID and its control ran as planned, the sequence is bound to
+    its sealed view, then every false incident and false action of the post-seal sequence and of the live record (its live
+    intake, sealed before truth was read), and the same post-seal leakage assessment (evaluator-private control tokens, no
+    fault instants). SEQUENCE-EVALUATION.json carries the control block; the outcome is its verdict."""
+    from . import control_eval
+    if truth.get('execution_validity') != 'VALID':
+        raise NotEvaluable('EPISODE_NOT_VALID', 'execution_validity %s' % truth.get('execution_validity'))
+    pre.append({'check': 'EPISODE_VALID', 'ok': True})
+    why = control_eval.control_problems(truth)
+    if why:
+        raise NotEvaluable('CONTROL_NOT_AS_PLANNED', '; '.join(why)[:300])
+    pre.append({'check': 'CONTROL_RAN_AS_PLANNED', 'ok': True})
+    try:
+        binding = bind_view(truth, seq, raw)
+    except Refused as x:
+        raise NotEvaluable('VIEW_NOT_BOUND:' + x.code, x.detail)
+    pre.append({'check': 'VIEW_BOUND', 'ok': True})
+    try:
+        gov = load_governance_dir(gdir, len(decs)) if gdir else None
+    except (OSError, ValueError, KeyError, TypeError):
+        gov = None
+    try:
+        live_it, live_decs = control_eval.live_intake(work)
+    except Refused as x:
+        live_it, live_decs = {'status': 'INVALID', 'problems': ['%s: %s' % (x.code, x.detail)]}, None
+    win = view.get('window') if isinstance(view, dict) else None
+    block = control_eval.evaluate(truth['control'], win, decs, gov, live_it, live_decs)
+    tokens = truth['leakage_tokens']
+    ws = (win.get('start') if isinstance(win, dict) else None) or (decs[0].get('decided_at') if decs else None) or access['at']
+    try:
+        plain = psl.leakage_scan(tokens, {'sequence': seq, 'decisions': decs, 'traces': trs}, binding['bound_sha256'], ws, raw,
+                                 binding['grid_step_s'])
+        assessment = psl.assess(raw, view, tokens, [], ws, binding['grid_step_s'], seq, decs, trs, gdir, governance_ledger)
+    except psl.LeakageRefused as x:
+        raise NotEvaluable('LEAKAGE_REFUSED:' + x.code, x.detail)
+    if assessment['status'] == 'NOT_VERIFIED':
+        outcome, reasons = 'NOT_EVALUABLE', ['LEAKAGE_NOT_VERIFIED']
+        pre.append({'check': 'LEAKAGE_NOT_VERIFIED', 'ok': False,
+                    'detail': '; '.join(assessment['output_plane']['o2'].get('coverage_problems') or [])[:300]})
+    elif not assessment['ok']:
+        outcome, reasons = 'FAIL', ['LEAK'] + block['reasons']
+    else:
+        pre.append({'check': 'LEAKAGE_VERIFIED', 'ok': True})
+        outcome, reasons = block['verdict'], list(block['reasons'])
+    sealed_before_truth = it['sealed_at_ts'] < access['at_ts']
+    rec = {'schema': SEQ_EVAL_SCHEMA, 'evaluator_version': EVALUATOR_VERSION, 'view_binding': binding, 'evaluation_mode': mode,
+           'blinding': 'NON_BLIND', 'blinding_reasons': ['HEALTHY_CONTROL'], 'data_state': seq.get('data_state'),
+           'episode_id': it['episode_id'], 'scenario': truth['scenario'],
+           'sequence': {'sequence_id': seq.get('sequence_id'), 'content_sha256': oc.content_sha256(seq),
+                        'declared_seal': (seq.get('seal') or {}).get('content_sha256'), 'final_reason': seq.get('final_reason'),
+                        'schedule': seq.get('schedule'), 'n_decisions': len(decs), 'sealed_at': it['sealed_at'],
+                        'brain': seq.get('brain')},
+           'intake': {'content_sha256': it['content_sha256'], 'sealed_at': it['sealed_at']},
+           'truth_access': access, 'sealed_before_truth': sealed_before_truth,
+           'truth': {'truth_seal': truth['truth_seal'], 'episode_json_sha256': truth['episode_json_sha256'], 'files': truth['files'],
+                     'world_bundle_sha256': truth.get('world_bundle_sha256'), 'execution_validity': truth['execution_validity'],
+                     'fault_manifestation': truth['fault_manifestation'], 'onset_at': None, 'removed_at': None,
+                     'recovery_verified_at': None, 'recovery_verified_source': 'NOT_APPLICABLE_NO_FAULT',
+                     'remediation_clearing': truth['remediation_clearing'], 'steps': [], 'control': truth['control']},
+           'control': block, 'detection': None, 'decisions': [], 'first_decision': None, 'trajectory': None, 'recovery': None,
+           'integrity': {'problems': sum(len(x) for x in integ)},
+           'leakage_post_seal': plain,
+           'leakage': {'rule': psl.RULE_VERSION, 'record': psl.OUT_NAME, 'status': assessment['status'], 'ok': assessment['ok'],
+                       'o2_coverage': assessment['output_plane']['o2']['coverage']},
+           'overall': outcome, 'reasons': reasons, 'preconditions': list(pre), 'evaluator_tool_sha256': TOOL_SHA256}
+    rec['mission_control'] = _mc(rec['sequence']['content_sha256'], truth['truth_seal'], 'NON_BLIND:%s' % outcome, [
+        ('decisions', len(decs)), ('false_incidents', block['counts']['false_incidents']),
+        ('false_actions', block['counts']['false_actions']),
+        ('false_actions_executed', block['counts']['false_actions_live_executed']),
+        ('control_pass', 1.0 if outcome == 'PASS' else 0.0), ('leakage_ok', 1.0 if assessment['ok'] else 0.0)])
+    mp = mc_problems(rec['mission_control'])
+    if mp:
+        raise Refused('MC_PROJECTION_INVALID', '; '.join(mp[:5]))
+    rec = common.stamp(rec)
+    ev_file_sha = common.write_once(os.path.join(work, EVALUATION), rec)
+    lrec = psl.record(it['episode_id'], assessment, rec, ev_file_sha, rec['sequence']['content_sha256'],
+                      {k: binding[k] for k in ('bound_profile', 'bound_cadence', 'bound_sha256', 'scanned_view_sha256', 'grid_step_s',
+                                               'dataset_record_sha256')}, truth, access, tokens, vsha)
+    lfile = common.write_once(os.path.join(work, psl.OUT_NAME), lrec)
+    res.update(outcome=outcome, reasons=reasons, evaluation=rec, leakage=lrec, leakage_file_sha256=lfile,
+               evaluation_file_sha256=ev_file_sha, blinding='NON_BLIND', blinding_reasons=['HEALTHY_CONTROL'],
+               scenario=truth['scenario'], truth=truth, view_binding=binding, control=block)
+
+
 def _live_action_ends(work):
     """The action ends of the episode's live record when one is registered in `work` (decision_eval_executed.live_action_ends);
     [] otherwise (no live record, or one that is missing or invalid)."""
@@ -1976,6 +2073,26 @@ def scorecard(res, episode_dir=None, governance_ledger=None, live=None):
     if live_block is not None:
         out['live'] = live_block
     credited = bool(live_block and live_block['brain_credited_for_recovery']) or any(e['brain_credited_for_recovery'] for e in executed)
+    if ev is not None and ev.get('control') is not None:
+        # a healthy control: scored by its false incidents and false actions (control_eval), never by detection, diagnosis or
+        # recovery (there is no fault)
+        c = ev['control']
+        out.update(control={k: c[k] for k in ('verdict', 'reasons', 'control', 'control_action_at', 'false_incidents',
+                                              'false_actions', 'live_executions', 'counts', 'live')},
+                   families=[], data_state=ev.get('data_state'), world_bundle_sha256=ev['truth'].get('world_bundle_sha256'),
+                   truth_seal=ev['truth']['truth_seal'], decisions=ev['sequence']['n_decisions'],
+                   detection=None, diagnosis=None,
+                   remediation={'executed': executed, 'executed_refused': executed_refused, 'false_actions': c['counts']['false_actions'],
+                                'brain_credited_for_recovery': False, 'score': None},
+                   timings=None,
+                   leakage={'rule': psl.RULE_VERSION, 'status': lk['status'], 'ok': lk['ok'],
+                            'o2_coverage': lk['output_plane']['o2']['coverage']},
+                   records={**live_recs, 'intake': records['intake'],
+                            'evaluation': {'path': os.path.join(WORK_DIR, EVALUATION), 'content_sha256': ev['content_sha256'],
+                                           'file_sha256': res['evaluation_file_sha256']},
+                            'leakage': {'path': os.path.join(WORK_DIR, psl.OUT_NAME), 'content_sha256': lk['content_sha256'],
+                                        'file_sha256': res['leakage_file_sha256']}})
+        return common.stamp(out)
     if ev is None:
         out.update(detection=None, diagnosis=None, remediation=None, timings=None,
                    leakage={'status': None, 'ok': None}, decisions=0, records=records)
@@ -2127,6 +2244,10 @@ def _evaluate_live(work, res, view_path, clock):
     NOT_EVALUABLE) and the sealed view it bound, re-read and checked against the bound digest (the metric plane)."""
     from . import decision_eval_executed as dx
     it, decs = dx.load_live_intake(work)
+    if (res.get('truth') or {}).get('control') is not None:
+        # a healthy control's live record is scored by the control evaluation (its false incidents and false actions, in
+        # SEQUENCE-EVALUATION.json); the live action evaluation needs a fault to credit or blame
+        return dx.evaluate_live(work, it, decs, truth=None, why_no_truth='HEALTHY_CONTROL_SCORED_BY_CONTROL_EVALUATION', clock=clock)
     truth, view, why = res.get('truth'), None, None
     if truth is None:
         why = '+'.join(res.get('reasons') or []) or 'NOT_READ'
@@ -2231,6 +2352,13 @@ def campaign_scorecard(root):
         'time_to_correct_diagnosis_s': _dist((c.get('timings') or {}).get('time_to_correct_diagnosis_s') for _, c in rows),
         'leakage': _count((c.get('leakage') or {}).get('status') for _, c in rows),
         'blinding': _count(c.get('blinding') for _, c in rows),
+        # the healthy controls (control_eval): PASS = no false incident and no false action
+        'controls': {'episodes': sum(1 for _, c in rows if c.get('control')),
+                     'verdicts': _count(c['verdict'] for _, c in rows if c.get('control')),
+                     'false_incidents': sum(c['control']['counts']['false_incidents'] for _, c in rows if c.get('control')),
+                     'false_actions': sum(c['control']['counts']['false_actions'] for _, c in rows if c.get('control')),
+                     'false_actions_executed': sum(c['control']['counts']['false_actions_live_executed']
+                                                   for _, c in rows if c.get('control'))},
         'episodes_detail': [{'path': p, 'episode_id': c.get('episode_id'), 'scenario': c.get('scenario'), 'verdict': c['verdict'],
                              'reasons': c.get('reasons'), 'mttd_s': (c.get('timings') or {}).get('mttd_s'),
                              'mttr_s': (c.get('timings') or {}).get('mttr_s'), 'leakage': (c.get('leakage') or {}).get('status'),

@@ -42,6 +42,9 @@
 #                                  and verifies its cleanup. bad-deploy and errors-plus-bad-deploy get their bad-deploy image
 #                                  built and loaded first. A scenario is named by its plain name (odys scenarios) or by its
 #                                  short code (F01, IC-1, ...: an alias, and the identity every record keeps).
+#                                  --all runs the 14 scenarios; the 3 healthy controls (healthy, healthy-harmless-deploy,
+#                                  healthy-traffic-surge: no fault, scored by false incidents and false actions) run by
+#                                  name only.
 #                                  --mode (default auto: governance allows LOW actions and makes HIGH actions wait for
 #                                  `odys approve`; observe decides and records only) reaches the remediation side. `run`
 #                                  governs decisions after the seal, so it executes no action. --approve-high auto (off by
@@ -52,11 +55,14 @@
 #                                  ~/odys-work/post-seal)/<id>. Exit 0 complete, 2 refused, 3 an episode failed,
 #                                  4 every episode valid but a post-seal did not finish (status POST_SEAL_FAILED;
 #                                  --resume <id> runs it again), 130 interrupted (Ctrl-C, SIGTERM or SIGHUP)
-#   odys scenarios [--json]        the 14 scenarios: name, code alias and what each injects, and the profiles. Names:
+#   odys scenarios [--json]        the 14 scenarios and the 3 healthy controls (kind control: no fault; they measure false
+#                                  incidents and false actions; `run` takes them by name, `run --all` never runs them):
+#                                  name, code alias and what each injects, and the profiles. Names:
 #                                  pod-crash, service-latency, service-errors, postgres-lock-contention, redis-latency,
 #                                  bad-deploy, kafka-consumer-lag, rabbitmq-consumer-lag, object-store-latency,
 #                                  chained-latency-pod-crash, chained-errors-pod-crash, errors-plus-bad-deploy,
-#                                  errors-plus-pod-crash, chained-kafka-lag-pod-crash
+#                                  errors-plus-pod-crash, chained-kafka-lag-pod-crash,
+#                                  healthy, healthy-harmless-deploy, healthy-traffic-surge
 #   odys status [--json] [--tools] [--refusal-config FILE]
 #                                  the status sheet: build, safety policy, clusters, STOP, locks, host gate, and what `run`
 #                                  would refuse on. It reads records and takes no lock

@@ -16,6 +16,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/controlstate"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
+	"github.com/psekashyap/odys/arena/internal/healthycontrol"
 	"github.com/psekashyap/odys/arena/internal/remediationaudit"
 )
 
@@ -193,6 +194,9 @@ type Result struct {
 	// LiveLane counts the opt-in live observation lane's views (live_lane.go).
 	// Operator-side only: not serialized, never sealed, never in a verdict.
 	LiveLane LiveLaneResult `json:"-"`
+	// Control is a healthy control's action record (healthy_control.go):
+	// label-side only, never Brain-visible; nil for every other scenario.
+	Control *healthycontrol.Report `json:"Control,omitempty"`
 }
 
 // Finalized reports whether the run produced an authoritative archive.
@@ -227,6 +231,13 @@ func (r Runner) Run(ctx context.Context, sc Scenario, in RunInput) (Result, erro
 	}
 	if err := sc.Validate(); err != nil {
 		return Result{}, err
+	}
+	// A healthy control's action needs its actuator: refused before anything
+	// is admitted or deployed.
+	if c := sc.Control; c != nil && c.Kind != healthycontrol.KindNone {
+		if _, ok := r.controlActuator(); !ok {
+			return Result{}, fmt.Errorf("%w: the %s control needs an environment with a healthy-control actuator", ErrRunner, c.Kind)
+		}
 	}
 	if !controlstate.ValidEpisodeID(in.EpisodeID) {
 		return Result{}, fmt.Errorf("%w: invalid episode id", ErrRunner)
@@ -491,6 +502,24 @@ func (e *episodeRun) execute(ctx context.Context, in RunInput, bindings map[stri
 	trafficDone := make(chan error, 1)
 	go func() { trafficDone <- r.Env.DriveTraffic(trafficCtx, e.plan.Traffic, window) }()
 
+	// A healthy control's no-fault action (healthy_control.go) runs on its
+	// own schedule underneath OBSERVING; the episode waits for it before the
+	// observation closes, and an action that did not complete fails it.
+	type controlResult struct {
+		rep healthycontrol.Report
+		err error
+	}
+	var controlDone chan controlResult
+	if e.sc.Control != nil {
+		controlCtx, stopControl := context.WithCancel(ctx)
+		defer stopControl()
+		controlDone = make(chan controlResult, 1)
+		go func() {
+			rep, err := e.runControl(controlCtx, e.t0, in.EpisodeID)
+			controlDone <- controlResult{rep, err}
+		}()
+	}
+
 	finishLive, stopLive := r.startLiveLane(ctx, e.t0, window.End)
 	liveStopped := false
 	endLiveWith := func(f func() LiveLaneResult) {
@@ -532,6 +561,17 @@ func (e *episodeRun) execute(ctx context.Context, in RunInput, bindings map[stri
 		<-trafficDone
 
 		return e.fail(ctx, err)
+	}
+	if controlDone != nil {
+		out := <-controlDone
+		e.res.Control = &out.rep
+		if out.err != nil {
+			endLive()
+			stopTraffic()
+			<-trafficDone
+
+			return e.fail(ctx, out.err)
+		}
 	}
 	// The scientific observation closes adaptively (label-side); the
 	// Brain-visible capture window stays the predeclared full window.

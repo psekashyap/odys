@@ -164,6 +164,8 @@ class Run:
                        'environment': spec['environment'], 'profile': spec['profile'],
                        'steps': [{'step_id': s['step_id'], 'family': s['family'], 'target': s['target']} for s in spec['steps']],
                        'phases': {}, 'remediation': None, 'verdict': None, 'cleanup': None}
+        if isinstance(spec.get('control'), dict) and not spec['steps']:
+            self.record['control'] = dict(spec['control'])     # a healthy control: what ran instead of a fault (no step)
         if execution_mode is not None:
             self.record['execution_mode'] = execution_mode
 
@@ -337,8 +339,16 @@ class Run:
                 inj[sid] = self.backend.inject(self.spec, step)
                 self.log.append('FAULT_STEP', step=sid, family=step['family'], start_s=tl['start_s'][sid],
                                 result=inj[sid].get('status'))
-            self._exit('FAULT_INJECTION', {'status': 'OK' if all(v.get('status') == 'INJECTED' for v in inj.values())
-                                           else 'PARTIAL', 'steps': inj})
+            if tl['kind'] == 'control':
+                # a healthy control injects nothing: the phase records the executor's own no-fault fact (NO_FAULT once the
+                # control action completed) and the control it ran, never a step
+                ctl = self.backend.inject_control(self.spec) if hasattr(self.backend, 'inject_control') else {'status': 'UNKNOWN'}
+                self.log.append('CONTROL', control=(self.spec.get('control') or {}).get('kind'), result=ctl.get('status'))
+                self._exit('FAULT_INJECTION', {'status': 'NO_FAULT' if ctl.get('status') == 'NO_FAULT' else 'PARTIAL', 'steps': {},
+                                               'control': dict(ctl, kind=(self.spec.get('control') or {}).get('kind'))})
+            else:
+                self._exit('FAULT_INJECTION', {'status': 'OK' if all(v.get('status') == 'INJECTED' for v in inj.values())
+                                               else 'PARTIAL', 'steps': inj})
             self._enter('OBSERVATION')
             obs = self.backend.observe(self.spec, tl)
             self._exit('OBSERVATION', obs)
@@ -396,6 +406,8 @@ class Run:
         steps = (self.record['phases'].get('FAULT_INJECTION') or {}).get('steps') or {}
         cleanup = (self.record.get('cleanup') or {}).get('status')
         manifestation = v.get('fault_manifestation') if v.get('fault_manifestation') in ('OBSERVED', 'NOT_OBSERVED') else 'UNKNOWN'
+        if isinstance(self.spec.get('control'), dict) and not self.spec.get('steps') and outcome != 'REFUSED':
+            return self._control_result(outcome, v, cleanup)
         if outcome == 'REFUSED' or not steps:
             return {'result': 'NOT_RUN', 'fault_manifestation': 'UNKNOWN', 'reasons': ['no fault step was reported']}
         why = []
@@ -413,6 +425,25 @@ class Run:
         result = 'VALID_EPISODE' if not why else (
             'INVALID_EPISODE' if v.get('verdict') == 'INVALID' or v.get('execution_validity') == 'INVALID' else 'INCONCLUSIVE_EPISODE')
         return {'result': result, 'fault_manifestation': manifestation, 'reasons': why}
+
+    def _control_result(self, outcome, v, cleanup):
+        """A healthy control's result: VALID_EPISODE when the workflow completed, the independent verdict is VALID_EXECUTION
+        (no fault in the executor's records, the control action COMPLETED) and cleanup is CLEAN; its manifestation is
+        NO_FAULT (there is nothing to manifest)."""
+        ctl = (self.record['phases'].get('FAULT_INJECTION') or {}).get('control') or {}
+        why = []
+        if outcome != 'COMPLETE':
+            why.append('workflow %s' % outcome)
+        if ctl.get('status') != 'NO_FAULT':
+            why.append('control action not completed (%s)' % (ctl.get('status') or 'not reported'))
+        if v.get('verdict') != 'VALID_EXECUTION':
+            why.append('independent verdict %r' % v.get('verdict'))
+        if cleanup != 'CLEAN':
+            why.append('cleanup %r' % cleanup)
+        result = 'VALID_EPISODE' if not why else (
+            'INVALID_EPISODE' if v.get('verdict') == 'INVALID' or v.get('execution_validity') == 'INVALID' else 'INCONCLUSIVE_EPISODE')
+        return {'result': result, 'fault_manifestation': 'NO_FAULT' if v.get('fault_manifestation') == 'NO_FAULT' else 'UNKNOWN',
+                'reasons': why, 'control': (self.spec.get('control') or {}).get('kind')}
 
     def _finish(self, outcome, cleanup_needed):
         if cleanup_needed:
@@ -432,7 +463,7 @@ class Run:
         self.record['workflow_status'] = outcome
         self.record['episode_result'] = self._episode_result(outcome)
         self.record['experiment_success'] = (self.record['episode_result']['result'] == 'VALID_EPISODE'
-                                             and self.record['episode_result']['fault_manifestation'] == 'OBSERVED')
+                                             and self.record['episode_result']['fault_manifestation'] in ('OBSERVED', 'NO_FAULT'))
         self.record['events'] = {'path': os.path.basename(self.log.path), 'head': self.log.head, 'count': self.log.seq}
         self.log.append('RUN_END', outcome=outcome)
         rec = common.stamp(self.record)

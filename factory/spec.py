@@ -9,12 +9,17 @@ overlapping. Cycles, unknown references, unbounded durations and overlapping ste
 
 The remediation mode is part of the spec, and therefore of its sha256: it is fixed when the spec is signed and cannot change
 during a run (lifecycle.py refuses any attempt).
+
+A healthy control (planner.CONTROLS: healthy, healthy-harmless-deploy, healthy-traffic-surge) is the one spec with NO step:
+`steps` is empty and `control` names it ({code, kind: NONE|HARMLESS_ROLLOUT|TRAFFIC_SURGE, service, offset_s, duration_s}).
+Nothing is injected; its timeline is kind 'control' with no step. A spec with steps never carries `control`.
 """
 from . import common
 
 SCHEMA = common.schema('experiment-spec')
 REMEDIATION_MODES = {'true': True, 'false': False}
 MAX_STEPS = 4
+CONTROL_KINDS = ('NONE', 'HARMLESS_ROLLOUT', 'TRAFFIC_SURGE')
 
 
 def remediation_flag(value):
@@ -53,6 +58,9 @@ def validate(spec, families=None):
         if k not in b:
             why.append('budget.%s is required' % k)
     steps = spec['steps']
+    if 'control' in spec or not steps:
+        why += control_problems(spec)
+        return why
     if not 1 <= len(steps) <= MAX_STEPS:
         why.append('steps must have 1..%d entries' % MAX_STEPS)
     ids = set()
@@ -96,7 +104,34 @@ def validate(spec, families=None):
     return why
 
 
+def control_problems(spec):
+    """Why a step-less spec is not a healthy control (empty = it is one)."""
+    c = spec.get('control')
+    if spec.get('steps'):
+        return ['a spec with fault steps carries no control']
+    if not isinstance(c, dict):
+        return ['steps must have 1..%d entries (or the spec is a healthy control with a control block)' % MAX_STEPS]
+    why = []
+    if c.get('kind') not in CONTROL_KINDS:
+        why.append('control.kind must be one of %s' % (CONTROL_KINDS,))
+    if not isinstance(c.get('code'), str) or not c['code']:
+        why.append('control.code is required')
+    svc, off, dur = c.get('service'), c.get('offset_s'), c.get('duration_s')
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)   # noqa: E731
+    if c.get('kind') == 'HARMLESS_ROLLOUT' and not (isinstance(svc, str) and common.ID_RE.match(svc)):
+        why.append('control.service must name the rolled-out service')
+    if c.get('kind') != 'HARMLESS_ROLLOUT' and svc is not None:
+        why.append('control.service is only for a harmless rollout')
+    if not (num(off) and num(dur) and off >= 0 and dur >= 0 and off + dur <= spec['budget']['max_wallclock_s']):
+        why.append('control.offset_s / duration_s must be non-negative and inside the budget')
+    return why
+
+
 def timeline(spec):
+    if not spec.get('steps') and isinstance(spec.get('control'), dict):
+        c = spec['control']
+        return {'kind': 'control', 'order': [], 'start_s': {}, 'end_s': float(c.get('offset_s') or 0) + float(c.get('duration_s') or 0),
+                'step_end_s': {}, 'overlaps': [], 'control': c.get('kind')}
     steps = {s['step_id']: s for s in spec['steps']}
     start, end, visiting = {}, {}, set()
 

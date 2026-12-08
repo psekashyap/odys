@@ -70,7 +70,15 @@ ROOT_KEYS = {'ARENA_WORLD_ARTIFACT_ROOT': 'world-artifacts', 'ARENA_EPISODE_TELE
 FACTORY_ACTUATORS = ('F-POD-CRASH', 'F-SERVICE-LATENCY', 'F-ERROR-RATE', 'F-PG-LOCK-CONTENTION', 'F-REDIS-LATENCY', 'F-BAD-DEPLOY')
 # IMPLEMENTED_UNVERIFIED provider actuators: FACTORY-selectable like F1-F6, with no opt-in (V1 results do not transfer).
 PROVIDER_ACTUATORS = ('F-KAFKA-CONSUMER-SLOWDOWN', 'F-RABBIT-CONSUMER-SLOWDOWN', 'F-MINIO-LATENCY')
-FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E3 independent, E4 causal chain (cause first)
+# 0 faults: the healthy controls (CONTROL_SCENARIOS); 1: E2/E5; 2: E3 independent, E4 causal chain (cause first)
+FACTORY_SCENARIOS = {0: ('E1/v15', 'E1/v16', 'E1/v17'), 1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}
+# The healthy controls' exact executor tokens (arena-gate factory-run E1/v15, E1/v16, E1/v17: episodeharness
+# FactoryHealthyVersion, FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion): zero faults, the world's own load-profile
+# plan, the fixed 17 min window; control: the no-fault action the executor performs (healthycontrol.Kind). The smallest
+# declared maximum run: the 17 min window + 3 min grace + 1 min recovery observation (factoryTimeline) + 5 min cleanup.
+CONTROL_SCENARIOS = {'E1/v15': {'control': 'NONE', 'min_max_run_s': 1560},
+                     'E1/v16': {'control': 'HARMLESS_ROLLOUT', 'min_max_run_s': 1560},
+                     'E1/v17': {'control': 'TRAFFIC_SURGE', 'min_max_run_s': 1560}}
 # Exact versioned executor scenario tokens (arena-gate factory-run factoryScenarioToken, release candidate v10):
 # base shape, the second member the executor requires (E3/v10: the F01
 # CONTROLLER_RECONCILE member; E4/v11: the F01 effect), and the smallest declared maximum run the executor admits
@@ -144,10 +152,13 @@ def episode_namespace(episode_id):
     return NAMESPACE_PREFIX + episode_id
 
 
-def expected_episode(episode_id, episode_seed, faults):
-    """The binding every later check compares against (F3)."""
-    return {'episode_id': episode_id, 'episode_seed': episode_seed, 'faults': list(faults),
-            'namespace': episode_namespace(episode_id)}
+def expected_episode(episode_id, episode_seed, faults, control=None):
+    """The binding every later check compares against (F3). control: a healthy control's kind (no fault; faults [])."""
+    out = {'episode_id': episode_id, 'episode_seed': episode_seed, 'faults': list(faults),
+           'namespace': episode_namespace(episode_id)}
+    if control:
+        out['control'] = control
+    return out
 
 
 def expected_binding_problems(expected, namespace, argv, launch=None):
@@ -157,8 +168,9 @@ def expected_binding_problems(expected, namespace, argv, launch=None):
         return ['no expected episode binding']
     ep, seed, faults = expected.get('episode_id'), expected.get('episode_seed'), expected.get('faults')
     why = []
+    # a healthy control binds an episode with no fault (faults [] and control set); every other episode at least one
     if not (isinstance(ep, str) and ID_RE.match(ep)) or not isinstance(seed, int) or isinstance(seed, bool) or seed < 0 \
-            or not isinstance(faults, list) or not faults:
+            or not isinstance(faults, list) or (not faults and not expected.get('control')):
         return ['malformed expected episode %r' % (expected,)]
     if expected.get('namespace') != episode_namespace(ep) or namespace != episode_namespace(ep):
         why.append('namespace %r / expected %r: the executor creates %s' % (namespace, expected.get('namespace'), episode_namespace(ep)))
@@ -284,8 +296,9 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     (sealed_dir_problem); each absent adds no key, so a launch without them stays byte-identical. The Factory itself never
     remediates: ARENA_FACTORY_AUTO_REMEDIATION stays 'false' either way."""
     acts = [actuators] if isinstance(actuators, str) else list(actuators or [])
-    if not acts or len(acts) != len(set(acts)):
-        raise FamilyInputsRefused('actuators %r: one, or two distinct' % (acts,))
+    if (not acts and scenario not in CONTROL_SCENARIOS) or len(acts) != len(set(acts)):
+        raise FamilyInputsRefused('actuators %r: one, or two distinct (none only for a healthy control %s)' % (
+            acts, sorted(CONTROL_SCENARIOS)))
     f04 = F04_ACTUATOR in acts
     if f04 and (acts != [F04_ACTUATOR] or scenario != F04_SCENARIO):
         raise FamilyInputsRefused('F-PG-LOCK-CONTENTION (F04) runs only as the one fault of an E2 episode (the bounded-lock lane)')
@@ -318,6 +331,10 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
         raise FamilyInputsRefused('the policy gives no wallclock.episode_max_s: %s' % e)
     if not isinstance(max_run, (int, float)) or isinstance(max_run, bool) or not 0 < max_run <= 86400:
         raise FamilyInputsRefused('policy wallclock.episode_max_s %r is not a bounded positive duration' % (max_run,))
+    cs = CONTROL_SCENARIOS.get(scenario)
+    if cs and int(max_run) < cs['min_max_run_s']:
+        raise FamilyInputsRefused('healthy control %s needs a declared maximum run of at least %d s (timeline + cleanup); the '
+                                  'policy wallclock.episode_max_s is %d s' % (scenario, cs['min_max_run_s'], int(max_run)))
     vs = VERSIONED_SCENARIOS.get(scenario)
     if vs:
         if acts[1] != vs['second_actuator'] or acts[0] == vs['second_actuator']:
@@ -405,6 +422,8 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     if gate_sha:
         files['pre-injection-gate.json'] = pre_injection_gate
     adm = {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED'}
+    if cs:
+        adm['control'] = cs['control']     # a healthy control: nothing is injected
     if brain_plane_5s:
         adm['brain_plane_5s'] = 'on'
     if f04:
@@ -419,4 +438,4 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
                            'env': env},
             'run_dir': run, 'route': 'FACTORY', 'namespace': episode_namespace(episode_id),
             'admission': adm,
-            'expected_evidence': expected_episode(episode_id, episode_seed, acts)}
+            'expected_evidence': expected_episode(episode_id, episode_seed, acts, control=(cs or {}).get('control'))}

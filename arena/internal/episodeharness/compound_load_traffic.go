@@ -58,12 +58,14 @@ func (s Scenario) isCausalChain() bool {
 // DrivesWorldLoadProfile reports whether s's traffic is, by construction,
 // its episode world's own load-profile plan: the E2 backstop overlay
 // (FactoryFaultVersion), the E3 overlay (FactoryIndependentCompoundVersion)
-// and the compound overlays (FactoryIndependentF01MemberVersion,
-// FactoryCausalChainVersion). Such an episode deploys the world's
+// the compound overlays (FactoryIndependentF01MemberVersion,
+// FactoryCausalChainVersion) and the healthy controls (FactoryHealthyVersion,
+// FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion). Such an episode deploys the world's
 // load-profile spec, never a steady plan rate.
 func (s Scenario) DrivesWorldLoadProfile() bool {
 	switch s.Version {
-	case FactoryFaultVersion, FactoryIndependentCompoundVersion, FactoryIndependentF01MemberVersion, FactoryCausalChainVersion:
+	case FactoryFaultVersion, FactoryIndependentCompoundVersion, FactoryIndependentF01MemberVersion, FactoryCausalChainVersion,
+		FactoryHealthyVersion, FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion:
 		return true
 	}
 
