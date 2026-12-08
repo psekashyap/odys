@@ -28,6 +28,8 @@ tokio-postgres.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

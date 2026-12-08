@@ -911,7 +911,12 @@ Per action:
   roles' sessions in `pg_stat_activity` are null and the `state` and `min_duration_seconds` filters
   could not work. Guard selects only pid, user, database, state and timestamps, and never reads or
   stores the `query` column. SECURITY.md section 4
-  states what those two roles can reach beyond this.
+  states what those two roles can reach beyond this. Each measurement and execution opens a connection,
+  so on PostgreSQL 16+ the role should also hold `pg_use_reserved_connections` with
+  `reserved_connections` set: a role without a reserved slot is refused (53300) on a full instance, and
+  Guard reports `too_many_connections` instead of acting. The termination is prepared before it is
+  executed, so a database error before it starts is `rejected` and one while it runs is
+  `execution_indeterminate`.
   Guard performs the `SSLRequest` and the TLS handshake itself (rustls, certificates checked against
   `ca.crt` and `server_name`) and hands the PostgreSQL client a stream that reads every authentication
   request first: anything but SCRAM, including a login that asks for no password, ends the connection

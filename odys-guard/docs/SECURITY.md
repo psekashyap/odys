@@ -113,9 +113,12 @@ a member of two predefined PostgreSQL roles, and each gives more than the action
 So the bound on `terminate_db_connections` is Guard's own selection of backends, built from the typed
 parameters and the policy and never from agent text, and the bound on what Guard reads is the column
 list in Guard's code. Neither is the database's permission system. The role is meant to have nothing
-else: no table privileges, `CONNECT` on one database. The `database` and `user` parameters must match an
-identifier pattern (API.md section 6) and reach PostgreSQL only as bound parameters, never as query
-text.
+else: no table privileges, `CONNECT` on one database. On PostgreSQL 16 and later it should also be a
+member of `pg_use_reserved_connections` (with `reserved_connections` set on the server), which gives it
+only a connection slot that ordinary roles cannot take; without it Guard cannot connect to a database
+whose slots are all taken, which is when the action is needed. The `database` and `user` parameters
+must match an identifier pattern (API.md section 6) and reach PostgreSQL only as bound parameters, never
+as query text.
 
 Guard connects over the PostgreSQL protocol and never uses `pods/exec`: RBAC grants exec as a whole, for
 any command in any container the rule covers. With `tls: require` (the default) Guard verifies the
@@ -824,7 +827,9 @@ Stated plainly, so nobody relies on Guard for these.
       someone, and `guard audit accept-loss` is run only after the loss is understood.
 - [ ] `guard audit verify` and `guard audit conform` run on a schedule, and their failure pages someone.
 - [ ] The database role Guard uses is a member of `pg_signal_backend` and `pg_read_all_stats` and has
-      nothing else: no table privileges, `CONNECT` on one database. No `databases` entry sets
+      nothing else: no table privileges, `CONNECT` on one database. On PostgreSQL 16 and later it is
+      also a member of `pg_use_reserved_connections` and the server sets `reserved_connections` to at
+      least 1, so Guard can still connect when the ordinary slots are full (API.md section 6). No `databases` entry sets
       `tls: disable` unless that instance really is plain-text and reachable only inside the cluster;
       every other entry has its CA file and `server_name`, and the role's password is stored as
       SCRAM-SHA-256.

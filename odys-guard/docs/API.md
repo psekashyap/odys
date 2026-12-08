@@ -415,8 +415,18 @@ later and will not act through a role that is a superuser. It measures the conne
 backends other than its own) when the request is evaluated and again at commit; a measurement that fails
 is `blocked` with `precondition_unknown`, `detail.reason: db_unreadable` and `detail.db` naming the cause
 (`unreachable`, `timeout`, `credentials_unreadable`, `tls_refused`, `tls_verification_failed`,
-`tls_failed`, `password_method_refused`, `guard_role_superuser`, `rejected`). A dry run reports the count
-it would select in `detail.would_select`.
+`tls_failed`, `password_method_refused`, `guard_role_superuser`, `too_many_connections`, `rejected`, or
+`broken` when the connection was lost after login). A dry run reports the count it would select in
+`detail.would_select`.
+
+Every measurement, dry run and termination opens a new connection, so Guard needs a free slot on the very
+instance it is asked to relieve. PostgreSQL refuses a non-superuser login once the instance is at
+`max_connections` minus its reserved slots (SQLSTATE 53300, `detail.db: too_many_connections`), and Guard
+will not use a superuser. On PostgreSQL 16 and later, make Guard's role a member of
+`pg_use_reserved_connections` and set `reserved_connections` to at least 1 (2 leaves room for a measurement
+and an execution at once); Guard can then act on an instance whose ordinary slots are all taken. On older
+versions, or without that, Guard cannot measure or act once the ordinary slots are full: the request is
+`blocked` with `precondition_unknown` and nothing is terminated.
 
 `pg_read_all_stats` is needed because, with `pg_signal_backend`
 alone, the `state` and timing columns of other roles' sessions in `pg_stat_activity` are null, and the
@@ -621,9 +631,12 @@ the database returns is `execution_error` with `detail.reason: rejected`, no ans
 `execution_timeout`, and a connection lost after a statement was sent is `execution_indeterminate`.
 `detail.status_reason` names the cause in place of a Status reason. Before any statement is sent:
 `unreachable` with `CredentialsUnreadable`, `ConnectFailed`, `ConnectTimeout`, `TlsRefused`,
-`TlsVerificationFailed`, `TlsFailed` or `PasswordMethodRefused`, and `conflict` with `PodChanged` when the
-pod's UID or IP is no longer the one pinned at commit. `rejected` carries the SQLSTATE, or
-`GuardRoleSuperuser`. After a restart, an interrupted execution is recorded with
+`TlsVerificationFailed`, `TlsFailed`, `PasswordMethodRefused` or `TooManyConnections` (no connection slot
+for Guard's role, above), and `conflict` with `PodChanged` when the pod's UID or IP is no longer the one
+pinned at commit. `rejected` carries the SQLSTATE of an error before the termination statement started
+(when it was parsed and described), or `GuardRoleSuperuser`. An error the database returns once the
+statement has started is `execution_indeterminate`: `pg_terminate_backend` runs row by row, so the
+sessions before the failing row may already have been terminated. After a restart, an interrupted execution is recorded with
 `observed: {"target": "database", "observable": false}`: a terminated session leaves no trace Guard can
 read, so it is never retried.
 

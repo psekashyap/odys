@@ -232,9 +232,10 @@ pub enum DbRead {
         connections: i64,
         max_connections: i64,
     },
-    /// Guard could not measure. `reason` is one of Guard's own codes (`unreachable`,
-    /// `tls_verification_failed`, `password_method_refused`, `credentials_unreadable`, `rejected`,
-    /// `timeout`), never text the server sent.
+    /// Guard could not measure. `reason` is one of Guard's own codes (`unreachable`, `timeout`,
+    /// `credentials_unreadable`, `tls_refused`, `tls_verification_failed`, `tls_failed`,
+    /// `password_method_refused`, `guard_role_superuser`, `too_many_connections`, `rejected`,
+    /// `broken`; API.md section 6), never text the server sent.
     Unmeasured { reason: String },
 }
 

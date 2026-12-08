@@ -54,8 +54,15 @@ pub enum DbFailure {
     PodChanged,
     /// The parameters fail Guard's own re-check of the selection; nothing was sent.
     InvalidSelection,
-    /// The server answered with an error: its SQLSTATE.
+    /// No connection slot is left for Guard's role (SQLSTATE 53300 at login): the instance is at
+    /// `max_connections` and Guard's role has no reserved slot (`pg_use_reserved_connections`).
+    TooManyConnections,
+    /// The server answered with an error before any statement that changes something started: its
+    /// SQLSTATE.
     Rejected(String),
+    /// The server answered the termination with an error after it had started (its SQLSTATE):
+    /// `pg_terminate_backend` runs row by row, so earlier rows may have been signalled.
+    RejectedWhileRunning(String),
     /// No answer in time after a statement was sent: it may have run.
     Timeout,
     /// The connection broke after a statement was sent: it may have run.
@@ -76,7 +83,8 @@ impl DbFailure {
             DbFailure::GuardRoleSuperuser => "guard_role_superuser",
             DbFailure::PodChanged => "pod_changed",
             DbFailure::InvalidSelection => "invalid_selection",
-            DbFailure::Rejected(_) => "rejected",
+            DbFailure::TooManyConnections => "too_many_connections",
+            DbFailure::Rejected(_) | DbFailure::RejectedWhileRunning(_) => "rejected",
             DbFailure::Broken => "broken",
         }
     }
@@ -94,15 +102,16 @@ impl DbFailure {
             DbFailure::GuardRoleSuperuser => "GuardRoleSuperuser",
             DbFailure::PodChanged => "PodChanged",
             DbFailure::InvalidSelection => "InvalidSelection",
-            DbFailure::Rejected(code) => code,
+            DbFailure::TooManyConnections => "TooManyConnections",
+            DbFailure::Rejected(code) | DbFailure::RejectedWhileRunning(code) => code,
             DbFailure::Timeout => "Timeout",
             DbFailure::Broken => "Broken",
         }
     }
 
     /// API.md section 8: nothing sent is `unreachable` (or `conflict` for a changed pod), a database
-    /// error is `rejected`, no answer after the statement is a timeout, a broken connection after it
-    /// is indeterminate.
+    /// error before the termination started is `rejected`, no answer after the statement is a
+    /// timeout, a broken connection or a database error after it started is indeterminate.
     pub fn exec_result(&self) -> ExecResult {
         let sr = Some(self.status_reason());
         match self {
@@ -113,6 +122,13 @@ impl DbFailure {
             DbFailure::Timeout => ExecResult::Timeout { attempts: 1 },
             DbFailure::Broken => ExecResult::Indeterminate {
                 detail: "database connection lost after the statement was sent".into(),
+                attempts: 1,
+            },
+            DbFailure::RejectedWhileRunning(code) => ExecResult::Indeterminate {
+                detail: format!(
+                    "the database answered SQLSTATE {code} after the termination started; \
+                     sessions selected before the error may have been terminated"
+                ),
                 attempts: 1,
             },
             _ => results::error("unreachable", None, sr, &[]),
@@ -659,6 +675,9 @@ where
 /// (`sent`: a statement had been sent) or a failed connection.
 fn query_failure(e: &tokio_postgres::Error, sent: bool) -> DbFailure {
     match e.code() {
+        Some(c) if *c == tokio_postgres::error::SqlState::TOO_MANY_CONNECTIONS => {
+            DbFailure::TooManyConnections
+        }
         Some(code) => DbFailure::Rejected(code.code().to_string()),
         None if sent => DbFailure::Broken,
         None => DbFailure::ConnectFailed,
@@ -689,12 +708,23 @@ impl Session {
     }
 
     /// Terminate the selected backends; the number signalled.
+    ///
+    /// Prepared first, so an error before the statement started (Parse, Describe) is told apart from
+    /// one while it ran: only the latter can follow a partial termination.
     pub async fn terminate(&self, s: &Selection) -> Result<i64, DbFailure> {
-        let rows = self
+        let statement = self
             .client
-            .query(TERMINATE_SQL, &bind(s).as_refs())
+            .prepare(TERMINATE_SQL)
             .await
             .map_err(|e| query_failure(&e, true))?;
+        let rows = self
+            .client
+            .query(&statement, &bind(s).as_refs())
+            .await
+            .map_err(|e| match query_failure(&e, true) {
+                DbFailure::Rejected(code) => DbFailure::RejectedWhileRunning(code),
+                other => other,
+            })?;
         let done = rows
             .iter()
             .filter(|r| r.try_get::<_, bool>(0).unwrap_or(false))

@@ -341,7 +341,7 @@ async fn a_scram_request_is_answered() {
 // ---- TLS ----
 
 /// A CA and a server certificate for `orders-postgres.shop.svc` signed by it, made with the openssl
-/// command (`None` where it is not installed: the TLS tests then say so and pass).
+/// command. Without it the TLS tests fail: certificate verification must not go untested.
 struct Pki {
     _dir: tempfile::TempDir,
     ca: Vec<u8>,
@@ -350,7 +350,7 @@ struct Pki {
     key: Vec<u8>,
 }
 
-fn pki() -> Option<Pki> {
+fn pki() -> Pki {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let run = |args: &[&str]| {
@@ -412,18 +412,18 @@ fn pki() -> Option<Pki> {
             "-extfile",
             "ext",
         ]);
-    if !ok {
-        eprintln!("openssl is not available: TLS verification is left to the kind tests");
-        return None;
-    }
+    assert!(
+        ok,
+        "the openssl command failed or is not installed: the TLS tests need it to make certificates"
+    );
     let read = |f: &str| std::fs::read(d.join(f)).unwrap();
-    Some(Pki {
+    Pki {
         ca: read("ca.crt"),
         other_ca: read("o.crt"),
         cert: read("s.crt"),
         key: read("s.key"),
         _dir: dir,
-    })
+    }
 }
 
 fn acceptor(p: &Pki) -> tokio_rustls::TlsAcceptor {
@@ -478,7 +478,7 @@ async fn tls_server(p: &Pki, ca: Vec<u8>, server_name: &str) -> (Result<(), DbFa
 
 #[tokio::test]
 async fn tls_verifies_the_chain_and_the_name_and_the_guard_sits_above_it() {
-    let Some(p) = pki() else { return };
+    let p = pki();
     // The right CA and name: the handshake completes, and the clear-text request inside TLS is
     // refused as it is without TLS.
     let (r, started) = tls_server(&p, p.ca.clone(), "orders-postgres.shop.svc").await;
@@ -496,7 +496,7 @@ async fn tls_verifies_the_chain_and_the_name_and_the_guard_sits_above_it() {
 
 #[tokio::test]
 async fn tls_require_refuses_a_server_without_tls() {
-    let Some(p) = pki() else { return };
+    let p = pki();
     let (client, mut server) = tokio::io::duplex(4096);
     let srv = tokio::spawn(async move {
         let mut req = [0u8; 8];
@@ -523,6 +523,380 @@ async fn an_unusable_ca_file_is_refused_before_connecting() {
     c.ca_pem = Some(b"not a certificate".to_vec());
     let r = postgres::connect_stream(client, &db(DbTls::Require), &c).await;
     assert_eq!(r.err(), Some(DbFailure::CredentialsUnreadable));
+}
+
+// ---- a scripted server that authenticates with SCRAM-SHA-256, then answers Guard's statements ----
+
+/// What the scripted server does with one statement.
+#[derive(Clone)]
+enum Exec {
+    /// Rows of one column each, already in binary format.
+    Rows(Vec<Vec<u8>>),
+    /// An ErrorResponse with this SQLSTATE, after Bind (the statement started).
+    Error(&'static str),
+    /// Close the connection without answering.
+    Hangup,
+}
+
+#[derive(Clone)]
+struct Script {
+    /// An ErrorResponse instead of the authentication request.
+    startup_error: Option<&'static str>,
+    measure: Exec,
+    terminate: Exec,
+    /// An ErrorResponse to the Parse of the termination (it never started).
+    terminate_parse_error: Option<&'static str>,
+}
+
+impl Default for Script {
+    fn default() -> Self {
+        Script {
+            startup_error: None,
+            measure: Exec::Rows(vec![]),
+            terminate: Exec::Rows(vec![vec![1], vec![1], vec![0]]),
+            terminate_parse_error: None,
+        }
+    }
+}
+
+fn hmac256(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let mut m = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key).unwrap();
+    m.update(msg);
+    m.finalize().into_bytes().to_vec()
+}
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in data.chunks(3) {
+        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= c.len() {
+                s.push(char::from(T[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}
+
+/// The ServerSignature of RFC 5802 for the password `s3cret`.
+fn server_signature(salt: &[u8], iterations: u32, auth_message: &str) -> Vec<u8> {
+    let mut first = salt.to_vec();
+    first.extend_from_slice(&1u32.to_be_bytes());
+    let mut u = hmac256(b"s3cret", &first);
+    let mut salted = u.clone();
+    for _ in 1..iterations {
+        u = hmac256(b"s3cret", &u);
+        for (o, x) in salted.iter_mut().zip(&u) {
+            *o ^= x;
+        }
+    }
+    hmac256(&hmac256(&salted, b"Server Key"), auth_message.as_bytes())
+}
+
+fn message(ty: u8, body: &[u8]) -> Vec<u8> {
+    let mut m = vec![ty];
+    m.extend_from_slice(&(i32::try_from(body.len()).unwrap() + 4).to_be_bytes());
+    m.extend_from_slice(body);
+    m
+}
+
+fn error_response(code: &str) -> Vec<u8> {
+    let mut b = Vec::new();
+    for (f, v) in [
+        (b'S', "ERROR"),
+        (b'V', "ERROR"),
+        (b'C', code),
+        (b'M', "scripted"),
+    ] {
+        b.push(f);
+        b.extend_from_slice(v.as_bytes());
+        b.push(0);
+    }
+    b.push(0);
+    message(b'E', &b)
+}
+
+async fn read_message(s: &mut tokio::io::DuplexStream) -> Option<(u8, Vec<u8>)> {
+    let ty = s.read_u8().await.ok()?;
+    let len = s.read_i32().await.ok()?;
+    let mut body = vec![0u8; usize::try_from(len - 4).ok()?];
+    s.read_exact(&mut body).await.ok()?;
+    Some((ty, body))
+}
+
+fn cstr(b: &[u8]) -> (&str, &[u8]) {
+    let end = b.iter().position(|&c| c == 0).unwrap();
+    (std::str::from_utf8(&b[..end]).unwrap(), &b[end + 1..])
+}
+
+/// Parameter and column type OIDs of a statement Guard sends.
+fn shape(query: &str) -> (Vec<u32>, Vec<(u32, i16)>) {
+    const BOOL: (u32, i16) = (16, 1);
+    const INT8: (u32, i16) = (20, 8);
+    let selection = vec![1009, 25, 25, 1009, 20, 20];
+    if query == postgres::MEASURE_SQL {
+        (vec![], vec![INT8, INT8])
+    } else if query == TERMINATE_SQL {
+        (selection, vec![BOOL])
+    } else if query == SELECT_COUNT_SQL {
+        (selection, vec![INT8])
+    } else {
+        assert!(query.contains("rolsuper"), "unexpected statement {query}");
+        (vec![], vec![BOOL])
+    }
+}
+
+/// Run the scripted server on `server`. Returns the statements whose Execute it received.
+async fn pg_server(mut server: tokio::io::DuplexStream, script: Script) -> Vec<String> {
+    let mut executed = Vec::new();
+    let len = server.read_i32().await.unwrap();
+    let mut startup = vec![0u8; usize::try_from(len - 4).unwrap()];
+    server.read_exact(&mut startup).await.unwrap();
+    if let Some(code) = script.startup_error {
+        server.write_all(&error_response(code)).await.unwrap();
+        return executed;
+    }
+    // SCRAM-SHA-256 (RFC 5802), without channel binding.
+    let mut sasl = 10i32.to_be_bytes().to_vec();
+    sasl.extend_from_slice(b"SCRAM-SHA-256\0\0");
+    server.write_all(&message(b'R', &sasl)).await.unwrap();
+    let (ty, body) = read_message(&mut server).await.unwrap();
+    assert_eq!(ty, b'p');
+    let (_, rest) = cstr(&body);
+    let client_first = std::str::from_utf8(&rest[4..]).unwrap().to_string();
+    let bare = client_first.strip_prefix("n,,").unwrap().to_string();
+    let nonce = bare.split("r=").nth(1).unwrap().to_string();
+    let salt = b"guard-test-salt!";
+    let server_first = format!("r={nonce}srvnonce,s={},i=4096", b64(salt));
+    let mut cont = 11i32.to_be_bytes().to_vec();
+    cont.extend_from_slice(server_first.as_bytes());
+    server.write_all(&message(b'R', &cont)).await.unwrap();
+    let (ty, body) = read_message(&mut server).await.unwrap();
+    assert_eq!(ty, b'p');
+    let client_final = std::str::from_utf8(&body).unwrap();
+    let without_proof = &client_final[..client_final.find(",p=").unwrap()];
+    let sig = server_signature(
+        salt,
+        4096,
+        &format!("{bare},{server_first},{without_proof}"),
+    );
+    let mut fin = 12i32.to_be_bytes().to_vec();
+    fin.extend_from_slice(format!("v={}", b64(&sig)).as_bytes());
+    server.write_all(&message(b'R', &fin)).await.unwrap();
+    server
+        .write_all(&message(b'R', &0i32.to_be_bytes()))
+        .await
+        .unwrap();
+    server.write_all(&message(b'Z', b"I")).await.unwrap();
+
+    // The extended query protocol, as tokio-postgres uses it.
+    let mut statements: std::collections::HashMap<String, String> = Default::default();
+    let mut bound = String::new();
+    let mut out = Vec::new();
+    let mut failed = false;
+    while let Some((ty, body)) = read_message(&mut server).await {
+        if failed && ty != b'S' {
+            continue;
+        }
+        match ty {
+            b'P' => {
+                let (name, rest) = cstr(&body);
+                let (query, _) = cstr(rest);
+                match script.terminate_parse_error {
+                    Some(code) if query == TERMINATE_SQL => {
+                        out.extend(error_response(code));
+                        failed = true;
+                    }
+                    _ => {
+                        statements.insert(name.to_string(), query.to_string());
+                        out.extend(message(b'1', &[]));
+                    }
+                }
+            }
+            b'D' => {
+                let (name, _) = cstr(&body[1..]);
+                let (params, cols) = shape(&statements[name]);
+                let mut pd = i16::try_from(params.len()).unwrap().to_be_bytes().to_vec();
+                for o in params {
+                    pd.extend_from_slice(&o.to_be_bytes());
+                }
+                out.extend(message(b't', &pd));
+                let mut rd = i16::try_from(cols.len()).unwrap().to_be_bytes().to_vec();
+                for (i, (oid, len)) in cols.into_iter().enumerate() {
+                    rd.extend_from_slice(format!("c{i}\0").as_bytes());
+                    rd.extend_from_slice(&0i32.to_be_bytes());
+                    rd.extend_from_slice(&0i16.to_be_bytes());
+                    rd.extend_from_slice(&oid.to_be_bytes());
+                    rd.extend_from_slice(&len.to_be_bytes());
+                    rd.extend_from_slice(&(-1i32).to_be_bytes());
+                    rd.extend_from_slice(&0i16.to_be_bytes());
+                }
+                out.extend(message(b'T', &rd));
+            }
+            b'B' => {
+                let (_, rest) = cstr(&body);
+                let (name, _) = cstr(rest);
+                bound = statements[name].clone();
+                out.extend(message(b'2', &[]));
+            }
+            b'E' => {
+                executed.push(bound.clone());
+                let exec = if bound == postgres::MEASURE_SQL {
+                    script.measure.clone()
+                } else if bound == TERMINATE_SQL {
+                    script.terminate.clone()
+                } else if bound.contains("rolsuper") {
+                    Exec::Rows(vec![vec![0]])
+                } else {
+                    Exec::Rows(vec![2i64.to_be_bytes().to_vec()])
+                };
+                match exec {
+                    Exec::Hangup => return executed,
+                    Exec::Error(code) => {
+                        out.extend(error_response(code));
+                        failed = true;
+                    }
+                    Exec::Rows(rows) => {
+                        let ncols = shape(&bound).1.len();
+                        let n = rows.len();
+                        for row in rows {
+                            let mut dr = i16::try_from(ncols).unwrap().to_be_bytes().to_vec();
+                            for chunk in row.chunks(row.len() / ncols) {
+                                dr.extend_from_slice(
+                                    &i32::try_from(chunk.len()).unwrap().to_be_bytes(),
+                                );
+                                dr.extend_from_slice(chunk);
+                            }
+                            out.extend(message(b'D', &dr));
+                        }
+                        out.extend(message(b'C', format!("SELECT {n}\0").as_bytes()));
+                    }
+                }
+            }
+            b'C' => out.extend(message(b'3', &[])),
+            b'S' => {
+                out.extend(message(b'Z', b"I"));
+                server.write_all(&out).await.unwrap();
+                out.clear();
+                failed = false;
+            }
+            b'X' => break,
+            other => panic!("unexpected message {}", char::from(other)),
+        }
+    }
+    executed
+}
+
+/// Connect to a scripted server and run `f` on the session.
+async fn with_session<T, F, Fut>(script: Script, f: F) -> (Result<T, DbFailure>, Vec<String>)
+where
+    F: FnOnce(postgres::Session) -> Fut,
+    Fut: std::future::Future<Output = Result<T, DbFailure>>,
+{
+    let (client, server) = tokio::io::duplex(65536);
+    let srv = tokio::spawn(pg_server(server, script));
+    let r = match postgres::connect_stream(client, &db(DbTls::Disable), &creds()).await {
+        Ok(s) => tokio::time::timeout(Duration::from_secs(5), f(s))
+            .await
+            .expect("the scripted server answered"),
+        Err(e) => Err(e),
+    };
+    (r, srv.await.unwrap())
+}
+
+fn selection() -> Selection {
+    Selection::new(
+        &db(DbTls::Disable),
+        &params(None, None, DbSessionState::IdleInTransaction, 60, 5),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_scram_session_measures_and_terminates() {
+    let mut script = Script::default();
+    let mut row = 12i64.to_be_bytes().to_vec();
+    row.extend_from_slice(&20i64.to_be_bytes());
+    script.measure = Exec::Rows(vec![row]);
+    let (r, _) = with_session(script.clone(), |s| async move { s.measure().await }).await;
+    assert_eq!(r, Ok((12, 20)));
+    let (r, executed) =
+        with_session(script, |s| async move { s.terminate(&selection()).await }).await;
+    assert_eq!(
+        r,
+        Ok(2),
+        "two of the three selected backends were signalled"
+    );
+    assert_eq!(executed.last().map(String::as_str), Some(TERMINATE_SQL));
+}
+
+#[tokio::test]
+async fn no_free_connection_slot_is_named_as_such() {
+    // max_connections reached for a role without a reserved slot: FATAL 53300 at login.
+    let s = Script {
+        startup_error: Some("53300"),
+        ..Script::default()
+    };
+    let (r, _) = with_session(s, |s| async move { s.measure().await }).await;
+    let f = r.unwrap_err();
+    assert_eq!(f, DbFailure::TooManyConnections);
+    assert_eq!(f.code(), "too_many_connections");
+    assert!(
+        matches!(f.exec_result(), ExecResult::Error { ref reason, .. } if reason == "unreachable"),
+        "nothing was sent: {:?}",
+        f.exec_result()
+    );
+}
+
+#[tokio::test]
+async fn an_error_after_the_termination_started_may_have_terminated_sessions() {
+    // pg_terminate_backend runs row by row: an error on a later row (here 42501, a pid recycled by a
+    // superuser) leaves the earlier ones signalled.
+    let s = Script {
+        terminate: Exec::Error("42501"),
+        ..Script::default()
+    };
+    let (r, executed) = with_session(s, |s| async move { s.terminate(&selection()).await }).await;
+    assert_eq!(executed.last().map(String::as_str), Some(TERMINATE_SQL));
+    let f = r.unwrap_err();
+    assert!(
+        matches!(f.exec_result(), ExecResult::Indeterminate { .. }),
+        "{f:?}: {:?}",
+        f.exec_result()
+    );
+}
+
+#[tokio::test]
+async fn an_error_before_the_termination_started_is_definite() {
+    // Refused at Parse: the statement never ran.
+    let s = Script {
+        terminate_parse_error: Some("42883"),
+        ..Script::default()
+    };
+    let (r, executed) = with_session(s, |s| async move { s.terminate(&selection()).await }).await;
+    assert!(!executed.iter().any(|q| q == TERMINATE_SQL), "{executed:?}");
+    let f = r.unwrap_err();
+    assert_eq!(f, DbFailure::Rejected("42883".into()));
+    assert!(
+        matches!(f.exec_result(), ExecResult::Error { ref reason, .. } if reason == "rejected"),
+        "{:?}",
+        f.exec_result()
+    );
+}
+
+#[tokio::test]
+async fn a_connection_lost_during_a_measurement_is_broken() {
+    let s = Script {
+        measure: Exec::Hangup,
+        ..Script::default()
+    };
+    let (r, _) = with_session(s, |s| async move { s.measure().await }).await;
+    assert_eq!(r.unwrap_err().code(), "broken");
 }
 
 // ---- results ----
