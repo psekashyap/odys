@@ -34,9 +34,12 @@ use guard_kube::{Anchor, Cluster, ExecCtx};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, Weak};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
+
+/// How long a repeat of an idempotency key waits for the first request with that key to be answered.
+const REPLAY_WAIT: Duration = Duration::from_secs(60);
 
 /// The time source. Tests use a manual clock; Guard uses the system clock.
 pub trait Clock: Send + Sync {
@@ -133,9 +136,14 @@ struct Shell {
     /// Bumped after every applied record: long-poll `wait` and tests watch it.
     changed: watch::Sender<u64>,
     counters: Counters,
+    /// A `stop_set` whose anchor write failed: the ticker repeats the write until the anchor is at or
+    /// past it (DESIGN.md section 7). Cleared by any later successful anchor write that reaches it.
+    anchor_behind: std::sync::Mutex<Option<AnchorHead>>,
 }
 
-/// The engine. Cheap to clone; every clone drives the same Guard.
+/// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
+/// watchers) holds it only while working, so dropping the last handle stops Guard and releases the log
+/// (a commit or compensation already under way finishes first).
 #[derive(Clone)]
 pub struct Engine {
     shell: Arc<Shell>,
@@ -176,6 +184,7 @@ impl Engine {
             not_ready: RwLock::new(None),
             changed,
             counters: Counters::default(),
+            anchor_behind: std::sync::Mutex::new(None),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -184,6 +193,10 @@ impl Engine {
 
     fn now(&self) -> UnixMillis {
         self.shell.clock.now()
+    }
+
+    fn upgrade(weak: &Weak<Shell>) -> Option<Engine> {
+        weak.upgrade().map(|shell| Engine { shell })
     }
 
     fn set_not_ready(&self, why: impl Into<String>) {
@@ -317,22 +330,16 @@ impl Engine {
         );
         self.write_locked(&mut w, vec![startup]).await?;
 
-        // The policy: record it when it differs from the one in force.
-        let sha = guard_core::policy::policy_sha256(&policy);
-        let differs = self.with_kernel(|k| k.state().policy_sha256 != sha)?;
-        let mode_differs =
-            self.with_kernel(|k| k.state().mode_floor != self.shell.opts.mode_floor)?;
-        if differs || mode_differs {
-            let body = self.with_kernel(|k| {
-                k.policy_loaded(
-                    &policy,
-                    &self.shell.opts.policy_source,
-                    self.shell.opts.mode_floor,
-                    now,
-                )
-            })?;
-            self.write_locked(&mut w, vec![body]).await?;
-        }
+        // The policy in force from now on, recorded at every start (DESIGN.md section 7).
+        let body = self.with_kernel(|k| {
+            k.policy_loaded(
+                &policy,
+                &self.shell.opts.policy_source,
+                self.shell.opts.mode_floor,
+                now,
+            )
+        })?;
+        self.write_locked(&mut w, vec![body]).await?;
 
         // Recovery (DESIGN.md section 11).
         let plan: RecoveryPlan = self.with_kernel(|k| k.recover(now))?;
@@ -383,9 +390,9 @@ impl Engine {
             self.spawn_watch(id.clone());
         }
         for id in &plan.rejudge_worsened {
-            let e = self.clone();
+            let weak = Arc::downgrade(&self.shell);
             let id = id.clone();
-            tokio::spawn(async move { e.rejudge_worsened(id).await });
+            tokio::spawn(Engine::rejudge_worsened(weak, id));
         }
         for id in &plan.commit_once {
             let e = self.clone();
@@ -423,8 +430,15 @@ impl Engine {
                     seq: rec.seq,
                     hash: rec.hash.clone(),
                 };
-                if let Err(e) = self.shell.anchor.write(&head).await {
+                let wrote = self.shell.anchor.write(&head).await;
+                if wrote.is_ok() {
+                    self.anchor_reached(rec.seq);
+                }
+                if let Err(e) = wrote {
                     out.anchor_failed = true;
+                    if rec.ty == RecordType::StopSet {
+                        self.set_anchor_behind(head.clone());
+                    }
                     self.shell
                         .counters
                         .anchor_failures
@@ -446,6 +460,39 @@ impl Engine {
         }
         self.shell.changed.send_modify(|n| *n += 1);
         Ok(out)
+    }
+
+    fn anchor_reached(&self, seq: u64) {
+        if let Ok(mut g) = self.shell.anchor_behind.lock()
+            && g.as_ref().is_some_and(|h| h.seq <= seq)
+        {
+            *g = None;
+        }
+    }
+
+    fn set_anchor_behind(&self, head: AnchorHead) {
+        if let Ok(mut g) = self.shell.anchor_behind.lock()
+            && g.as_ref().is_none_or(|h| h.seq < head.seq)
+        {
+            *g = Some(head);
+        }
+    }
+
+    /// Repeat the anchor write of a `stop_set` whose write failed, outside the action lock.
+    async fn repeat_anchor(&self) {
+        let behind = self.shell.anchor_behind.lock().ok().and_then(|g| g.clone());
+        let Some(head) = behind else {
+            return;
+        };
+        // Under the writer lock, so no newer anchored record is written meanwhile; the anchor only
+        // moves forward, so a newer head written since then is never undone.
+        let _w = self.shell.writer.lock().await;
+        match self.shell.anchor.write(&head).await {
+            Ok(()) => self.anchor_reached(head.seq),
+            Err(e) => {
+                tracing::warn!(seq = head.seq, error = %e, "anchor write for stop_set still failing");
+            }
+        }
     }
 
     fn append_apply(
@@ -572,7 +619,9 @@ impl Engine {
         match received {
             Received::Replay { action_id } => {
                 drop(w);
-                let r = self.resource_or_404(&action_id)?;
+                // A repeat that arrives while the first request with that key is still being
+                // processed waits for it (API.md section 10).
+                let r = self.wait_answered(&action_id).await?;
                 return Ok(Submitted {
                     resource: r,
                     replay: true,
@@ -581,7 +630,7 @@ impl Engine {
             Received::Conflict => return Err(ApiError::IdempotencyConflict),
             Received::DuplicatePending { action_id } => {
                 drop(w);
-                let r = self.resource_or_404(&action_id)?;
+                let r = self.wait_answered(&action_id).await?;
                 return Ok(Submitted {
                     resource: r,
                     replay: true,
@@ -853,36 +902,65 @@ impl Engine {
     // ---------------------------------------------------------------------------------------------
 
     fn spawn_watch(&self, id: String) {
-        let e = self.clone();
+        let weak = Arc::downgrade(&self.shell);
         tokio::spawn(async move {
-            if let Err(err) = e.watch(&id).await {
+            if let Err(err) = Engine::watch(weak, &id).await {
                 tracing::error!(action = %id, error = %err, "outcome watch failed");
             }
         });
     }
 
-    async fn watch(&self, id: &str) -> Result<(), EngineError> {
-        let Some(plan) = self.with_kernel(|k| k.outcome_plan(id))? else {
+    fn sample_interval(&self) -> Duration {
+        Duration::from_millis(
+            u64::try_from(self.shell.opts.sample_interval.0.max(10)).unwrap_or(10),
+        )
+    }
+
+    /// The outcome watcher. It holds the engine only while it works, never across a sleep, so an
+    /// engine whose last handle is dropped stops (and releases the log) without waiting for windows.
+    async fn watch(weak: Weak<Shell>, id: &str) -> Result<(), EngineError> {
+        let Some(e) = Engine::upgrade(&weak) else {
             return Ok(());
         };
-        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
+        let Some(plan) = e.with_kernel(|k| k.outcome_plan(id))? else {
+            return Ok(());
+        };
+        let interval = e.sample_interval();
+        drop(e);
         let mut samples: Vec<Sample> = Vec::new();
         loop {
-            let now = self.now();
+            let Some(e) = Engine::upgrade(&weak) else {
+                return Ok(());
+            };
+            let now = e.now();
+            drop(e);
             if now.0 >= plan.ends_at.0 {
                 break;
             }
-            tokio::time::sleep(
-                interval.min(Duration::from_millis((plan.ends_at.0 - now.0).max(1) as u64)),
-            )
-            .await;
-            let s = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+            let left = u64::try_from((plan.ends_at.0 - now.0).max(1)).unwrap_or(1);
+            tokio::time::sleep(interval.min(Duration::from_millis(left))).await;
+            let Some(e) = Engine::upgrade(&weak) else {
+                return Ok(());
+            };
+            let s = e.shell.cluster.sample(&plan.target).await.ok().flatten();
             samples.push(s);
         }
-        let (verdict, why) = guard_core::verdict::judge(&plan.before, &samples, plan.desired_after);
+        let Some(e) = Engine::upgrade(&weak) else {
+            return Ok(());
+        };
+        e.finish_watch(id, &plan, &samples).await
+    }
+
+    async fn finish_watch(
+        &self,
+        id: &str,
+        plan: &guard_core::kernel::OutcomePlan,
+        samples: &[Sample],
+    ) -> Result<(), EngineError> {
+        let (verdict, why) = guard_core::verdict::judge(&plan.before, samples, plan.desired_after);
         let after = samples.last().cloned().flatten();
         let now = self.now();
-        self.step(|k| vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), &samples, now)])
+        self.step(|k| vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), samples, now)])
             .await?;
         if verdict == Verdict::Worsened {
             self.shell
@@ -939,21 +1017,28 @@ impl Engine {
 
     /// After a restart: compensate only on a verdict computed again from live state (two samples ten
     /// seconds apart) against the before-snapshot in `execution_started`.
-    async fn rejudge_worsened(&self, id: String) {
-        let Ok(Some(plan)) = self.with_kernel(|k| k.outcome_plan(&id)) else {
+    async fn rejudge_worsened(weak: Weak<Shell>, id: String) {
+        let Some(e) = Engine::upgrade(&weak) else {
             return;
         };
-        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
-        let a = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        let Ok(Some(plan)) = e.with_kernel(|k| k.outcome_plan(&id)) else {
+            return;
+        };
+        let interval = e.sample_interval();
+        let a = e.shell.cluster.sample(&plan.target).await.ok().flatten();
+        drop(e);
         tokio::time::sleep(interval).await;
-        let b = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        let Some(e) = Engine::upgrade(&weak) else {
+            return;
+        };
+        let b = e.shell.cluster.sample(&plan.target).await.ok().flatten();
         let (verdict, _) = guard_core::verdict::judge(&plan.before, &[a, b], plan.desired_after);
         if verdict == Verdict::Worsened {
-            if let Err(e) = self.compensate(&id).await {
-                tracing::error!(action = %id, error = %e, "compensation after restart failed");
+            if let Err(err) = e.compensate(&id).await {
+                tracing::error!(action = %id, error = %err, "compensation after restart failed");
             }
         } else {
-            self.alert(AlertKind::CompensationBlocked, Some(&id));
+            e.alert(AlertKind::CompensationBlocked, Some(&id));
         }
     }
 
@@ -961,17 +1046,22 @@ impl Engine {
     // Background
     // ---------------------------------------------------------------------------------------------
 
+    /// The ticker holds the engine only during a tick: it ends when the last handle is dropped.
     fn spawn_ticker(&self) {
-        let e = self.clone();
+        let weak = Arc::downgrade(&self.shell);
         let period = self.shell.opts.tick_interval;
         tokio::spawn(async move {
             let mut t = tokio::time::interval(period);
             t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 t.tick().await;
+                let Some(e) = Engine::upgrade(&weak) else {
+                    return;
+                };
                 if e.not_ready().is_some() {
                     continue;
                 }
+                e.repeat_anchor().await;
                 let now = e.now();
                 match e.step(|k| k.tick(now)).await {
                     Ok(wrote) => {
@@ -1000,6 +1090,45 @@ impl Engine {
             }
             if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
                 return Some(r);
+            }
+        }
+    }
+
+    /// The resource of `id` once it has a status (its first request has been answered). The first
+    /// request is bounded by the snapshot, anchor and executor timeouts, so this waits at most
+    /// [`REPLAY_WAIT`].
+    async fn wait_answered(&self, id: &str) -> Result<ActionResource, ApiError> {
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + REPLAY_WAIT;
+        loop {
+            if let Some(r) = self.with_kernel(|k| k.resource(id))? {
+                return Ok(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Err(ApiError::NotReady(
+                    "the first request with this idempotency key is still being processed".into(),
+                ));
+            }
+        }
+    }
+
+    /// Long-poll (API.md section 5): wait until the `status` or the `outcome.verdict` of `seen`'s
+    /// action differs from `seen`, or `deadline` passes; then return the current resource either way.
+    async fn wait_changed(
+        &self,
+        seen: ActionResource,
+        deadline: Duration,
+    ) -> Result<ActionResource, ApiError> {
+        let verdict = |r: &ActionResource| r.outcome.as_ref().map(|o| o.verdict);
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + deadline;
+        loop {
+            let r = self.resource_or_404(&seen.id)?;
+            if r.status != seen.status || verdict(&r) != verdict(&seen) {
+                return Ok(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Ok(r);
             }
         }
     }
@@ -1178,14 +1307,20 @@ impl GuardApi for Engine {
         wait: Option<Duration>,
     ) -> Result<ActionResource, ApiError> {
         let r = self.resource_or_404(id)?;
-        // The caller's own actions only; an operator may read any.
-        if r.requester.id != principal.to_string() && !principal.is_operator() {
+        // The caller's own actions, and the compensations of its actions (API.md section 4); an
+        // operator may read any.
+        let me = principal.to_string();
+        let owner = match &r.compensates {
+            Some(orig) => self
+                .with_kernel(|k| k.resource(orig))?
+                .map(|o| o.requester.id),
+            None => Some(r.requester.id.clone()),
+        };
+        if owner.as_deref() != Some(me.as_str()) && !principal.is_operator() {
             return Err(ApiError::NotFound);
         }
         match wait {
-            Some(d) if r.status == Status::PendingApproval && !d.is_zero() => {
-                self.wait_closed(id, d).await.ok_or(ApiError::NotFound)
-            }
+            Some(d) if !d.is_zero() => self.wait_changed(r, d).await,
             _ => Ok(r),
         }
     }
