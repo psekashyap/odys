@@ -42,9 +42,10 @@ $(cat "${E2E_OUT}/env")
 GUARD_E2E=1
 GUARD_URL=http://127.0.0.1:18080
 GUARD_ADMIN_URL=http://127.0.0.1:18081
-GUARD_FEATURES=admission_workloads
+GUARD_FEATURES=admission_workloads,admission_namespaces,admission_stop,admission_nodes
 GUARD_RESTART_CMD=${here}/restart.sh
 GUARD_POLICY_CMD=${here}/set-policy.sh
+GUARD_ADMISSION_CMD=${here}/set-admission.sh
 GUARD_BIN=${GUARD_BIN:-${GUARD_ROOT}/target/debug/guard}
 GUARD_STATE_CMD=${here}/state.sh
 ENV

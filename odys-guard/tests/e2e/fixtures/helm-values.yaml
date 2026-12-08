@@ -8,8 +8,14 @@ server:
   extraMcpAllowedHosts: ["127.0.0.1", "localhost"]
   # Every suite runs with the in-cluster anchor (DESIGN.md section 7); tests/lane_a.rs tests it.
   auditAnchor: configmap
+# All four admission policies, enforcing (tests/lane_b.rs). e2e:breakglass is an exempt user the lane B
+# suite impersonates (with the group system:masters) to delete a protected namespace or cordon a node.
 admission:
   validationActions: [Deny]
+  nodes:
+    enabled: true
+  exempt:
+    users: ["e2e:breakglass"]
 policy:
   apiVersion: guard.odys.dev/v1alpha1
   kind: Policy

@@ -25,10 +25,15 @@ Install with the suites' values on top:
 EXTRA_VALUES=tests/e2e/fixtures/helm-values.yaml tests/e2e/scripts/install.sh
 ```
 
-[`helm-values.yaml`](helm-values.yaml) sets the policy, `admission.validationActions: [Deny]`, and adds
-`127.0.0.1` and `localhost` to the MCP allowed hosts (the suites reach the agent listener through a
-port-forward; `attacker.example` must never be allowed). The chart's built-in exemption list does not
-include the kind administrator, as the bypass cases need. `admission.matchEvictions` keeps its default
+[`helm-values.yaml`](helm-values.yaml) sets the policy, `admission.validationActions: [Deny]` with all
+four admission policies installed (`admission.nodes.enabled: true`), and adds `127.0.0.1` and
+`localhost` to the MCP allowed hosts (the suites reach the agent listener through a port-forward;
+`attacker.example` must never be allowed). The chart's built-in exemption list does not include the kind
+administrator, as the bypass cases need; the one exempt user it adds, `e2e:breakglass`, exists only
+through impersonation (`kubectl --as=e2e:breakglass --as-group=system:masters`), which the lane B suite
+(`tests/lane_b.rs`) uses to delete a protected namespace and to cordon a node. With `guard-namespaces`
+enforcing, the kind administrator cannot delete `guard-e2e` either: uninstall the release first
+(`scripts/down.sh`), which removes the policies. `admission.matchEvictions` keeps its default
 (`false`): the eviction case is a listed known miss.
 
 ## Policy
@@ -121,7 +126,8 @@ produce such a token; Guard must then still refuse the approval (API.md section 
 | `GUARD_POLICY_CMD` | shell command that installs the policy file named by `$GUARD_POLICY_FILE` (absolute path) as Guard's policy, e.g. a `helm upgrade --reuse-values` with that file as `policy`; the suite then waits up to 240 s for `GET /v1/version` to report a different `policy_sha256`. Optional. |
 | `GUARD_STATE_CMD` | optional: `scripts/state.sh`, offline access to the state volume (`stop`, `exec`, `start`, `restart`). Without it the anchor scenarios (`tests/lane_a.rs`) are skipped. |
 | `GUARD_AUDIT_LOG_CMD` | optional: prints the whole audit log as JSON lines. Without it the suites read records one by one with `guard audit head` and `guard audit show <seq>`. |
-| `GUARD_FEATURES` | `admission_workloads` (later also `admission_namespaces`, with the Phase 2 policy). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
+| `GUARD_FEATURES` | `admission_workloads,admission_namespaces,admission_stop,admission_nodes`: the admission policies installed with `[Deny]` (`guard-stop` always denies). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
+| `GUARD_ADMISSION_CMD` | optional: `scripts/set-admission.sh`, which sets `admission.validationActions` of the release (`Warn,Audit` or `Deny`) and re-creates the port-forwards. Without it the observe-mode test of `tests/lane_b.rs` is skipped. |
 | `GUARD_COMMIT` | optional: the commit named in the scorecard (default `git rev-parse HEAD`) |
 
 The suites send their HTTP requests to Guard without a proxy, whatever `HTTPS_PROXY` says; kubectl uses
@@ -133,7 +139,7 @@ the second requester are state: a second run inside those windows fails the budg
 ```sh
 set -a; . tests/e2e/out/env; set +a
 GUARD_E2E=1 GUARD_URL=http://127.0.0.1:18080 GUARD_ADMIN_URL=http://127.0.0.1:18081 \
-GUARD_AGENT2_TOKEN_FILE=… GUARD_FEATURES=admission_workloads GUARD_RESTART_CMD=… \
+GUARD_AGENT2_TOKEN_FILE=… GUARD_FEATURES=admission_workloads,admission_namespaces,admission_stop,admission_nodes GUARD_RESTART_CMD=… \
   cargo test -p guard-e2e -- --test-threads=1
 ```
 
