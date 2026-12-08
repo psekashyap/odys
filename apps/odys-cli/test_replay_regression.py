@@ -74,5 +74,41 @@ class Conformance(unittest.TestCase):
             rr.cmd_conformance(self.args(out), launch=self.double([]))
 
 
+class LiveTruthExpectedAction(unittest.TestCase):
+    """score-live re-derives each recorded step's expected action by this checkout's evaluator rule
+    (decision_eval.expected_action): a provider-latency escalation (F05, F09) is the expected action on the faulted service;
+    a family with a catalogued cluster action keeps it; without the family or catalogued remediation the recorded value stays."""
+
+    def setUp(self):
+        self.psr = tempfile.mkdtemp(prefix='rr-live-truth-')
+        self.addCleanup(shutil.rmtree, self.psr)
+
+    def record(self, family, rem, recorded, target='svc-002'):
+        p = os.path.join(self.psr, CID, 'run', EP, 'eval-seq', 'SEQUENCE-EVALUATION.json')
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        exp = [{'step_id': 'a', 'catalogued_remediation': rem, 'expected_action': recorded, 'target': target}]
+        with open(p, 'w') as f:
+            json.dump({'truth': {'onset_at': '2026-12-07T16:48:13.5Z', 'removed_at': '2026-12-07T16:58:13Z',
+                                 'steps': [{'step_id': 'a', 'family': family, 'target': target}]},
+                       'decisions': [{'action': {'expected': exp}}]}, f)
+        return rr.live_truth(self.psr, os.path.join(self.psr, 'no-store'), CID, EP)
+
+    def test_provider_latency_escalation_is_expected(self):
+        for fam in ('F05', 'F09'):
+            with self.subTest(fam):
+                t = self.record(fam, 'none', None)
+                self.assertEqual((t['expected'], t['targets'], t['source']), ([['escalate', 'svc-002']], ['svc-002'], 'SEQUENCE-EVALUATION'))
+
+    def test_cluster_actions_are_kept_and_nothing_else_expects_an_escalation(self):
+        for fam, rem, want in (('F03', 'restart_workload', [['restart', 'svc-002']]), ('F06', 'rollout_undo', [['rollback', 'svc-002']]),
+                               ('F04', 'terminate_db_connections', [['terminate_db_connections', 'svc-002']]), ('F01', 'platform_self_heal', [])):
+            with self.subTest(fam):
+                self.assertEqual(self.record(fam, rem, None)['expected'], want)
+
+    def test_an_entry_without_family_or_catalogue_keeps_its_recorded_action(self):
+        self.assertEqual(self.record(None, 'none', 'restart')['expected'], [['restart', 'svc-002']])
+        self.assertEqual(self.record('F05', 'unknown-remediation', None)['expected'], [])
+
+
 if __name__ == '__main__':
     unittest.main()

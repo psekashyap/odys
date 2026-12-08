@@ -28,7 +28,9 @@
           detected (the live incident opened at a cutoff inside [onset, removed]; delay = cutoff - onset), false incident
           (the live incident opened at a cutoff before onset), top-1 (the leading hypothesis' owner service is a truth
           target service, at the first fault-time decision / at any), correct action (a fault-time RECOMMEND whose
-          selected action is an expected action on its expected target).
+          selected action is an expected action on its expected target; the expected action of each recorded step is
+          re-derived by THIS checkout's evaluator rule, factory/decision_eval.expected_action, from the step's family and
+          recorded catalogued remediation, so the live score follows the same rule as the sealed replay).
   conformance  re-run tools/formal/conform.py (this checkout) over each sealed episode's RECORDED post-seal journals into a
           NEW directory: <out>/<campaign_id>/run/<ep>/CONFORMANCE.json and <out>/CONFORMANCE-RESCORE.json (recorded result
           beside the new one). Refused inside the post-seal root or the store; the recorded CONFORMANCE.json is never written.
@@ -312,12 +314,24 @@ def _ts(s):
     return calendar.timegm(time.strptime(base, '%Y-%m-%dT%H:%M:%S')) + (float('0.' + frac) if frac else 0.0)
 
 
+def expected_action(x, truth):
+    """The expected action of one recorded expected entry under this checkout's evaluator rule (decision_eval.expected_action:
+    the catalogued remediation's action, or escalate for a provider-latency family); the recorded value when the record does
+    not name the step's family or catalogued remediation."""
+    from factory import decision_eval as de
+    fam = next((s.get('family') for s in truth.get('steps') or [] if s.get('step_id') == x.get('step_id')), None)
+    rem = x.get('catalogued_remediation')
+    if fam is None or rem not in de.CATALOGUE_TO_ACTION:
+        return x.get('expected_action')
+    return de.expected_action(fam, rem)
+
+
 def live_truth(psr, store, cid, ep):
     """{'onset', 'removed', 'targets', 'expected', 'source'} of one episode (scoring only; never a Brain input)."""
     se = _load(os.path.join(psr, cid, 'run', ep, 'eval-seq', 'SEQUENCE-EVALUATION.json'))
     if se and (se.get('truth') or {}).get('onset_at'):
         tr = se['truth']
-        exp = {(x.get('expected_action'), x.get('target')) for d in se.get('decisions') or []
+        exp = {(expected_action(x, tr), x.get('target')) for d in se.get('decisions') or []
                for x in (d.get('action') or {}).get('expected') or []}
         return {'onset': _ts(tr['onset_at']), 'removed': _ts(tr['removed_at']) if tr.get('removed_at') else None,
                 'targets': sorted({t for _, t in exp if t}), 'expected': sorted([x, t] for x, t in exp if x and t),

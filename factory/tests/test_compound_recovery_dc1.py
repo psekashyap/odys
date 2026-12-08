@@ -46,8 +46,10 @@ SCRATCH = '-SCRATCH-HARNESS'   # the fixture generator's test-only provenance ma
 R0_CONTRACT_SHA = '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'
 DD = 'dd843a6a63bba2dec26fe3a87ca237f022736644'
 REFS = {'F-SERVICE-LATENCY': 'target/svc-cart', 'F-POD-CRASH': 'target/svc-orders'}
-R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
-R3_CONTRACT_SHA = 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'   # crd.CONTRACT_SHA256 at 4f9a190
+R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'   # base r2 (superseded by base r3)
+R3_CONTRACT_SHA = 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'   # this extension's r2 (crd at 4f9a190)
+BASE_R3_CONTRACT_SHA = 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da'   # base r3: + load-profile versions
+DC1_R3_CONTRACT_SHA = '2622de11c681f082f5a7b8823aacf56522ce29416e2daf8b71c4ebea8bcb3726'    # this extension's r3
 
 
 def binding(sealed, svc_a='svc-cart', svc_b='svc-orders', **kw):
@@ -158,12 +160,14 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(crd.CONTRACT_SHA256, cr.CONTRACT_SHA256)
         self.assertEqual(sorted(crd.CONTRACT['scenarios']), [DC1])
         sc = crd.CONTRACT['scenarios'][DC1]
-        self.assertEqual((sc['token'], sc['scenario_version'], sc['relationship'], sc['actuators'], sc['recovery_anchors']),
-                         ('E4/v11', 11, 'causal_chain', ['F-SERVICE-LATENCY', 'F-POD-CRASH'], ['', 'AFTER_CAUSE_REMOVAL']))
+        self.assertEqual((sc['token'], sc['scenario_version'], sc['load_profile_version'], sc['relationship'], sc['actuators'],
+                          sc['recovery_anchors']),
+                         ('E4/v11', 11, 14, 'causal_chain', ['F-SERVICE-LATENCY', 'F-POD-CRASH'], ['', 'AFTER_CAUSE_REMOVAL']))
         self.assertEqual(crd.CONTRACT['post_cause_offset_ns'], 20 * cr.SECOND)
         self.assertEqual(crd.CONTRACT['phase_policy'], cr.CONTRACT['phase_policy'])
         self.assertEqual(crd.CONTRACT['checks'], cr.CONTRACT['checks'] + ['CR-GATE'])
-        self.assertEqual(crd.CONTRACT['extends']['contract_sha256'], R2_CONTRACT_SHA)
+        self.assertEqual((crd.CONTRACT['extends']['contract_revision'], crd.CONTRACT['extends']['contract_sha256']),
+                         ('r3', BASE_R3_CONTRACT_SHA))
 
     def test_no_source_is_pinned(self):
         # Rule 6: the contract binds data (r2's contract content), never the bytes of our own source
@@ -184,8 +188,9 @@ class Contract(unittest.TestCase):
 
     def test_contract_shas_are_pinned(self):
         # recorded by the specification (the module docstrings)
-        self.assertEqual(crd.CONTRACT_SHA256, R3_CONTRACT_SHA)
-        self.assertEqual(crd.BASE_CONTRACT_SHA256, R2_CONTRACT_SHA)
+        self.assertEqual(crd.CONTRACT_SHA256, DC1_R3_CONTRACT_SHA)
+        self.assertEqual(crd.BASE_CONTRACT_SHA256, BASE_R3_CONTRACT_SHA)
+        self.assertEqual(cr.CONTRACT_SHA256, BASE_R3_CONTRACT_SHA)
 
     def test_the_module_never_writes_an_adoption(self):
         with open(crd.__file__) as f:
@@ -289,6 +294,21 @@ class RealFixtures(Base):
 
     def test_wrong_token_is_fail(self):
         self.assertVerdict(self.verdict(self.stage('dc1v2_neg_wrong_token_e4v4')), 'FAIL', 'CR-IDENTITY', "('E4', 'E4', 4)")
+
+    def test_load_profile_version_14_is_identity_exactly_as_11(self):
+        # base r3 / extension r3: E4/v11 run under the world's own load-profile plan is scenario version 14 (only the traffic
+        # plan differs); it passes every check exactly as version 11, and no other version does
+        v11 = self.verdict(self.stage())
+        v14 = self.verdict(self.stage(mutate=lambda man, j: man.update(scenario_version=14)))
+        self.assertVerdict(v14, 'PASS', 'CR-IDENTITY', 'E4/v11 v14')
+        self.assertEqual([(c['id'], c['status']) for c in v14['checks']], [(c['id'], c['status']) for c in v11['checks']])
+        sealed, _ = self.stage(mutate=lambda man, j: man.update(scenario_version=14))
+        self.assertTrue(crd.credit(sealed, binding(sealed), os.path.join(self.root, 'store'))['recovery_credited'])
+        for ver in (10, 12, 13, 15, '14', 14.0, True, None):
+            self.assertVerdict(self.verdict(self.stage(mutate=lambda man, j, v=ver: man.update(scenario_version=v))), 'FAIL',
+                               'CR-IDENTITY', 'catalogue_id/shape/version')
+        self.assertVerdict(self.verdict(self.stage(mutate=lambda man, j: man.update(catalogue_id='E4/v14', scenario_version=14))),
+                           'FAIL', 'CR-IDENTITY')
         self.assertVerdict(self.verdict(self.stage(), executor_scenario='E4'), 'FAIL', 'CR-BINDING', 'executor token')
         self.assertVerdict(self.verdict(self.stage(), executor_scenario='E4/v10'), 'FAIL', 'CR-BINDING')
 
@@ -424,7 +444,7 @@ class PinnedBase(Base):
             f.write(raw.replace(b"'post_cause_offset_ns': 20 * SECOND", b"'post_cause_offset_ns': 21 * SECOND"))
         with mock.patch.object(crd, 'BASE_MODULE', tampered):
             res = crd.evaluate(sealed, binding(sealed))
-            self.assertVerdict(res, 'INCONCLUSIVE', 'CR-BASE', 'not the r2 contract this extension extends')
+            self.assertVerdict(res, 'INCONCLUSIVE', 'CR-BASE', 'not the r3 contract this extension extends')
             self.assertFalse(crd.credit(sealed, binding(sealed), store)['recovery_credited'])
 
 
@@ -544,11 +564,12 @@ class Review1(Base):
         return lambda m, j: m['pre_injection_gate']['record'].update(rec)
 
     def test_r1_revision_supersedes_r0(self):
-        # r2 supersedes r0 and r1; no adoption status is recorded and no release revision is listed (Rule 4)
-        self.assertEqual(crd.CONTRACT['contract_revision'], 'r2')
+        # r3 supersedes r0, r1 and r2; no adoption status is recorded and no release revision is listed (Rule 4)
+        self.assertEqual(crd.CONTRACT['contract_revision'], 'r3')
         self.assertEqual(crd.CONTRACT['supersedes'], [{'revision': 'r0', 'contract_sha256': R0_CONTRACT_SHA},
-                                                      {'revision': 'r1', 'contract_sha256': R1_CONTRACT_SHA}])
-        self.assertNotIn(crd.CONTRACT_SHA256, (R0_CONTRACT_SHA, R1_CONTRACT_SHA))
+                                                      {'revision': 'r1', 'contract_sha256': R1_CONTRACT_SHA},
+                                                      {'revision': 'r2', 'contract_sha256': R3_CONTRACT_SHA}])
+        self.assertNotIn(crd.CONTRACT_SHA256, (R0_CONTRACT_SHA, R1_CONTRACT_SHA, R3_CONTRACT_SHA))
         self.assertFalse(hasattr(crd, 'GATE_RELEASES'))
         self.assertNotIn('releases', crd.CONTRACT['gate'])
         self.assertNotIn('adopt', json.dumps(crd.CONTRACT))
@@ -614,10 +635,10 @@ class Review1(Base):
         rec, ep = w.store_run(store, 'ep-d1')
         st = fc.family_status(store, ('DC-1v2',))['DC-1v2']
         self.assertNotIn('adopt', st['recovery_credit'])
-        self.assertTrue(st['recovery_credit'].startswith('CREDITED under %s r2' % crd.CONTRACT['contract_id']),
+        self.assertTrue(st['recovery_credit'].startswith('CREDITED under %s r3' % crd.CONTRACT['contract_id']),
                         st['recovery_credit'])
         self.assertIn(ep, st['recovery_credit'])
-        self.assertEqual(st['compound_recovery']['contract_revision'], 'r2')
+        self.assertEqual(st['compound_recovery']['contract_revision'], 'r3')
 
 
 class FixtureProvenance(unittest.TestCase):
