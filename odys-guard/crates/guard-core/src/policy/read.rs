@@ -576,6 +576,23 @@ pub(super) fn policy(root: &Value, p: &mut Problems) -> Policy {
     };
     let databases = o.list("databases", p, database).unwrap_or(d.databases);
     let actions = actions(o.sub("actions", p), d.actions, p);
+    let experimental = match o.sub("experimental", p) {
+        Some(mut x) => {
+            let de = &d.experimental;
+            let r = Experimental {
+                statefulset_daemonset: x.get("statefulset_daemonset", de.statefulset_daemonset, p),
+                cordon: x.get("cordon", de.cordon, p),
+                terminate_db_connections: x.get(
+                    "terminate_db_connections",
+                    de.terminate_db_connections,
+                    p,
+                ),
+            };
+            x.finish(p);
+            r
+        }
+        None => d.experimental,
+    };
     o.finish(p);
     Policy {
         api_version,
@@ -597,6 +614,7 @@ pub(super) fn policy(root: &Value, p: &mut Problems) -> Policy {
         nodes,
         databases,
         actions,
+        experimental,
     }
 }
 

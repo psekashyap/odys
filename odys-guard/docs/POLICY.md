@@ -242,6 +242,11 @@ actions:                        # section 17
     tier: auto                  # read-only; auto | deny
   list_pending:
     tier: auto                  # read-only; auto | deny
+
+experimental:                   # section 21; every switch is off unless set
+  statefulset_daemonset: false
+  cordon: false
+  terminate_db_connections: false
 ```
 
 ## 4. Modes
@@ -808,3 +813,21 @@ it; `block` and `deny` results still close the action. An automatic action whose
 
 A compensation does not pass through these stages as a new request; section 16 lists what is checked at
 its commit.
+
+## 21. Experimental features
+
+Some actions are built but have not yet passed their end-to-end and failure tests on a real cluster.
+They ship switched off. While a switch is off, Guard refuses the action as if this build did not
+have it (`action_not_permitted` or `kind_not_supported`, `detail.reason: not_implemented`), at submit
+and again at commit.
+
+| switch | turns on |
+|---|---|
+| `statefulset_daemonset` | `restart`, `rollback` and `delete_pod` on StatefulSets and DaemonSets, and `scale` on StatefulSets |
+| `cordon` | `cordon` and `uncordon` |
+| `terminate_db_connections` | `terminate_db_connections` |
+
+A switch only opens the gate: the tier, the policy's `kinds` lists and every other check still
+apply. A compensation is never refused because a switch was turned off after its original action
+ran. The switches are part of the policy, so they are recorded in `policy_loaded` and replayed with
+it. Which features are still experimental in this release is listed in the README.

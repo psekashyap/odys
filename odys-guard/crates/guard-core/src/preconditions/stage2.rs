@@ -64,7 +64,7 @@ fn action_rules(policy: &Policy, a: ActionName, f: &mut Findings) {
         )),
         Tier::Approval | Tier::Auto => {}
     }
-    if !action_implemented(a) {
+    if !action_implemented(policy, a) {
         f.deny.push(not_implemented_action(a));
     }
 }
@@ -153,7 +153,7 @@ fn kind_rules(policy: &Policy, a: ActionName, kind: TargetKind, f: &mut Findings
         );
         return;
     }
-    if action_implemented(a) && !kind_implemented(a, kind) {
+    if action_implemented(policy, a) && !kind_implemented(policy, a, kind) {
         f.deny.push(not_implemented_kind(a, kind));
     }
 }

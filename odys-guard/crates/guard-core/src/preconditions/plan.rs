@@ -26,10 +26,19 @@ fn wrong_shape() -> Reason {
     )
 }
 
-fn workload(snapshot: &Snapshot, action: ActionName) -> Result<&WorkloadFacts, Reason> {
+/// The workload the snapshot describes. `gate` is the policy and action of a new mutation; a
+/// compensation passes `None`, since it only undoes a mutation Guard already made.
+fn workload<'s>(
+    snapshot: &'s Snapshot,
+    gate: Option<(&Policy, ActionName)>,
+) -> Result<&'s WorkloadFacts, Reason> {
     match &snapshot.target {
-        TargetState::Workload(w) if kind_implemented(action, w.kind) => Ok(w),
-        TargetState::Workload(w) => Err(not_implemented_kind(action, w.kind)),
+        TargetState::Workload(w) => match gate {
+            Some((policy, action)) if !kind_implemented(policy, action, w.kind) => {
+                Err(not_implemented_kind(action, w.kind))
+            }
+            _ => Ok(w),
+        },
         TargetState::Missing => Err(missing()),
         _ => Err(wrong_shape()),
     }
@@ -55,12 +64,12 @@ pub(super) fn plan_mutation(
     if !params_match(action, params) {
         return Err(params_mismatch(action));
     }
-    if action.is_read() || !action_implemented(action) {
+    if action.is_read() || !action_implemented(policy, action) {
         return Err(not_implemented_action(action));
     }
     match params {
         Params::Restart => {
-            let w = workload(snapshot, action)?;
+            let w = workload(snapshot, Some((policy, action)))?;
             let flux =
                 w.gitops == GitopsOwner::Flux && policy.gitops.detect.contains(&GitopsTool::Flux);
             Ok(Mutation::Restart {
@@ -80,7 +89,7 @@ pub(super) fn plan_mutation(
             })
         }
         Params::Scale { replicas } => {
-            let w = workload(snapshot, action)?;
+            let w = workload(snapshot, Some((policy, action)))?;
             Ok(Mutation::Scale {
                 namespace: w.namespace.clone(),
                 kind: w.kind,
@@ -91,7 +100,7 @@ pub(super) fn plan_mutation(
             })
         }
         Params::Rollback { to_revision } => {
-            let w = workload(snapshot, action)?;
+            let w = workload(snapshot, Some((policy, action)))?;
             let (current, dest) = rollback_destination(w, *to_revision)?;
             Ok(Mutation::Rollback {
                 namespace: w.namespace.clone(),
@@ -140,7 +149,7 @@ pub(super) fn plan_compensation(
             from,
             to,
         } => {
-            let w = workload(snapshot, ActionName::Scale)?;
+            let w = workload(snapshot, None)?;
             if w.uid != *uid || w.namespace != *namespace || w.name != *name || w.kind != *kind {
                 return Err(changed("the object Guard scaled has been replaced"));
             }
@@ -168,7 +177,7 @@ pub(super) fn plan_compensation(
             to_template_hash,
             ..
         } => {
-            let w = workload(snapshot, ActionName::Rollback)?;
+            let w = workload(snapshot, None)?;
             if w.uid != *uid || w.namespace != *namespace || w.name != *name {
                 return Err(changed(
                     "the Deployment Guard rolled back has been replaced",

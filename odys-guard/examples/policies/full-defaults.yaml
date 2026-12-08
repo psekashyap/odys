@@ -168,3 +168,8 @@ actions:                        # section 17
     tier: auto                  # read-only; auto | deny
   list_pending:
     tier: auto                  # read-only; auto | deny
+
+experimental:                   # section 21; every switch is off unless set
+  statefulset_daemonset: false
+  cordon: false
+  terminate_db_connections: false

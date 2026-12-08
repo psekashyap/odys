@@ -39,7 +39,7 @@ pub(super) fn live_checks(
         ));
         return (f, facts);
     }
-    if !action_implemented(action) {
+    if !action_implemented(policy, action) {
         f.deny.push(not_implemented_action(action));
         return (f, facts);
     }
@@ -74,7 +74,7 @@ pub(super) fn live_checks(
                 "the target does not exist",
             ));
         }
-        (TargetState::Workload(w), _) if !kind_implemented(action, w.kind) => {
+        (TargetState::Workload(w), _) if !kind_implemented(policy, action, w.kind) => {
             f.deny.push(not_implemented_kind(action, w.kind));
         }
         (TargetState::Workload(w), _) if !counts_sane(w) => {

@@ -435,7 +435,13 @@ fn policy() -> impl Strategy<Value = Policy> {
                 for (i, f) in freezes.iter_mut().enumerate() {
                     f.name = format!("{}-{i}", f.name);
                 }
+                let experimental = Experimental {
+                    statefulset_daemonset: freezes.len() % 2 == 1,
+                    cordon: allow_control_plane,
+                    terminate_db_connections: requesters.len() % 2 == 1,
+                };
                 Policy {
+                    experimental,
                     api_version: API_VERSION.into(),
                     kind: KIND.into(),
                     metadata: Metadata { name: h.0 },

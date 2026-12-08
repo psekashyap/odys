@@ -140,6 +140,36 @@ const CASES: &[Case] = &[
         approval: &[],
     },
     Case {
+        name: "StatefulSet restart with experimental.statefulset_daemonset on",
+        policy: |p| p.experimental.statefulset_daemonset = true,
+        req: |r| set_target(r, Some(NS), TargetKind::StatefulSet, "db"),
+        deny: &[],
+        approval: &[],
+    },
+    Case {
+        name: "DaemonSet restart with experimental.statefulset_daemonset on",
+        policy: |p| p.experimental.statefulset_daemonset = true,
+        req: |r| set_target(r, Some(NS), TargetKind::DaemonSet, "agent"),
+        deny: &[],
+        approval: &[],
+    },
+    Case {
+        name: "cordon with experimental.cordon on",
+        policy: |p| {
+            p.actions.cordon.tier = Tier::Auto;
+            p.experimental.cordon = true;
+        },
+        req: |r| {
+            r.action = ActionSel::Known {
+                name: ActionName::Cordon,
+            };
+            r.params = Ok(Params::Cordon);
+            set_target(r, None, TargetKind::Node, "worker-1");
+        },
+        deny: &[],
+        approval: &[],
+    },
+    Case {
         name: "missing target on an action that needs one",
         policy: none_p,
         req: |r| r.target = TargetSel::None,

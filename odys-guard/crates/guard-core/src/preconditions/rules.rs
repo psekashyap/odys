@@ -4,7 +4,7 @@
 //! the cluster), never from text an agent wrote.
 
 use crate::action::{ActionName, TargetKind};
-use crate::policy::AllowApprovalDeny;
+use crate::policy::{AllowApprovalDeny, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::Params;
 use crate::snapshot::GitopsOwner;
@@ -22,22 +22,31 @@ pub(super) fn unknown(reason: &str, message: impl Into<String>) -> Reason {
     Reason::new(ReasonCode::PreconditionUnknown, message).detail(json!({ "reason": reason }))
 }
 
-/// Whether this build carries the action at all. The node and database actions are Phase 2 lanes
-/// (DESIGN.md section 16.1).
-pub(crate) fn action_implemented(action: ActionName) -> bool {
-    !matches!(
-        action,
-        ActionName::Cordon | ActionName::Uncordon | ActionName::TerminateDbConnections
-    )
+/// Whether this build acts on `action` under this policy: cordon, uncordon and
+/// terminate_db_connections are Phase 2 (lane D) and need their `experimental` switch.
+pub(crate) fn action_implemented(policy: &Policy, action: ActionName) -> bool {
+    let x = &policy.experimental;
+    match action {
+        ActionName::Cordon | ActionName::Uncordon => x.cordon,
+        ActionName::TerminateDbConnections => x.terminate_db_connections,
+        _ => true,
+    }
 }
 
-/// Whether this build acts on `kind` for a mutating action. StatefulSet and DaemonSet are Phase 2
-/// (lane C); reads accept every kind the catalogue lists.
-pub(crate) fn kind_implemented(action: ActionName, kind: TargetKind) -> bool {
+/// Whether this build acts on `kind` for a mutating action under this policy. StatefulSet and
+/// DaemonSet are Phase 2 (lane C) and need `experimental.statefulset_daemonset`; reads accept every
+/// kind the catalogue lists.
+pub(crate) fn kind_implemented(policy: &Policy, action: ActionName, kind: TargetKind) -> bool {
     if action.is_read() {
         return true;
     }
-    matches!(kind, TargetKind::Deployment | TargetKind::Pod)
+    match kind {
+        // Nodes are only cordoned and uncordoned, which `action_implemented` gates.
+        TargetKind::Deployment | TargetKind::Pod | TargetKind::Node => true,
+        TargetKind::StatefulSet | TargetKind::DaemonSet => {
+            policy.experimental.statefulset_daemonset
+        }
+    }
 }
 
 pub(super) fn not_implemented_action(action: ActionName) -> Reason {

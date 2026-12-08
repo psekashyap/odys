@@ -52,6 +52,28 @@ pub struct Policy {
     pub nodes: Nodes,
     pub databases: Vec<Database>,
     pub actions: Actions,
+    /// Phase 2 features that ship disabled until their end-to-end and failure tests pass (POLICY.md
+    /// section 21). Left out of the record when all are off, so older policies hash as before.
+    #[serde(default, skip_serializing_if = "Experimental::all_off")]
+    pub experimental: Experimental,
+}
+
+/// Switches for experimental features; every one is off unless the policy turns it on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Experimental {
+    /// restart, scale, rollback and delete_pod on StatefulSets and DaemonSets (lane C).
+    pub statefulset_daemonset: bool,
+    /// cordon and uncordon (lane D).
+    pub cordon: bool,
+    /// terminate_db_connections (lane D).
+    pub terminate_db_connections: bool,
+}
+
+impl Experimental {
+    pub fn all_off(&self) -> bool {
+        *self == Experimental::default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -633,6 +655,7 @@ pub mod defaults {
                 allow_control_plane: false,
             },
             databases: vec![],
+            experimental: Experimental::default(),
             actions: Actions {
                 restart: RestartPolicy {
                     tier: Tier::Auto,
