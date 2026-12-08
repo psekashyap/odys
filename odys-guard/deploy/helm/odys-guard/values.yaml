@@ -36,6 +36,15 @@ policy:
     uncordon:
       tier: deny
 
+# Credentials for terminate_db_connections (POLICY.md `databases`, SECURITY.md section 4): one entry per
+# `credentials` name the policy uses, from a Secret you create with the keys `username`, `password`,
+# `ca.crt` (with `tls: require`) and optionally `dbname`. Mounted read-only at /etc/guard/db/<name>/.
+# Rendering fails when a policy entry has no entry here, and Guard refuses to start when the files are
+# missing. The NetworkPolicy allows egress to each registered database's namespace and port.
+databaseCredentials: []
+# - name: orders
+#   existingSecret: orders-guard-db
+
 # The STOP ConfigMap in Guard's namespace (POLICY.md section 15). Its existence engages STOP; a human
 # creates it: kubectl -n <namespace> create configmap guard-stop
 stop:

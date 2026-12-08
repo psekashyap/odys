@@ -1,4 +1,14 @@
 {{- $fullname := include "odys-guard.fullname" . -}}
+{{- /* Every policy `databases[].credentials` needs a Secret in databaseCredentials (POLICY.md section 3). */ -}}
+{{- $dbcreds := dict -}}
+{{- range .Values.databaseCredentials -}}
+{{- $_ := set $dbcreds .name .existingSecret -}}
+{{- end -}}
+{{- range ((.Values.policy).databases | default list) -}}
+{{- if not (hasKey $dbcreds (.credentials | toString)) -}}
+{{- fail (printf "policy.databases %q: credentials %q has no entry in databaseCredentials" (.name | toString) (.credentials | toString)) -}}
+{{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -129,6 +139,11 @@ spec:
               mountPath: /etc/guard/notifier
               readOnly: true
             {{- end }}
+            {{- range .Values.databaseCredentials }}
+            - name: db-{{ .name }}
+              mountPath: /etc/guard/db/{{ .name }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: state
           persistentVolumeClaim:
@@ -193,6 +208,13 @@ spec:
             items:
               - key: {{ .Values.server.notifier.signingSecret.key }}
                 path: signing-secret
+        {{- end }}
+        # terminate_db_connections: username, password, ca.crt and an optional dbname per Secret.
+        {{- range .Values.databaseCredentials }}
+        - name: db-{{ .name }}
+          secret:
+            secretName: {{ .existingSecret }}
+            defaultMode: 0440
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
