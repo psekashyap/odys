@@ -44,7 +44,8 @@ pub struct Unconfirmed {
     /// The record of an anchored type that the anchor did not confirm.
     pub seq: u64,
     pub record_type: String,
-    /// `anchor_write_failed` or `after_anchor_at_startup` or `after_anchor_at_reset`.
+    /// `anchor_write_failed`, `after_anchor_at_startup`, `after_anchor_at_reset`, or
+    /// `anchor_missing_at_reset` (a `freeze_cleared` kept when the anchor named no kept record).
     pub why: String,
 }
 

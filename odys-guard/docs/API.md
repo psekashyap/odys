@@ -788,8 +788,9 @@ run again. DESIGN.md section 7 has the exit for each finding. The command:
 - treats records of an anchored type that sit after the anchor's sequence number in the kept prefix as
   unconfirmed, so a grant the anchor never confirmed does not count after the reset;
 - appends a `state_reset` record that names what was lost (the anchor it could not find, or the first
-  bad sequence number) and writes that record to the anchor. If the anchor cannot be written, the
-  command fails and Guard stays in recovery mode;
+  bad sequence number) and writes that record to the anchor. This is the only write that may move the
+  anchor back, and only from the value the command read when it began. If the anchor cannot be written,
+  the command fails and Guard stays in recovery mode;
 - forgets whatever the lost tail held, budget debits and cooldowns included. That is the trust placed in
   an operator token;
 - voids every approval not yet consumed: pending requests, and approved ones whose execution has not
@@ -798,7 +799,22 @@ run again. DESIGN.md section 7 has the exit for each finding. The command:
 - leaves Guard in STOP until an operator runs `guard resume`.
 
 A fresh install is not a rollback: Guard writes the genesis record's `{seq, hash}` to the anchor before it
-serves, and an empty anchor is accepted only with an empty log (DESIGN.md section 7).
+serves, and an empty anchor is accepted only with an empty log (DESIGN.md section 7). Until that write
+succeeds Guard is not ready and tries again every second.
+
+accept-loss answers with the status below. It is refused with 409 and one of these codes:
+`not_in_recovery_mode`; `anchor_unreadable` (restore access to `guard-anchor` and start Guard again);
+`audit_unreadable` or `replay_failed` (the kept prefix cannot be read or replayed; nothing was changed);
+`anchor_unavailable` (the `state_reset` was written but could not be anchored: Guard stays in recovery
+mode, with the finding `state_reset_unconfirmed` where the anchored record was kept, and the command is
+run again).
+
+`guard status` (`GET /admin/v1/status`) reports, besides STOP, freezes and the admission actions:
+`ready`; `recovery_mode`, the finding (`chain_broken`, `anchor_unreadable`, `anchor_missing`,
+`state_reset_unconfirmed` or `clock_ahead`) or null; `recovery_detail`, what was found; `not_ready`, why
+Guard is not ready outside recovery mode (for example the genesis anchor write); `head`, the newest
+record; `anchor`, the kind (`configmap` or `none`); and `anchored`, the `{seq, hash}` the anchor named
+when Guard last read or wrote it (absent with `none`).
 
 `guard approve` without a terminal needs `--hash sha256:…`: an approval is never given to "whatever is
 pending". The local page uses a one-time URL token exchanged for a short-lived session cookie, with CSRF

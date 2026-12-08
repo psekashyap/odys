@@ -56,8 +56,10 @@ server:
   # The admin listener stays on loopback; an operator reaches it with `kubectl port-forward`, which RBAC
   # gates. The chart has no way to expose it.
   adminPort: 8081
-  # Phase 1 runs without the in-cluster anchor (DESIGN.md section 16.1); `configmap` is the cluster design
-  # default and arrives with the anchor work.
+  # The in-cluster audit anchor (DESIGN.md section 7): `configmap` makes grants count only once their
+  # record is in the ConfigMap guard-anchor, and catches a rolled-back or forged log at start (recovery
+  # mode; `guard audit accept-loss`). `configmap` is the cluster design default; the chart keeps `none`
+  # until the full kind run passes with it (DESIGN.md section 16.1).
   auditAnchor: none
   # Accept Kubernetes ServiceAccount tokens for agents (TokenReview). Adds `create` on tokenreviews.
   serviceAccountAuth:

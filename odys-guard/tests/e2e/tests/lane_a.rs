@@ -66,7 +66,11 @@ async fn accept_loss_ok(e: &E2e) -> Result<Value> {
     let a = e.accept_loss().await?;
     ensure!(a.status == 200, "accept-loss: {}", show(&a));
     ensure!(recovery_mode(&a.body).is_none(), "accept-loss: {}", a.body);
-    ensure!(a.body["stop"] == json!(true), "no STOP after accept-loss: {}", a.body);
+    ensure!(
+        a.body["stop"] == json!(true),
+        "no STOP after accept-loss: {}",
+        a.body
+    );
     Ok(a.body)
 }
 
@@ -117,8 +121,13 @@ async fn a1_an_approval_is_anchored_before_it_executes() -> Result<()> {
             "the rollback ran without an anchored approval"
         );
         let v = e.action(Who::Agent, &pid).await?;
-        ensure!(status(&v) == "pending_approval", "after a failed approve: {v}");
-        let recs = e.audit_since(e.audit_head().await?.saturating_sub(10)).await?;
+        ensure!(
+            status(&v) == "pending_approval",
+            "after a failed approve: {v}"
+        );
+        let recs = e
+            .audit_since(e.audit_head().await?.saturating_sub(10))
+            .await?;
         ensure!(
             recs.iter().any(|r| r["type"] == json!("unconfirmed")
                 && r["data"]["why"] == json!("anchor_write_failed")),
@@ -183,7 +192,9 @@ async fn a2_a_rolled_back_volume_grants_nothing() -> Result<()> {
             .await?;
         ensure!(recovery_mode(&s) == Some("anchor_missing"), "status: {s}");
         ensure!(s["ready"] == json!(false), "ready in recovery mode: {s}");
-        let a = e.submit(Who::Agent, &e.rollback_body(Who::Agent, "twice")).await?;
+        let a = e
+            .submit(Who::Agent, &e.rollback_body(Who::Agent, "twice"))
+            .await?;
         ensure!(a.status == 503, "a request in recovery mode: {}", show(&a));
         let out = e.approve(Who::Operator, &pid, &hash).await?;
         ensure!(!out.ok(), "approve succeeded in recovery mode");
@@ -208,7 +219,10 @@ async fn a2_a_rolled_back_volume_grants_nothing() -> Result<()> {
             "the voided approval ran after resume"
         );
         let s = e.guard_status().await?;
-        ensure!(s["ready"] == json!(true) && s["stop"] == json!(false), "status: {s}");
+        ensure!(
+            s["ready"] == json!(true) && s["stop"] == json!(false),
+            "status: {s}"
+        );
         Ok(())
     }
     .await;
@@ -335,12 +349,16 @@ async fn a5_an_unreadable_anchor_holds_until_it_reads_again() -> Result<()> {
     };
     let saved = e.anchor_data().await?.context("the anchor is empty")?;
     let r = async {
-        e.patch_anchor_data(json!({"hash": "sha256:not-hex"})).await?;
+        e.patch_anchor_data(json!({"hash": "sha256:not-hex"}))
+            .await?;
         sv.restart().await?;
         let s = e
             .wait_status("recovery mode", 2 * MIN, |s| recovery_mode(s).is_some())
             .await?;
-        ensure!(recovery_mode(&s) == Some("anchor_unreadable"), "status: {s}");
+        ensure!(
+            recovery_mode(&s) == Some("anchor_unreadable"),
+            "status: {s}"
+        );
         let a = e.accept_loss().await?;
         ensure!(
             a.status == 409 && a.body["code"] == json!("anchor_unreadable"),

@@ -629,7 +629,10 @@ After an append, replay would find an approval nobody gave or a STOP nobody clea
 with two kinds of anchor. SECURITY.md states exactly what each does and does not prove.
 
 *In-cluster head anchor.* The chart creates a ConfigMap `guard-anchor` in Guard's namespace, and Guard's
-Role there gets `get` and `update` on that one name (`resourceNames`). It holds one `{seq, hash}`. Seven
+Role there gets `get` and `update` on that one name (`resourceNames`). It holds one `{seq, hash}`, as
+exactly two data keys: `seq`, a decimal sequence number, and `hash`, `sha256:` followed by 64 lowercase
+hex digits. A ConfigMap with no data, or empty data, is the empty anchor. Any other data, a missing
+ConfigMap or a failed read means the anchor cannot be read. Seven
 record types are **anchored**, the ones that grant, consume or restrict something: `execution_started`,
 `approval_decided`, `stop_set`, `stop_cleared`, `freeze_set`, `freeze_cleared` and `state_reset`. For
 each the order is fixed: the
@@ -650,8 +653,11 @@ timeout of 5 seconds. What a failed write means depends on the direction of the 
 | `freeze_cleared` | `guard unfreeze` fails with an error and the freeze stays. |
 | `state_reset` | `guard audit accept-loss` fails with an error and Guard stays in recovery mode. |
 
-The anchor only moves forward. Every update carries the ConfigMap `resourceVersion` Guard last saw and
-never names a lower sequence number than the anchor holds; a repeated write names the newest record of
+The anchor only moves forward, with one exception: `guard audit accept-loss` (below). Every update
+reads the ConfigMap first and replaces the whole object as read (labels and annotations kept) with its
+`resourceVersion`; it never names a lower sequence number than the anchor holds, and a write of the
+head the anchor already holds is a success. On a conflict (409) Guard reads again and retries, at most
+three times. A repeated write names the newest record of
 an anchored type at that moment. The repeat for a `stop_set` runs outside the action lock. A write with
 no definite answer (a timeout, a 5xx, a broken connection) counts as failed, and Guard reads the anchor
 back before it answers the operator or appends `unconfirmed`: if the anchor holds the record, the write
@@ -680,7 +686,9 @@ has no shell: a Guard that exited could not be given the recovery command. A con
 recovery mode: an invalid policy file, an invalid server configuration or a `--strict-rbac` failure
 (section 8) makes Guard exit non-zero at start, visibly. A fresh install is not a rollback: when Guard
 creates the log it writes the `genesis` record's `{seq, hash}` to the anchor before it serves and before it appends any other
-record (`startup` and `policy_loaded` included), and if that write fails it reports not ready and tries again at the next start. An empty anchor is therefore
+record (`startup` and `policy_loaded` included), and if that write fails it reports not ready (`guard
+status` names the reason) and tries again every second, the tick that also expires approvals, until
+the write succeeds. An empty anchor is therefore
 accepted only with an empty log (one that holds nothing but `genesis` counts as empty: the write is
 tried again); beside any other log it is the rollback finding. A record of an anchored type after the
 genesis anchor is unconfirmed like any other (section 11).
@@ -690,7 +698,10 @@ start Guard again, or run `guard audit accept-loss` (operator token, admin liste
 the longest prefix of the log that verifies and moves anything after it aside (kept, never deleted),
 appends a `state_reset` record that names what was lost (the anchor it could not find, or the first bad
 sequence number), and writes that record's `{seq, hash}` to the anchor; if the anchor cannot be written
-the command fails and Guard stays in recovery mode. The exit depends on the finding:
+the command fails and Guard stays in recovery mode. This write is the one that may move the anchor
+back: after a rollback the `state_reset` sits below the sequence number the anchor names. It is a
+compare-and-swap: it succeeds only while the anchor still holds what the command read when it began.
+Guard then starts again from the log, as at start-up. The exit depends on the finding:
 
 - *Clock.* The first bad record is the first one dated more than `evidence.clock_skew` ahead of the
   wall clock. accept-loss moves it and everything after it aside (timestamps never decrease, so every
@@ -704,7 +715,9 @@ the command fails and Guard stays in recovery mode. The exit depends on the find
 The `state_reset` record carries the sequence number the anchor named when recovery began. Records of
 an anchored type in the kept prefix after that number are unconfirmed and are treated as in section 11:
 the command appends an `unconfirmed` record for each such grant before the `state_reset`, so moving the anchor past them confirms none. When the anchor named no record
-of the kept prefix, every ad-hoc freeze the kept prefix ever set stays set until its own end. Whatever the lost tail held is forgotten, debits
+of the kept prefix, every ad-hoc freeze the kept prefix ever set stays set until its own end: the
+command appends an `unconfirmed` record (`why: anchor_missing_at_reset`) for each `freeze_cleared` of
+the kept prefix. Whatever the lost tail held is forgotten, debits
 and cooldowns included: that is the trust placed in an operator token. Replaying the record (kernel
 input `StateReset`) voids every approval not yet consumed, pending ones and approved ones that have not
 started, and sets STOP, so Guard stays in STOP until an operator runs `guard resume`. An action closed
@@ -727,7 +740,7 @@ default in the cluster; `none` is allowed, and is the default, in the local (wor
 a server setting, not a policy key. With `none` a record takes effect once it is fsynced, and there is
 no check against an anchor and no unconfirmed state: neither a rolled-back log nor an appended grant is
 caught. A chain that does not verify, or a newest record dated ahead of the clock, still means recovery
-mode.
+mode, and accept-loss then writes no anchor.
 
 *Limits.* Whoever holds Guard's ServiceAccount token, or may otherwise update the ConfigMap, can move
 the anchor, and with write access to the volume as well can forge a grant. A rollback to a point after
@@ -1726,6 +1739,12 @@ this section. Deadline for the report: Friday 2026-12-11 18:00 IST (12:30 UTC).
 In Phase 1 the server runs with `audit.anchor: none`. The kernel already models anchored record types
 and `unconfirmed` records (replay takes the anchored sequence number as an input); the ConfigMap that
 supplies that number is Lane A.
+
+Lane A status: the ConfigMap protocol, the start-up check, recovery mode and `guard audit accept-loss`
+are in place (`crates/guard-kube/src/anchor.rs`, `crates/guard-server/src/engine/recovery.rs`). The kind
+suites install with `server.auditAnchor: configmap`, and `tests/e2e/tests/lane_a.rs` covers genesis,
+anchor-before-execute, a rolled-back volume, a torn tail, a forged approval and an unreadable anchor.
+The chart default stays `none` until the full kind run passes with the anchor (safety valve, below).
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 

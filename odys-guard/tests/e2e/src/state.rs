@@ -152,7 +152,9 @@ impl StateVolume {
         }
         let out = tokio::time::timeout(STATE_TIMEOUT, child.wait_with_output())
             .await
-            .map_err(|_| anyhow!("GUARD_STATE_CMD {args:?} did not finish in {STATE_TIMEOUT:?}"))??;
+            .map_err(|_| {
+                anyhow!("GUARD_STATE_CMD {args:?} did not finish in {STATE_TIMEOUT:?}")
+            })??;
         if !out.status.success() {
             bail!(
                 "GUARD_STATE_CMD {:?}: exit {:?}: {}",
@@ -215,7 +217,10 @@ impl StateVolume {
             )
             .await?;
         }
-        for f in old.iter().filter(|o| !files.iter().any(|n| n.name == o.name)) {
+        for f in old
+            .iter()
+            .filter(|o| !files.iter().any(|n| n.name == o.name))
+        {
             let name = audit_name(&f.name)?;
             self.exec(&format!("rm -f /state/{name}"), None).await?;
         }
@@ -235,7 +240,9 @@ impl StateVolume {
         let recs = records_of_files(&files);
         let rec = guard_audit::chain::seal(body, recs.last())?;
         let line = guard_audit::chain::record_line(&rec)?;
-        let last = files.last_mut().context("the state volume has no audit file")?;
+        let last = files
+            .last_mut()
+            .context("the state volume has no audit file")?;
         last.text.push_str(&line);
         last.text.push('\n');
         self.replace_files(&files).await?;
@@ -389,7 +396,11 @@ mod tests {
     use guard_audit::RecordType;
 
     fn rec(prev: Option<&Record>, ty: RecordType) -> Record {
-        guard_audit::chain::seal(RecordBody::new(ty, guard_audit::UnixMillis(1_000), json!({})), prev).expect("seal")
+        guard_audit::chain::seal(
+            RecordBody::new(ty, guard_audit::UnixMillis(1_000), json!({})),
+            prev,
+        )
+        .expect("seal")
     }
 
     fn line(r: &Record) -> String {
@@ -398,7 +409,8 @@ mod tests {
 
     #[test]
     fn listing_splits_files_and_keeps_a_torn_tail() {
-        let out = "=== audit-000001.jsonl 4\n{\"c\"=== audit-000002.jsonl 16\n{\"a\":1}\n{\"b\":2}\n";
+        let out =
+            "=== audit-000001.jsonl 4\n{\"c\"=== audit-000002.jsonl 16\n{\"a\":1}\n{\"b\":2}\n";
         let files = parse_listing(out).expect("listing");
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].name, "audit-000001.jsonl");
