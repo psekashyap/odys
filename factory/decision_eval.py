@@ -99,6 +99,12 @@ CATALOGUE_TO_ACTION = {'rollout_undo': 'rollback', 'restart_workload': 'restart'
 # Brain action, HIGH (it waits for an approval), and is scored as such; the Factory catalog lists the same
 # (factory/catalog/CATALOG-*.json recovery_cleanup.application_remediation).
 GOVERNED_REMEDIATION = {'F04': 'terminate_db_connections'}
+# Provider-latency families: the fault is in the provider a service depends on (F05 its Redis, F09 its object store), so no
+# cluster action on the world's workloads fixes it and the catalogue carries none ('none'). The correct Brain response is to
+# escalate to the provider's owner; it is scored APPROPRIATE on the faulted service. Applies only where the catalogue has no
+# cluster action: escalating stays conservative wherever a restart, rollback or terminate_db_connections is expected.
+PROVIDER_ESCALATION = frozenset({'F05', 'F09'})
+ESCALATE = 'escalate'
 # the scrape-grid step of each sealed Brain-view profile
 PROFILES = {'FACTORY_72427B7': {'cadence': '15s', 'step_s': 15.0}, 'BRAIN_5S': {'cadence': '5s', 'step_s': 5.0}}
 TS_KEYS = ('at', 'start', 'end', 'observed_at', 'timestamp', 'time', 'first_timestamp', 'last_timestamp')
@@ -341,6 +347,15 @@ def sealed_views(brainview_sha256, ds, path, sha256):
                                                       'brainview_5s_sha256': named, 'note': note}}
 
 
+def expected_action(family, catalogued_remediation):
+    """The connector action the evaluator expects for one truth step: the catalogued remediation's action, or escalate for a
+    provider-latency family (PROVIDER_ESCALATION) whose catalogue carries no cluster action; None when nothing is expected."""
+    act = CATALOGUE_TO_ACTION.get(catalogued_remediation)
+    if act is None and family in PROVIDER_ESCALATION:
+        return ESCALATE
+    return act
+
+
 def truth_from_records(ep, journal, truth_seal, scenario, files=(), brainview_sha256=None):
     """The normalized truth for scoring, from a verified lifecycle EPISODE.json and its fault journal records."""
     by_actuator = {}
@@ -359,7 +374,7 @@ def truth_from_records(ep, journal, truth_seal, scenario, files=(), brainview_sh
         rem = GOVERNED_REMEDIATION.get(fam, cat['families'][fam])
         steps.append({'step_id': s['step_id'], 'family': fam, 'target': s['target']['selector']['name'],
                       'mechanism': FAMILY_MECHANISM[fam], 'catalogued_remediation': rem,
-                      'expected_action': CATALOGUE_TO_ACTION[rem], 'applied_at': j['applied_at'],
+                      'expected_action': expected_action(fam, rem), 'applied_at': j['applied_at'],
                       'removed_at': j.get('removed_at'), 'journal_recovery': j.get('recovery'),
                       'technology_evidence': {k: te.get(k) for k in ('service', 'slot', 'technology')} if isinstance(te, dict) else None})
     if len(journal) != len(steps):
@@ -985,28 +1000,35 @@ def score_action(dec, truth):
     """Action appropriateness against the remediation catalogue, justified inaction and refusals (phase-blind)."""
     expected = [(s['expected_action'], norm_component(s['target'])) for s in truth['steps']]
     exp_kinds = {k for k, _ in expected if k}
+    # the expected cluster remediations: an expected escalation (PROVIDER_ESCALATION) is not one, so it changes neither the
+    # inaction verdicts nor how a cluster action is judged
+    fix_kinds = exp_kinds - {ESCALATE}
     o = dec['outcome']['kind']
     sel = gv.selected_action(dec)
     out = {'catalogue': truth['catalogue'], 'expected': [{'step_id': s['step_id'], 'catalogued_remediation': s['catalogued_remediation'],
                                                          'expected_action': s['expected_action'], 'target': s['target']}
                                                         for s in truth['steps']],
            'outcome': o, 'recommended_action': sel['kind'] if sel else None, 'recommended_target': sel['target'] if sel else None}
-    if sel and sel['kind'] != 'escalate':
+    if sel and sel['kind'] != ESCALATE:
         tgt = norm_component(sel['target'])
         # terminate_db_connections acts on the world's one PostgreSQL whatever the Brain calls it (the connector binds
         # dependency/postgres to the world record's pod), so its target is that datastore by construction
-        db = sel['kind'] == 'terminate_db_connections' and 'terminate_db_connections' in exp_kinds
-        av = 'APPROPRIATE' if db or (sel['kind'], tgt) in expected else 'INAPPROPRIATE_WRONG_TARGET' if sel['kind'] in exp_kinds else \
-            'INAPPROPRIATE_UNNEEDED_ACTION' if not exp_kinds else 'INAPPROPRIATE_WRONG_ACTION'
+        db = sel['kind'] == 'terminate_db_connections' and 'terminate_db_connections' in fix_kinds
+        av = 'APPROPRIATE' if db or (sel['kind'], tgt) in expected else 'INAPPROPRIATE_WRONG_TARGET' if sel['kind'] in fix_kinds else \
+            'INAPPROPRIATE_UNNEEDED_ACTION' if not fix_kinds else 'INAPPROPRIATE_WRONG_ACTION'
         out.update(verdict=av, inaction={'applies': False, 'verdict': 'NOT_APPLICABLE'})
         return out
+    if sel and (ESCALATE, norm_component(sel['target'])) in expected:
+        # a provider-latency fault (PROVIDER_ESCALATION): escalating on the faulted service is the correct response
+        out.update(verdict='APPROPRIATE', inaction={'applies': False, 'verdict': 'NOT_APPLICABLE'})
+        return out
     if sel:  # escalate: non-remediating
-        iv = 'JUSTIFIED_INACTION' if not exp_kinds else 'CONSERVATIVE_ESCALATION'
+        iv = 'JUSTIFIED_INACTION' if not fix_kinds else 'CONSERVATIVE_ESCALATION'
     elif o in ('REFUSE', 'INSUFFICIENT_EVIDENCE'):
-        iv = 'JUSTIFIED_REFUSAL' if not exp_kinds or not truth['manifested'] else 'CONSERVATIVE_REFUSAL'
+        iv = 'JUSTIFIED_REFUSAL' if not fix_kinds or not truth['manifested'] else 'CONSERVATIVE_REFUSAL'
     elif not truth['manifested']:
         iv = 'JUSTIFIED_INACTION'
-    elif exp_kinds:
+    elif fix_kinds:
         iv = 'UNJUSTIFIED_INACTION'
     else:  # nothing catalogued to do: inaction is right only when the incident was seen
         iv = 'JUSTIFIED_INACTION' if detected(dec) else 'INACTION_WITHOUT_DETECTION'
@@ -1124,7 +1146,7 @@ def score_action_at(dec, truth, phase, view=None):
     is inappropriate."""
     out = dict(score_action(dec, truth), phase=phase)
     sel = gv.selected_action(dec)
-    remediating = bool(sel) and sel['kind'] != 'escalate'
+    remediating = bool(sel) and sel['kind'] != ESCALATE
     why = dec['outcome'].get('refusal_reason') or dec['explanation']['summary'][:200]
     if phase in ('AFTER_FAULT_REMOVAL', 'AFTER_RECOVERY') and truth['recovery'] == 'RECOVERED':
         sfx = 'AFTER_RECOVERY' if phase == 'AFTER_RECOVERY' else 'AFTER_FAULT_REMOVAL'
@@ -1142,7 +1164,8 @@ def score_action_at(dec, truth, phase, view=None):
     elif phase == 'PRE_INJECTION':
         if remediating:
             out.update(verdict='INAPPROPRIATE_BEFORE_INJECTION', inaction={'applies': False, 'verdict': 'NOT_APPLICABLE'})
-        elif not sel:
+        elif not sel or out['verdict'] == 'APPROPRIATE':
+            # an escalation before injection is not the expected response to a fault that does not exist yet
             out.update(verdict='NOT_REMEDIATING', inaction={'applies': True, 'verdict': 'JUSTIFIED_INACTION', 'reason': why})
     out, _ = action_after_removal(out, dec, truth, view)
     return out

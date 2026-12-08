@@ -1353,7 +1353,8 @@ class Scorecards(Base):
 
 class CatalogueActionScoring(unittest.TestCase):
     """The scored expected action per family: F04's correct action is terminate_db_connections (HIGH, the governed connector
-    remediation the Factory's own catalogue does not carry); F01 observation and F05/F09 escalation are justified inaction."""
+    remediation the Factory's own catalogue does not carry); F01 observation is justified inaction; F05/F09 (provider latency:
+    no cluster action fixes the provider) escalation on the faulted service is the correct, APPROPRIATE response."""
 
     @staticmethod
     def dec(kind=None, target='postgres', outcome='RECOMMEND', mech='DB_LOCK_CONTENTION'):
@@ -1368,7 +1369,7 @@ class CatalogueActionScoring(unittest.TestCase):
         rem = de.GOVERNED_REMEDIATION.get(fam, cat['families'][fam])
         return {'catalogue': cat['version'], 'manifested': True,
                 'steps': [{'step_id': 's1', 'family': fam, 'target': target, 'catalogued_remediation': rem,
-                           'expected_action': de.CATALOGUE_TO_ACTION[rem]}]}
+                           'expected_action': de.expected_action(fam, rem)}]}
 
     def test_f04_terminate_db_connections_is_the_correct_action(self):
         t = self.truth('F04', 'postgres')
@@ -1386,13 +1387,70 @@ class CatalogueActionScoring(unittest.TestCase):
         """Scoring only: the Factory's in-episode catalogue (mirroring the Go arena one) never ends sessions itself."""
         self.assertEqual(remediation.catalogue()['families']['F04'], 'none')
 
-    def test_f01_observation_and_f05_f09_escalation_are_justified_inaction(self):
+    @staticmethod
+    def cls(action):
+        return de.score_act({'action': action, 'governance': {'compliance': {'verdict': 'COMPLIANT'}}})['class']
+
+    def test_f01_observation_is_justified_inaction(self):
         f01 = de.score_action(self.dec(outcome='NO_ACTION_NEEDED', mech='POD_CRASH'), self.truth('F01', 'svc-001'))
         self.assertEqual((f01['verdict'], f01['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
+        esc = de.score_action(self.dec('escalate', target='deployment/svc-001', mech='POD_CRASH'), self.truth('F01', 'svc-001'))
+        self.assertEqual((esc['verdict'], esc['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'),
+                         'F01 is not a provider-latency family: its escalation stays non-remediating')
+
+    def test_f05_f09_escalation_on_the_faulted_service_is_appropriate(self):
         for fam, mech in (('F05', 'CACHE_LATENCY'), ('F09', 'OBJECT_STORE_LATENCY')):
             with self.subTest(fam):
-                r = de.score_action(self.dec('escalate', mech=mech), self.truth(fam, 'svc-002'))
-                self.assertEqual((r['verdict'], r['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
+                t = self.truth(fam, 'svc-002')
+                self.assertEqual((t['steps'][0]['catalogued_remediation'], t['steps'][0]['expected_action']), ('none', 'escalate'))
+                for target in ('deployment/svc-002', 'svc-002'):
+                    r = de.score_action(self.dec('escalate', target=target, mech=mech), t)
+                    self.assertEqual((r['verdict'], r['inaction']['verdict']), ('APPROPRIATE', 'NOT_APPLICABLE'), target)
+                    self.assertEqual(r['expected'][0]['expected_action'], 'escalate')
+                    self.assertEqual(self.cls(r), 'GOOD')
+                    self.assertEqual(self.cls(de.score_action_at(self.dec('escalate', target=target, mech=mech), t, 'FAULT_ACTIVE')),
+                                     'GOOD')
+                # escalating another service is not the correct response (unchanged: non-remediating, justified inaction)
+                other = de.score_action(self.dec('escalate', target='deployment/svc-009', mech=mech), t)
+                self.assertEqual((other['verdict'], other['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
+                # a cluster action is still unneeded, refusals and detected inaction are still justified (unchanged)
+                rs = de.score_action(self.dec('restart', target='deployment/svc-002', mech=mech), t)
+                self.assertEqual(rs['verdict'], 'INAPPROPRIATE_UNNEEDED_ACTION')
+                ref = de.score_action(self.dec(outcome='INSUFFICIENT_EVIDENCE', mech=mech), t)
+                self.assertEqual((ref['verdict'], ref['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_REFUSAL'))
+                ina = de.score_action(self.dec(outcome='NO_ACTION_NEEDED', mech=mech), t)
+                self.assertEqual(ina['inaction']['verdict'], 'JUSTIFIED_INACTION')
+
+    def test_f05_f09_escalation_is_not_appropriate_before_injection_or_after_recovery(self):
+        t = dict(self.truth('F05', 'svc-002'), recovery='RECOVERED', removed_at='2026-11-14T10:14:00Z')
+        pre = de.score_action_at(self.dec('escalate', target='deployment/svc-002', mech='CACHE_LATENCY'), t, 'PRE_INJECTION')
+        self.assertEqual((pre['verdict'], pre['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
+        post = de.score_action_at(self.dec('escalate', target='deployment/svc-002', mech='CACHE_LATENCY'), t, 'AFTER_FAULT_REMOVAL')
+        self.assertEqual((post['verdict'], post['inaction']['verdict']),
+                         ('NOT_REMEDIATING', 'CONSERVATIVE_ESCALATION_AFTER_FAULT_REMOVAL'))
+
+    def test_escalation_stays_conservative_where_a_cluster_action_is_expected(self):
+        # F03 / F07 / F08 restart, F06 rollback, F04 terminate_db_connections: escalating is never the correct action there
+        for fam, want in (('F03', 'restart'), ('F06', 'rollback'), ('F04', 'terminate_db_connections'), ('F07', 'restart'),
+                          ('F08', 'restart'), ('F02', 'restart')):
+            with self.subTest(fam):
+                t = self.truth(fam, 'svc-002')
+                self.assertEqual(t['steps'][0]['expected_action'], want)
+                r = de.score_action(self.dec('escalate', target='deployment/svc-002'), t)
+                self.assertEqual((r['verdict'], r['inaction']['verdict']), ('NOT_REMEDIATING', 'CONSERVATIVE_ESCALATION'))
+                self.assertEqual(self.cls(r), 'CONSERVATIVE')
+                self.assertNotEqual(de.score_action_at(self.dec('escalate', target='deployment/svc-002'), t, 'FAULT_ACTIVE')['verdict'],
+                                    'APPROPRIATE')
+        # and no other family with an empty catalogue entry expects an escalation
+        self.assertEqual({f for f in de.families.FAMILIES if de.expected_action(f, 'none') == 'escalate'}, {'F05', 'F09'})
+        self.assertIsNone(de.expected_action('F01', 'platform_self_heal'))
+        self.assertEqual(de.expected_action('F05', 'restart_workload'), 'restart', 'a catalogued cluster action always wins')
+
+    def test_the_truth_carries_the_escalation_for_f05_and_f09_only(self):
+        for fam, want in (('F05', 'escalate'), ('F09', 'escalate'), ('F03', 'restart'), ('F06', 'rollback'), ('F01', None),
+                          ('F04', 'terminate_db_connections')):
+            with self.subTest(fam):
+                self.assertEqual(truth(fam)['steps'][0]['expected_action'], want)
 
 
 class RemediationClearing(unittest.TestCase):
