@@ -11,7 +11,9 @@ use crate::mutation::{FIELD_MANAGER, FLUX_FIELD_MANAGER, Mutation};
 use crate::policy::{GitopsTool, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::Params;
-use crate::snapshot::{GitopsOwner, PodFacts, PodOwner, Snapshot, TargetState, WorkloadFacts};
+use crate::snapshot::{
+    GitopsOwner, NodeFacts, PodFacts, PodOwner, Snapshot, TargetState, WorkloadFacts,
+};
 use guard_audit::UnixMillis;
 use serde_json::json;
 
@@ -44,6 +46,27 @@ fn workload<'s>(
     }
 }
 
+fn node(snapshot: &Snapshot) -> Result<&NodeFacts, Reason> {
+    match &snapshot.target {
+        TargetState::Node(n) if snapshot.namespace.is_none() => Ok(n),
+        TargetState::Missing => Err(missing()),
+        _ => Err(wrong_shape()),
+    }
+}
+
+/// The node patch: `unschedulable`, pinned by the node's UID and the resourceVersion of the commit
+/// read; Guard's annotation as read then rides along for the re-check before a retry.
+fn set_unschedulable(n: &NodeFacts, unschedulable: bool, action_id: &str) -> Mutation {
+    Mutation::SetUnschedulable {
+        node: n.name.clone(),
+        uid: n.uid.clone(),
+        resource_version: n.resource_version.clone(),
+        unschedulable,
+        action_id: action_id.to_string(),
+        cordoned_by: n.cordoned_by_guard.clone(),
+    }
+}
+
 fn pod(snapshot: &Snapshot) -> Result<&PodFacts, Reason> {
     match &snapshot.target {
         TargetState::Pod(p) => Ok(p),
@@ -60,7 +83,6 @@ pub(super) fn plan_mutation(
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    let _ = action_id; // names Guard's cordon annotation, a Phase 2 action
     if !params_match(action, params) {
         return Err(params_mismatch(action));
     }
@@ -130,6 +152,8 @@ pub(super) fn plan_mutation(
                 evict: policy.actions.delete_pod.evict,
             })
         }
+        Params::Cordon => Ok(set_unschedulable(node(snapshot)?, true, action_id)),
+        Params::Uncordon => Ok(set_unschedulable(node(snapshot)?, false, action_id)),
         _ => Err(not_implemented_action(action)),
     }
 }
@@ -144,7 +168,7 @@ pub(super) fn plan_compensation(
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    let _ = (now, action_id);
+    let _ = now;
     match original {
         Mutation::Scale {
             namespace,
@@ -220,11 +244,27 @@ pub(super) fn plan_compensation(
                 template: left.template.clone(),
             })
         }
-        // The uncordon after a worsened cordon is Phase 2 (lanes D and E).
         Mutation::SetUnschedulable {
+            node: name,
+            uid,
             unschedulable: true,
+            action_id: original_id,
             ..
-        } => Err(not_implemented_action(ActionName::Uncordon)),
+        } => {
+            let n = node(snapshot)?;
+            if n.uid != *uid || n.name != *name {
+                return Err(changed("the node Guard cordoned has been replaced"));
+            }
+            if !n.unschedulable {
+                return Err(changed("the node is no longer cordoned"));
+            }
+            if n.cordoned_by_guard.as_deref() != Some(original_id.as_str()) {
+                return Err(changed(
+                    "the node no longer carries the cordon annotation of the action it undoes",
+                ));
+            }
+            Ok(set_unschedulable(n, false, action_id))
+        }
         Mutation::Restart { .. }
         | Mutation::EvictPod { .. }
         | Mutation::SetUnschedulable { .. }

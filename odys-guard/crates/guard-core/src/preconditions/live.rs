@@ -13,8 +13,8 @@ use crate::policy::{BlockOrApproval, DenyOrApproval, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::{Evidence, Params};
 use crate::snapshot::{
-    IntOrPercent, NamespaceState, OwnerKind, PodFacts, PodOwner, RevisionInfo, RolloutState,
-    Snapshot, TargetState, WorkloadFacts,
+    IntOrPercent, NamespaceState, NodeFacts, OwnerKind, PodFacts, PodOwner, RevisionInfo,
+    RolloutState, Snapshot, TargetState, WorkloadFacts,
 };
 use guard_audit::UnixMillis;
 use serde_json::json;
@@ -44,7 +44,20 @@ pub(super) fn live_checks(
         f.deny.push(not_implemented_action(action));
         return (f, facts);
     }
+    // A Node is cluster-scoped: its snapshot carries no namespace, and no other snapshot describes one.
+    let node_action = matches!(action, ActionName::Cordon | ActionName::Uncordon);
+    match (node_action, snapshot.namespace, &snapshot.target) {
+        (true, None, TargetState::Node(_) | TargetState::Missing) | (false, _, _) => {}
+        (true, _, _) => {
+            f.block.push(unknown(
+                "snapshot_mismatch",
+                "the snapshot does not describe a target of this action",
+            ));
+            return (f, facts);
+        }
+    }
     match snapshot.namespace {
+        None if node_action => {}
         Some(NamespaceState::Active) => {}
         Some(NamespaceState::Missing) => {
             f.block.push(Reason::new(
@@ -95,6 +108,16 @@ pub(super) fn live_checks(
         }
         (TargetState::Pod(p), Params::DeletePod { .. }) => {
             delete_pod(policy, p, evidence, now, &mut f, &mut facts)
+        }
+        (TargetState::Node(n), Params::Cordon | Params::Uncordon) if !node_counts_sane(n) => {
+            f.block.push(unknown(
+                "inconsistent_counts",
+                "the cluster's node counts cannot be relied on",
+            ));
+        }
+        (TargetState::Node(n), Params::Cordon) => cordon(policy, n, evidence, &mut f, &mut facts),
+        (TargetState::Node(n), Params::Uncordon) => {
+            uncordon(policy, n, evidence, &mut f, &mut facts)
         }
         _ => f.block.push(unknown(
             "snapshot_mismatch",
@@ -666,4 +689,120 @@ fn delete_pod(
             ..Pins::default()
         },
     };
+}
+
+fn node_counts_sane(n: &NodeFacts) -> bool {
+    [
+        n.cordoned_nodes,
+        n.schedulable_workers,
+        n.guard_cordoned_nodes,
+    ]
+    .iter()
+    .all(|c| *c >= 0)
+}
+
+fn node_facts(n: &NodeFacts) -> LiveFacts {
+    LiveFacts {
+        target_key: Some(TargetKey::of(None, "Node", &n.name)),
+        pods_affected: 0,
+        owner_replicas: None,
+        pins: Pins {
+            uid: Some(n.uid.clone()),
+            unschedulable: Some(n.unschedulable),
+            ..Pins::default()
+        },
+    }
+}
+
+/// Whether the node counts among the schedulable workers: not a control-plane node, ready, not
+/// cordoned.
+fn counted_schedulable(n: &NodeFacts) -> bool {
+    !n.control_plane && n.ready && !n.unschedulable
+}
+
+/// cordon (DESIGN.md section 9): not already cordoned, not a control-plane node unless the policy
+/// allows it, and inside the node blast radius (at most `nodes.max_cordoned` nodes cordoned by Guard,
+/// at least `nodes.min_schedulable` schedulable workers left).
+fn cordon(
+    policy: &Policy,
+    n: &NodeFacts,
+    evidence: Option<&Evidence>,
+    f: &mut Findings,
+    facts: &mut LiveFacts,
+) {
+    let nodes = &policy.nodes;
+    if n.unschedulable {
+        f.block.push(Reason::new(
+            ReasonCode::AlreadyInDesiredState,
+            format!("node {} is already cordoned", n.name),
+        ));
+    }
+    if n.control_plane && !nodes.allow_control_plane {
+        f.deny.push(
+            Reason::new(
+                ReasonCode::ControlPlaneNode,
+                format!("node {} is a control-plane node", n.name),
+            )
+            .rule("nodes.allow_control_plane"),
+        );
+    }
+    if !n.unschedulable && n.guard_cordoned_nodes.saturating_add(1) > nodes.max_cordoned {
+        f.block.push(
+            Reason::new(
+                ReasonCode::BlastRadiusExceeded,
+                format!(
+                    "{} nodes are cordoned by Guard; the policy allows {}",
+                    n.guard_cordoned_nodes, nodes.max_cordoned
+                ),
+            )
+            .rule("nodes.max_cordoned")
+            .detail(json!({ "cordoned": n.guard_cordoned_nodes, "limit": nodes.max_cordoned })),
+        );
+    }
+    let left = n
+        .schedulable_workers
+        .saturating_sub(i64::from(counted_schedulable(n)));
+    if !n.unschedulable && left < nodes.min_schedulable {
+        f.block.push(
+            Reason::new(
+                ReasonCode::BlastRadiusExceeded,
+                format!(
+                    "the cordon would leave {left} schedulable worker nodes; the policy needs {}",
+                    nodes.min_schedulable
+                ),
+            )
+            .rule("nodes.min_schedulable")
+            .detail(json!({ "left": left, "limit": nodes.min_schedulable })),
+        );
+    }
+    consistency(policy, evidence, &Observed::of_node(n), f);
+    *facts = node_facts(n);
+}
+
+/// uncordon: not already schedulable; a node Guard did not cordon needs an approval while
+/// `actions.uncordon.only_guard_cordoned` is on. Bounded, not health-gated.
+fn uncordon(
+    policy: &Policy,
+    n: &NodeFacts,
+    evidence: Option<&Evidence>,
+    f: &mut Findings,
+    facts: &mut LiveFacts,
+) {
+    if !n.unschedulable {
+        f.block.push(Reason::new(
+            ReasonCode::AlreadyInDesiredState,
+            format!("node {} is not cordoned", n.name),
+        ));
+    } else if n.cordoned_by_guard.is_none() && policy.actions.uncordon.only_guard_cordoned {
+        f.approval.push(approval(
+            "actions.uncordon.only_guard_cordoned",
+            "only_guard_cordoned",
+            format!(
+                "node {} was not cordoned by Guard; its uncordon needs an approval",
+                n.name
+            ),
+        ));
+    }
+    consistency(policy, evidence, &Observed::of_node(n), f);
+    *facts = node_facts(n);
 }
