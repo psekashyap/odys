@@ -168,13 +168,17 @@ class EpisodeAgreement(unittest.TestCase):
                 os.chmod(os.path.join(root, n), 0o700)
         shutil.rmtree(self.d)
 
-    def episode(self, ep, recs, steps, clearing=(), sealed_before_truth=True, overall='PASS', evaluation=True):
+    def episode(self, ep, recs, steps, clearing=(), sealed_before_truth=True, overall='PASS', evaluation=True, files=None,
+                summary=None):
         """A synthetic evaluated episode: score records and the evaluator's stamped sequence evaluation (its truth block)."""
         sd = os.path.join(self.run, ep, 'models', 'scores')
         os.makedirs(sd, mode=0o700)
         for i, r in enumerate(recs):
             with open(os.path.join(sd, 'sc_%s_%03d_%s.json' % (ep, i, r['stream']['stream_id'])), 'w') as f:
                 json.dump(r, f)
+        if summary is not None:
+            with open(os.path.join(self.run, ep, 'models', 'SUMMARY.json'), 'w') as f:
+                json.dump(summary, f)
         work = os.path.join(self.run, ep, 'eval-seq')
         os.makedirs(work, mode=0o700)
         if evaluation:
@@ -182,6 +186,8 @@ class EpisodeAgreement(unittest.TestCase):
                      'removed_at': max(s['removed_at'] for s in steps if s['removed_at']),
                      'steps': [dict({'family': 'F03', 'mechanism': 'ERROR_RATE'}, **s) for s in steps],
                      'remediation_clearing': {'applies': bool(clearing), 'steps': [{'step_id': k, 'cleared_at': v} for k, v in clearing]}}
+            if files is not None:
+                truth['files'] = files
             if clearing:
                 truth['fault_cleared_at'] = max(v for _, v in clearing)
             common.write_once(os.path.join(work, 'SEQUENCE-EVALUATION.json'), common.stamp(
@@ -266,6 +272,89 @@ class EpisodeAgreement(unittest.TestCase):
         m4 = rec['streams']['M4']
         self.assertEqual((m4['agree'], m4['disagree'], m4['verdict']), (4, 0, 'DETECTED'))
 
+    # ---- a queue fault (recorded: F07, campaign-20261207T150212Z ep-abd593e045c0c97c001f, target svc-011 = the consumer
+    # of queue-001 through its slot q0, technology queue.kafka; no model scored svc-011, every stream was NO_TARGET_WINDOWS)
+    def world(self, queues=({'name': 'queue-001', 'producer': 'svc-p', 'consumer': 'svc-c', 'backing_resource': ''},),
+              slots=(('svc-c', 'q0', 'queue-001'), ('svc-p', 'q0', 'queue-001'))):
+        import base64
+        import hashlib
+
+        def b64(o):
+            return base64.b64encode(json.dumps(o).encode()).decode()
+        services = {}
+        for svc, slot, q in slots:
+            services.setdefault(svc, []).append({'slot': slot, 'target': q})
+        doc = {'WorldBundleSHA256': 'w' * 64, 'WorldFiles': {
+            'world_truth.json': b64({'topology': {'queues': list(queues)}}),
+            'private/slot_map.json': b64({'services': [{'service': s, 'slots': {'calls': [], 'routes': [], 'queues': q,
+                                                                                  'datastores': []}} for s, q in services.items()]})}}
+        d = os.path.join(self.d, 'store', 'runs', 'x', 'state', 'run', 'world-artifacts', 'worlds')
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'materialized-%s.json' % ('0' * 64))
+        with open(p, 'w') as f:
+            json.dump(doc, f)
+        with open(p, 'rb') as f:
+            return p, hashlib.sha256(f.read()).hexdigest()
+
+    def queue_episode(self, ep='ep-q', files=None, recs=None):
+        recs = recs if recs is not None else [
+            record('M1', 'svc-p', 0), record('M1', 'svc-p', 15, 'ANOMALOUS'), record('M1', 'svc-p', 30, 'ANOMALOUS'),
+            record('M1', 'svc-p', 45), record('M1', 'svc-x', 30, 'ANOMALOUS')]
+        if files is None:
+            p, sha = self.world()
+            files = [{'path': '/x/EPISODE.json', 'sha256': '1' * 64}, {'path': p, 'sha256': sha}]
+        step = {'step_id': 'a', 'family': 'F07', 'mechanism': 'QUEUE_CONSUMER_SLOWDOWN', 'target': 'svc-c', 'applied_at': at(20),
+                'removed_at': at(44), 'technology_evidence': {'service': 'svc-c', 'slot': 'q0', 'technology': 'queue.kafka'}}
+        return self.episode(ep, recs, [step], files=files)
+
+    def test_a_queue_fault_counts_the_windows_of_the_queues_producer_and_consumer(self):
+        rec = md.episode_agreement(self.queue_episode())
+        f = rec['faults'][0]
+        self.assertEqual((f['target'], f['target_services'], f['target_services_source']),
+                         ('svc-c', ['svc-c', 'svc-p'], 'QUEUE_ENDPOINTS:queue-001'))
+        m1 = rec['streams']['M1']
+        self.assertEqual((m1['agree'], m1['disagree'], m1['verdict']), (4, 0, 'DETECTED'))
+
+    def test_a_queue_fault_whose_world_cannot_be_read_keeps_its_target_and_says_why(self):
+        p, sha = self.world()
+        for name, files in (('no world', [{'path': '/x/EPISODE.json', 'sha256': '1' * 64}]),
+                            ('digest', [{'path': p, 'sha256': 'f' * 64}])):
+            with self.subTest(name):
+                rec = md.episode_agreement(self.queue_episode('ep-q-' + name.replace(' ', '-'), files=files))
+                f = rec['faults'][0]
+                self.assertEqual(f['target_services'], ['svc-c'])
+                self.assertTrue(f['target_services_source'].startswith('TARGET (queue endpoints unresolved:'), f)
+                self.assertEqual(rec['streams']['M1']['verdict'], 'NO_TARGET_WINDOWS')
+
+    def test_a_service_fault_counts_only_its_target(self):
+        rec = md.episode_agreement(self.standard())
+        self.assertEqual((rec['faults'][0]['target_services'], rec['faults'][0]['target_services_source']), (['svc-a'], 'TARGET'))
+
+    # ---- detection and false-alarm rates, and why a stream abstained
+    def test_each_stream_reports_detection_and_false_alarm_rates_and_its_not_scoreable_reasons(self):
+        recs = [record('M1', 'svc-a', 0, 'ANOMALOUS'), record('M1', 'svc-a', 60), record('M1', 'svc-a', 75),   # healthy: 1 FA of 3
+                record('M1', 'svc-a', 15, 'ANOMALOUS'), record('M1', 'svc-a', 30),                             # fault: 1 of 2
+                record('M5-D01', 'svc-a', 15, status='NOT_SCOREABLE')]
+        summary = {'streams': {'M1': {'reasons': {'INSUFFICIENT_HISTORY': 3}}, 'M5-D01': {'reasons': {'NO_THRESHOLD': 7}}}}
+        ep = self.episode('ep-r', recs, [{'step_id': 'a', 'target': 'svc-a', 'applied_at': at(20), 'removed_at': at(44)}],
+                          summary=summary)
+        s = md.episode_agreement(ep)['streams']
+        m1 = s['M1']
+        self.assertEqual((m1['fault_windows_judged'], m1['fault_alarms'], m1['detection_rate']), (2, 1, 0.5))
+        self.assertEqual((m1['healthy_windows_judged'], m1['false_alarms'], m1['false_alarm_rate']), (3, 1, round(1 / 3, 6)))
+        self.assertEqual(m1['not_scoreable_reasons'], {'INSUFFICIENT_HISTORY': 3})
+        m5 = s['M5-D01']
+        self.assertEqual((m5['detection_rate'], m5['false_alarm_rate'], m5['not_scoreable_reasons']), (None, None, {'NO_THRESHOLD': 7}))
+        md.write_episode_agreement(ep)
+        doc = md.campaign_agreement(self.d)
+        t = doc['streams']
+        self.assertEqual((t['M1']['fault_windows_judged'], t['M1']['fault_alarms'], t['M1']['detection_rate'],
+                          t['M1']['healthy_windows_judged'], t['M1']['false_alarms'], t['M1']['false_alarm_rate']),
+                         (2, 1, 0.5, 3, 1, round(1 / 3, 6)))
+        self.assertEqual(t['M5-D01']['not_scoreable_reasons'], {'NO_THRESHOLD': 7})
+        self.assertEqual(md.summary_line(doc), 'M1 3/5 (60.0%) detection 1/2 (50.0%) false alarm 1/3 (33.3%), '
+                                               'M5-D01 0/0 (abstained: NO_THRESHOLD 7)')
+
     def test_an_episode_without_score_records_has_no_stream(self):
         ep = self.episode('ep-n', [], [{'step_id': 'a', 'target': 'svc-a', 'applied_at': at(20), 'removed_at': at(44)}])
         rec = md.episode_agreement(ep)
@@ -305,7 +394,8 @@ class EpisodeAgreement(unittest.TestCase):
         self.assertEqual((t['M5-D01']['abstained'], t['M5-D01']['agreement_rate'], t['M5-D01']['verdicts']), (3, None, {'ABSTAINED': 2}))
         self.assertEqual({e['episode_id']: e['status'] for e in doc['episodes']},
                          {'ep-1': 'COUNTED', 'ep-2': 'COUNTED', 'ep-3': 'NO_RECORD', 'ep-4': 'NO_RECORD'})
-        self.assertEqual(md.summary_line(doc), 'M1 4/6 (66.7%), M3 2/5 (40.0%), M5-D01 0/0 (abstained)')
+        self.assertEqual(md.summary_line(doc), 'M1 4/6 (66.7%) detection 2/3 (66.7%) false alarm 1/3 (33.3%), '
+                                               'M3 2/5 (40.0%) detection 1/3 (33.3%) false alarm 1/2 (50.0%), M5-D01 0/0 (abstained)')
 
     def test_a_record_that_does_not_verify_is_not_counted(self):
         d = self.campaign()

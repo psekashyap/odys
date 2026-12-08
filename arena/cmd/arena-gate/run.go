@@ -570,10 +570,17 @@ const (
 func worldBinder(r *live.Resolver) func(string, episodeharness.World) error {
 	return func(namespace string, world episodeharness.World) error {
 		calls := make(map[string]map[string]string, len(world.Slots))
+		routes := make(map[string]map[string][]string, len(world.Slots))
 		datastores := make(map[string]map[string]string, len(world.Slots))
 		for service, truth := range world.Slots {
 			calls[service] = copyStrings(truth.Calls)
 			datastores[service] = copyStrings(truth.Datastores)
+			if len(truth.Routes) > 0 {
+				routes[service] = make(map[string][]string, len(truth.Routes))
+				for slot, targets := range truth.Routes {
+					routes[service][slot] = append([]string(nil), targets...)
+				}
+			}
 		}
 		reachable := make(map[string]bool, len(world.ContentionReachable))
 		for ds, ok := range world.ContentionReachable {
@@ -581,7 +588,7 @@ func worldBinder(r *live.Resolver) func(string, episodeharness.World) error {
 		}
 
 		return r.BindEpisode(live.BoundWorld{
-			Namespace: namespace, Calls: calls, Datastores: datastores,
+			Namespace: namespace, Calls: calls, Routes: routes, Datastores: datastores,
 			ContentionReachable: reachable,
 			DatastoreAddresses:  copyStrings(world.DatastoreAddresses),
 		})

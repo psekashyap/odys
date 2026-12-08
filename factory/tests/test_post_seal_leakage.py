@@ -5,9 +5,11 @@ view, governance coverage, and the record the evaluator writes beside its evalua
 
 Synthetic data only: no test here reads a genuine Factory view or truth record.
 """
+import hashlib
 import json
 import os
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +24,11 @@ APPLIED = SEC_A + '.123456789Z'        # nine fractional digits
 SEC_R = '2026-11-14T10:14:00'
 REMOVED = SEC_R + '.5Z'                # trimmed: 500 ms
 SPECS = [dict(dt=0, action=None)]
+
+
+def zsec(t):
+    """An epoch second as the view spells a whole-second sample time (no fraction)."""
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))
 
 
 def truncations(frac='123456789'):
@@ -102,6 +109,81 @@ class Pure(unittest.TestCase):
         self.assertEqual([o['disposition'] for o in fam[0]['occurrences']], ['GRID_ALIGNED', 'COUNTED'])   # 10:14:00 is on the grid
         self.assertEqual(counted, 1)
         self.assertEqual(fam[0]['occurrences'][0]['pointers'], ['/logs/1/at'])
+
+    # ---- a whole-second journal instant that is one of the view's own metric sample times. The shape of the recorded false
+    # positive (campaign-20261207T112752Z ep-b16e6b211a6b7908403c): a 5 s view from 11:34:07Z (pre-roll 15 s) whose every
+    # series has a sample at the backstop and recovery deadlines 11:47:57Z and 11:50:57Z.
+    REC_START, REC_DEADLINES = '2026-12-07T11:34:07Z', ('2026-12-07T11:47:57Z', '2026-12-07T11:50:57Z')
+
+    def recorded_view(self, extra=None):
+        ws = bo.ts(self.REC_START)
+        view = {'schema_version': 'arena.brainview.v1',
+                'window': {'start': self.REC_START, 'end': zsec(ws + 1020), 'metrics_from': zsec(ws - 15)},
+                'logs': [{'at': zsec(ws + 1), 'service': 'svc-001'}],
+                'metrics': [{'name': 'm%d' % i, 'samples': [{'at': zsec(ws - 15 + 5 * k), 'value': k} for k in range(208)]}
+                            for i in range(3)],
+                'traces': [], 'kubernetes': {'events': []}}
+        if extra:
+            extra(view)
+        raw = json.dumps(view).encode()
+        return raw, json.loads(raw)
+
+    def rec_scan(self, raw, view, step=5.0):
+        return psl.scan_view(raw, view, [('instant', t) for t in self.REC_DEADLINES], [], self.REC_START, step)
+
+    def test_recorded_deadlines_as_metric_sample_times_are_grid_aligned(self):
+        raw, view = self.recorded_view()
+        for t in self.REC_DEADLINES:
+            self.assertEqual(raw.count(t.encode()), 3)                      # one sample in each series
+        rv, dec, comb = self.rec_scan(raw, view)
+        self.assertEqual((rv[1], dec['instant_hits'], comb['instant_hits']), ([], [], []))
+        self.assertEqual(comb['instant_grid_aligned'], list(self.REC_DEADLINES))
+        self.assertEqual(dec['instant_grid_aligned'], list(self.REC_DEADLINES))
+
+    def test_a_sample_time_instant_anywhere_else_is_counted(self):
+        d = self.REC_DEADLINES[0]
+        plants = {'event message': lambda v: v['kubernetes']['events'].append({'at': zsec(bo.ts(d) + 1), 'message': 'until ' + d}),
+                  'log time': lambda v: v['logs'].append({'at': d, 'service': 'svc-001'}),
+                  'trace start': lambda v: v['traces'].append({'span_id': 's', 'start': d, 'end': d}),
+                  'key': lambda v: v['kubernetes'].update({d: 1}),
+                  'sample value': lambda v: v['metrics'][0]['samples'][0].update(value=d),
+                  'longer sample time': lambda v: v['metrics'][1]['samples'][0].update(at='x' + d),
+                  'nested metrics': lambda v: v['logs'].append({'metrics': [{'samples': [{'at': d}]}]}),
+                  'window end': lambda v: v['window'].update(end=d)}
+        for name, plant in plants.items():
+            raw, view = self.recorded_view(plant)
+            rv, dec, comb = self.rec_scan(raw, view)
+            self.assertIn(d, comb['instant_hits'], name)
+            self.assertNotIn(d, comb['instant_grid_aligned'], name)
+            self.assertIn(self.REC_DEADLINES[1], comb['instant_grid_aligned'], name)       # the other one stays excused
+
+    def test_a_sample_time_off_the_grid_or_with_sub_ms_digits_is_counted(self):
+        off = '2026-12-07T11:47:58Z'                                        # 1 s off the 5 s grid
+        raw, view = self.recorded_view(lambda v: v['metrics'].append({'name': 'x', 'samples': [{'at': off, 'value': 1}]}))
+        rv, dec, comb = psl.scan_view(raw, view, [('instant', off)], [], self.REC_START, 5.0)
+        self.assertEqual(comb['instant_hits'], [off])
+        sub = '2026-12-07T11:47:57.000000001Z'
+        raw, view = self.recorded_view(lambda v: v['metrics'].append({'name': 'x', 'samples': [{'at': sub, 'value': 1}]}))
+        rv, dec, comb = psl.scan_view(raw, view, [('instant', sub)], [], self.REC_START, 5.0)
+        self.assertEqual(comb['instant_hits'], [sub])
+        raw, view = self.recorded_view()                                    # on the 5 s grid, judged on a 15 s view's grid
+        rv, dec, comb = self.rec_scan(raw, view, step=15.0)
+        self.assertEqual(comb['instant_hits'], list(self.REC_DEADLINES))   # 830 s and 1010 s: not multiples of 15
+        self.assertEqual(comb['instant_grid_aligned'], [])
+
+    def test_an_escaped_sample_time_is_counted(self):
+        d = self.REC_DEADLINES[0]
+        raw, view = self.recorded_view()
+        raw = raw.replace(d.encode(), (d[:4] + '\\u002d' + d[5:]).encode(), 1)     # one sample time JSON-escaped
+        rv, dec, comb = self.rec_scan(raw, json.loads(raw))
+        self.assertEqual(dec['instant_hits'], [d])
+        self.assertEqual(comb['instant_hits'], [d])
+
+    def test_the_plain_v1_scan_keeps_its_rule(self):
+        tokens = [('instant', t) for t in self.REC_DEADLINES]
+        raw, view = self.recorded_view()
+        out = psl.leakage_scan(tokens, {'decisions': []}, hashlib.sha256(raw).hexdigest(), self.REC_START, raw, 5.0)
+        self.assertEqual((out['brainview_hits'], out['ok']), (list(self.REC_DEADLINES), False))
 
     def test_pointers(self):
         view = {'traces': [{'start': SEC_A + '.123987654Z'}], 'k': {SEC_A + '.123987654Z': 1}}
@@ -609,6 +691,24 @@ class Chain(tde.Base):
         rec, v = self.run_chain(truth=tt, plant_view=lambda vw: vw['traces'].append({'span_id': 'sx', 'start': sec + '.000456Z'}),
                                 name='g2')
         self.assertFalse(v['ok'])
+
+    def test_deadlines_on_metric_sample_times_pass_end_to_end(self):
+        """The recorded false positive on the synthetic chain: whole-second backstop and recovery deadlines that are 5 s sample
+        times of every series are GRID_ALIGNED; the same instant in an event message is still LEAKAGE_LEAK_INPUT_VIEW."""
+        deadlines = (zsec(START + 600), zsec(START + 700))
+        tt = self.truth()
+        tt['leakage_tokens'] = sorted(set(map(tuple, tt['leakage_tokens'])) | {('instant', d) for d in deadlines})
+        rec, v = self.run_chain(truth=tt)
+        self.assertEqual(v['status'], 'PASS', v['input_view']['combined'])
+        self.assertFalse(rec['leakage_post_seal']['ok'])          # the plain (v1) scan keeps its rule; v2 decides the episode
+        self.assertEqual(v['input_view']['combined']['instant_grid_aligned'], list(deadlines))
+        self.assertEqual(v['input_view']['instant_grid_aligned'], list(deadlines))
+        self.assertNotIn('LEAKAGE_LEAK_INPUT_VIEW', self.res['reasons'])
+        rec, v = self.run_chain(truth=tt, plant_view=lambda vw: vw['kubernetes']['events'].append(
+            {'at': bo.iso(START + 641), 'reason': 'Note', 'message': 'backstop ' + deadlines[0]}), name='dl2')
+        self.assertEqual(v['status'], 'LEAK')
+        self.assertEqual(v['input_view']['combined']['instant_hits'], [deadlines[0]])
+        self.assertIn('LEAKAGE_LEAK_INPUT_VIEW', self.res['reasons'])
 
     def test_fifteen_second_view(self):
         rec, v = self.run_chain(five=False,

@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { scenarioName } from '../lib/scenarios'
 import { setMission } from '../state/mission'
 import CatalogView, { CATALOG } from './CatalogView'
 
@@ -48,5 +49,14 @@ describe('Fault Catalog', () => {
         .sort(),
     )
     for (const tr of document.querySelectorAll('tr[data-release="EXCLUDED"]')) expect(tr.textContent).toContain('EXCLUDED FROM THIS RELEASE')
+  })
+
+  it('names every row by its plain scenario name, the code only as an alias', () => {
+    render(<CatalogView />)
+    const names = [...document.querySelectorAll('[data-testid="catalog-scenario-name"]')].map((b) => b.textContent)
+    expect(names).toEqual([...CATALOG.families, ...CATALOG.compounds].map((r) => scenarioName(r.id)))
+    expect(names).toContain('pod-crash')
+    expect(names).toContain('chained-errors-pod-crash')
+    for (const n of names) expect(n).not.toMatch(/^(F0[1-9]|DC-|IC-|QW-)|v2/)
   })
 })

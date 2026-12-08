@@ -28,10 +28,13 @@ either verdict (NOT_SCOREABLE, NO_THRESHOLD) abstains. Windows of other services
          stamped eval-seq/SEQUENCE-EVALUATION.json that factory/decision_eval.py writes only after the Brain decisions were
          sealed and its truth gate admitted the read (sealed_before_truth); without it nothing is read or written. Each
          fault's active interval is [applied_at, removed_at], closed earlier at the end of the ODYS remediation the fault
-         journal attributes its clearing to when the evaluator resolved one (remediation_clearing). Per stream: agree,
-         disagree, abstained, the agreement rate agree / (agree + disagree), and the stream's verdict for the episode
-         (DETECTED, PARTIAL, MISSED, NO_FAULT_WINDOW, ABSTAINED, NO_TARGET_WINDOWS). pipeline.py run-seq runs it after the
-         evaluator scored each episode;
+         journal attributes its clearing to when the evaluator resolved one (remediation_clearing). A queue fault
+         (technology queue.*) is counted on the queue's producer and consumer services (target_services: the world
+         artifact the evaluation's truth lists, read only when its sha256 is the recorded one). Per stream: agree,
+         disagree, abstained, the agreement rate agree / (agree + disagree), apart the detection rate (alarms / judged
+         fault windows) and the false-alarm rate (alarms / judged healthy windows), the NOT_SCOREABLE reasons with counts
+         (models/SUMMARY.json), and the stream's verdict for the episode (DETECTED, PARTIAL, MISSED, NO_FAULT_WINDOW,
+         ABSTAINED, NO_TARGET_WINDOWS). pipeline.py run-seq runs it after the evaluator scored each episode;
   python3 -I -B apps/odys-cli/model_detection.py --agreement-campaign <post-seal dir>
       -> <post-seal dir>/MODEL-AGREEMENT-CAMPAIGN.json: per stream the totals over every episode of the run that has a
          verifying record (the others are listed NO_RECORD or INVALID_RECORD), recomputed and replaced whole on each call.
@@ -79,7 +82,9 @@ def describe(scores_dir, target, applied_at, removed_at):
     """{stream: counts} for one fault. Windows ending at or before application are pre-fault; windows that overlap
     (applied, removed) are fault windows; later windows are post-fault. removed_at None: the fault is active to the end.
     Over the target's windows, agree_target / disagree_target / abstained_target count agreement with the truth (module
-    docstring); fault_judged_target counts the fault windows of the target that carry ANOMALOUS or NOT_ANOMALOUS."""
+    docstring); fault_judged_target counts the fault windows of the target that carry ANOMALOUS or NOT_ANOMALOUS. target is
+    one service, or a list of services whose windows all count as the target's (a queue fault: its producer and consumer)."""
+    targets = {target} if isinstance(target, str) else set(target)
     a, r = ts(applied_at), (ts(removed_at) if removed_at else OPEN_END)
     out = {}
     for p in sorted(glob.glob(os.path.join(scores_dir, '*.json'))):
@@ -92,11 +97,11 @@ def describe(scores_dir, target, applied_at, removed_at):
                                    first_alarm_top_features=None, max_target_score_in_fault=None))
         if s.get('status') != 'SCORED':
             o['not_scoreable'] += 1
-            o['abstained_target'] += sub == target
+            o['abstained_target'] += sub in targets
             continue
         o['scored'] += 1
         alarm = s.get('verdict') == 'ANOMALOUS'
-        if sub == target:
+        if sub in targets:
             in_fault = w0 < r and w1 > a
             if s.get('verdict') not in JUDGED:
                 o['abstained_target'] += 1
@@ -105,11 +110,11 @@ def describe(scores_dir, target, applied_at, removed_at):
                 o['fault_judged_target'] += in_fault
         if w1 <= a:
             o['pre_fault_alarms_any'] += alarm
-            if sub == target:
+            if sub in targets:
                 o['pre_fault_windows_target'] += 1
                 o['pre_fault_alarms_target'] += alarm
         elif w0 < r and w1 > a:
-            if sub == target:
+            if sub in targets:
                 o['fault_windows_target'] += 1
                 o['fault_alarms_target'] += alarm
                 o['max_target_score_in_fault'] = max(o['max_target_score_in_fault'] if o['max_target_score_in_fault'] is not None else float('-inf'), s['score'])
@@ -120,7 +125,7 @@ def describe(scores_dir, target, applied_at, removed_at):
                              first_alarm_top_features=[x['feature'] for x in sorted(c, key=lambda x: -abs(x['contribution']))[:3]])
             else:
                 o['fault_alarms_other_services'] += alarm
-        elif sub == target:
+        elif sub in targets:
             o['post_fault_windows_target'] += 1
             o['post_fault_alarms_target'] += alarm
     return out
@@ -196,8 +201,11 @@ AGREEMENT_RULE = ('per fault, over the scored windows of its target service: a w
                   '[applied_at, end] with verdict ANOMALOUS agrees, one outside it with verdict NOT_ANOMALOUS agrees, the '
                   'opposite verdict disagrees; NOT_SCOREABLE and NO_THRESHOLD abstain. end is the journal\'s removal, or the '
                   'earlier end of the ODYS remediation the evaluator resolved as clearing the fault (remediation_clearing). '
-                  'agreement_rate = agree / (agree + disagree). Windows of other services are described, not counted; a '
-                  'target that is the target of two faults is counted once per fault.')
+                  'agreement_rate = agree / (agree + disagree), split into detection_rate = alarms / judged fault windows '
+                  'and false_alarm_rate = alarms / judged healthy windows. A queue fault (technology queue.*) counts the '
+                  'windows of the queue\'s producer and consumer (the world\'s topology.queues; target_services). Windows '
+                  'of other services are described, not counted; a target that is the target of two faults is counted once '
+                  'per fault.')
 STATEMENT = ('Evaluator plane, after the seal: label-aligned agreement of each SHADOW stream with the truth, with each record\'s '
              'own frozen threshold. A stream that did not score abstained; it never disagreed. Never a Brain input.')
 
@@ -241,6 +249,79 @@ def _evaluation(ep_dir):
     return ev
 
 
+WORLD_FILE = re.compile(r'/world-artifacts/worlds/[^/]+\.json$')
+
+
+def _world_files(truth):
+    """{name: bytes} of the episode's world artifact (WorldFiles, base64), read from the path the sealed evaluation's truth
+    lists and only when its bytes are the sha256 recorded there; ValueError with the reason otherwise."""
+    import base64
+    ws = [f for f in truth.get('files') or () if isinstance(f, dict) and WORLD_FILE.search(str(f.get('path')))]
+    if len(ws) != 1:
+        raise ValueError('the evaluation lists %d world artifacts' % len(ws))
+    try:
+        with open(ws[0]['path'], 'rb') as f:
+            raw = f.read()
+    except OSError as e:
+        raise ValueError('the world artifact cannot be read (%s)' % type(e).__name__)
+    if hashlib.sha256(raw).hexdigest() != ws[0].get('sha256'):
+        raise ValueError('the world artifact is not the one the evaluation recorded (sha256)')
+    files = json.loads(raw).get('WorldFiles') or {}
+    return {k: base64.b64decode(v) for k, v in files.items() if k in ('world_truth.json', 'private/slot_map.json')}
+
+
+def target_services(truth, step):
+    """(services, source): the services whose windows count as the fault target's. A queue fault (technology queue.*) names
+    the consumer service and its queue slot; the queue's producer and consumer (the world's truth topology.queues, the queue
+    the target's slot names in the world's slot map) are both counted: the queue itself has no score records. A service fault,
+    or a queue fault whose world cannot be resolved, counts its target only (the source says why)."""
+    target = step['target']
+    te = step.get('technology_evidence') or {}
+    if not str(te.get('technology') or '').startswith('queue.'):
+        return [target], 'TARGET'
+    try:
+        files = _world_files(truth)
+        queues = json.loads(files['world_truth.json'])['topology']['queues']
+        slots = json.loads(files['private/slot_map.json'])['services']
+        svc, slot = te.get('service') or target, te.get('slot')
+        names = {q['target'] for s in slots if s.get('service') == svc for q in (s.get('slots') or {}).get('queues') or ()
+                 if q.get('slot') == slot}
+        if not names:                       # the target named as the queue itself
+            names = {q['name'] for q in queues if q.get('name') == target}
+        hit = [q for q in queues if q.get('name') in names]
+        if len(hit) != 1:
+            raise ValueError('%d queues match %s slot %s' % (len(hit), svc, slot))
+        q = hit[0]
+        ends = sorted({x for x in (q.get('producer'), q.get('consumer')) if isinstance(x, str) and x})
+        if not ends:
+            raise ValueError('queue %s names no producer or consumer' % q.get('name'))
+        return sorted(set(ends) | ({target} if target != q.get('name') else set())), 'QUEUE_ENDPOINTS:%s' % q['name']
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        return [target], 'TARGET (queue endpoints unresolved: %s)' % str(e)[:160]
+
+
+def _not_scoreable_reasons(ep_dir):
+    """{stream: {reason: n}} of the episode's model run (models/SUMMARY.json streams.*.reasons, over every service); {} when
+    the summary is absent or unreadable."""
+    try:
+        doc = common.read_json(os.path.join(ep_dir, 'models', 'SUMMARY.json'))
+        return {m: {str(k): int(v) for k, v in sorted((s.get('reasons') or {}).items())}
+                for m, s in (doc.get('streams') or {}).items() if isinstance(s, dict)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def rates(agree, disagree, fault_judged, fault_alarms):
+    """The split of one stream's judged target windows: fault windows (detection rate = alarms / fault windows) and healthy
+    windows (false-alarm rate = alarms / healthy windows). disagree = missed fault windows + false alarms."""
+    healthy = agree + disagree - fault_judged
+    false_alarms = disagree - (fault_judged - fault_alarms)
+    return {'fault_windows_judged': fault_judged, 'fault_alarms': fault_alarms, 'missed_fault_windows': fault_judged - fault_alarms,
+            'detection_rate': round(fault_alarms / fault_judged, 6) if fault_judged else None,
+            'healthy_windows_judged': healthy, 'false_alarms': false_alarms,
+            'false_alarm_rate': round(false_alarms / healthy, 6) if healthy else None}
+
+
 def episode_agreement(ep_dir):
     """The stamped agreement record of one evaluated episode (not written). Refused (AgreementRefused) before any score
     record is read unless the evaluator's sequence evaluation verifies and records the seal before truth."""
@@ -259,22 +340,23 @@ def episode_agreement(ep_dir):
                 end, src = cleared[sid], 'REMEDIATION_CLEARING'
             else:
                 end, src = s.get('removed_at'), 'JOURNAL_REMOVAL' if s.get('removed_at') else 'NOT_REMOVED'
-            streams = describe(scores, s['target'], s['applied_at'], end) if has_scores else {}
-            faults.append({'step_id': sid, 'family': s.get('family'), 'target': s['target'], 'applied_at': s['applied_at'],
+            tsv, tsrc = target_services(truth, s)
+            streams = describe(scores, tsv, s['applied_at'], end) if has_scores else {}
+            faults.append({'step_id': sid, 'family': s.get('family'), 'target': s['target'], 'target_services': tsv,
+                           'target_services_source': tsrc, 'applied_at': s['applied_at'],
                            'removed_at': s.get('removed_at'), 'active': [s['applied_at'], end], 'active_end_source': src,
                            'streams': streams})
             for m, o in streams.items():
                 per.setdefault(m, []).append(o)
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise AgreementRefused('the score records or the truth of %s cannot be read (%s: %s)' % (ep_dir, type(e).__name__, str(e)[:200]))
-    out = {}
+    out, why = {}, _not_scoreable_reasons(ep_dir)
     for m, steps in sorted(per.items()):
         agree, disagree, abst = (sum(o[k] for o in steps) for k in ('agree_target', 'disagree_target', 'abstained_target'))
         fj, fa = sum(o['fault_judged_target'] for o in steps), sum(o['fault_alarms_target'] for o in steps)
-        out[m] = {'agree': agree, 'disagree': disagree, 'abstained': abst, 'judged': agree + disagree,
-                  'agreement_rate': _rate(agree, disagree), 'fault_windows_judged': fj, 'fault_alarms': fa,
-                  'missed_fault_windows': fj - fa, 'false_alarms': disagree - (fj - fa),
-                  'verdict': stream_verdict(steps, agree, disagree, abst)}
+        out[m] = dict({'agree': agree, 'disagree': disagree, 'abstained': abst, 'judged': agree + disagree,
+                       'agreement_rate': _rate(agree, disagree), 'verdict': stream_verdict(steps, agree, disagree, abst),
+                       'not_scoreable_reasons': why.get(m, {})}, **rates(agree, disagree, fj, fa))
     return common.stamp({
         'schema': AGREEMENT_SCHEMA, 'plane': 'EVALUATOR', 'episode_id': ev['episode_id'], 'scenario': ev.get('scenario'),
         'status': 'DESCRIBED' if has_scores else 'NO_SCORE_RECORDS', 'episode_overall': ev.get('overall'),
@@ -340,15 +422,20 @@ def campaign_agreement(post_seal_dir):
             row.update(scenario=rec.get('scenario'), record=os.path.join('run', ep, WORK_DIR, AGREEMENT_FILE),
                        record_sha256=rec['content_sha256'], verdicts={m: s.get('verdict') for m, s in sorted(rec['streams'].items())})
             for m, s in rec['streams'].items():
-                t = totals.setdefault(m, {'agree': 0, 'disagree': 0, 'abstained': 0, 'episodes': 0, 'verdicts': {}})
-                for k in ('agree', 'disagree', 'abstained'):
+                t = totals.setdefault(m, {'agree': 0, 'disagree': 0, 'abstained': 0, 'episodes': 0, 'verdicts': {},
+                                          'fault_windows_judged': 0, 'fault_alarms': 0, 'not_scoreable_reasons': {}})
+                for k in ('agree', 'disagree', 'abstained', 'fault_windows_judged', 'fault_alarms'):
                     t[k] += int(s.get(k) or 0)
                 t['episodes'] += 1
                 t['verdicts'][s.get('verdict')] = t['verdicts'].get(s.get('verdict'), 0) + 1
+                for k, n in (s.get('not_scoreable_reasons') or {}).items():
+                    t['not_scoreable_reasons'][k] = t['not_scoreable_reasons'].get(k, 0) + int(n)
         episodes.append(row)
     for t in totals.values():
+        fj, fa = t.pop('fault_windows_judged'), t.pop('fault_alarms')
         t.update(judged=t['agree'] + t['disagree'], agreement_rate=_rate(t['agree'], t['disagree']),
-                 verdicts=dict(sorted(t['verdicts'].items())))
+                 verdicts=dict(sorted(t['verdicts'].items())), not_scoreable_reasons=dict(sorted(t['not_scoreable_reasons'].items())),
+                 **rates(t['agree'], t['disagree'], fj, fa))
     return common.stamp({
         'schema': CAMPAIGN_SCHEMA, 'plane': 'EVALUATOR', 'campaign_id': os.path.basename(d), 'run': 'run',
         'episodes': episodes, 'counted': sum(1 for e in episodes if e['status'] == 'COUNTED'),
@@ -379,13 +466,25 @@ def write_campaign_agreement(post_seal_dir):
     return path
 
 
+def stream_summary(m, s):
+    """'M1 x/y (r%) detection a/f (d%) false alarm b/h (f%)', or 'M5 0/0 (abstained: REASON n, ...)': one stream of an
+    agreement record or aggregate. The detection and false-alarm parts appear when the record carries them (and has such
+    windows); an abstaining stream names its NOT_SCOREABLE reasons when the record carries them."""
+    if s.get('agreement_rate') is None:
+        why = ', '.join('%s %d' % kv for kv in sorted((s.get('not_scoreable_reasons') or {}).items()))
+        return '%s 0/0 (%s%s)' % (m, 'abstained' if s.get('abstained') else 'no windows', (': ' + why) if why else '')
+    text = '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+    if s.get('detection_rate') is not None:
+        text += ' detection %d/%d (%.1f%%)' % (s['fault_alarms'], s['fault_windows_judged'], 100.0 * s['detection_rate'])
+    if s.get('false_alarm_rate') is not None:
+        text += ' false alarm %d/%d (%.1f%%)' % (s['false_alarms'], s['healthy_windows_judged'], 100.0 * s['false_alarm_rate'])
+    return text
+
+
 def summary_line(doc):
-    """'M1 x/y (r%), ...': per stream, agreeing windows over judged windows and the rate."""
-    def one(m, s):
-        if s.get('agreement_rate') is None:
-            return '%s 0/0 (%s)' % (m, 'abstained' if s.get('abstained') else 'no windows')
-        return '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
-    return ', '.join(one(m, s) for m, s in sorted((doc.get('streams') or {}).items())) or 'no stream'
+    """'M1 x/y (r%) detection a/f (d%) false alarm b/h (f%), ...': per stream, agreeing windows over judged windows and the
+    rate, then the detection rate (alarms / fault windows) and the false-alarm rate (alarms / healthy windows) apart."""
+    return ', '.join(stream_summary(m, s) for m, s in sorted((doc.get('streams') or {}).items())) or 'no stream'
 
 
 def main(argv=None):

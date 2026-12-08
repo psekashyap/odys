@@ -576,14 +576,20 @@ func cloneParams(p map[string]int64) map[string]int64 {
 }
 
 // callSlotPattern is the service-local call slot grammar (c<N>). Routing
-// slots fan out to several targets, so a count on one of them cannot be
-// attributed to a single dependency and is deliberately not recorded.
+// slots (r<N>) fan out to several targets, so Downstream never records a
+// count on one of them: a routed call is recorded by Route, per target index.
 var callSlotPattern = regexp.MustCompile(`^c[0-9]{1,3}$`)
 
+// routeSlotPattern is the service-local routing slot grammar (r<N>).
+var routeSlotPattern = regexp.MustCompile(`^r[0-9]{1,3}$`)
+
+// maxRouteTarget bounds a routing slot's target index (route/r<N>/<i>).
+const maxRouteTarget = 999
+
 // observePathPattern is the complete grammar of observable paths: the
-// synchronous calls on one call slot, and the contention-row updates on one
-// local datastore slot.
-var observePathPattern = regexp.MustCompile(`^(call/c|update/d)[0-9]{1,3}$`)
+// synchronous calls on one call slot, the routed calls to one target index of
+// one routing slot, and the contention-row updates on one local datastore slot.
+var observePathPattern = regexp.MustCompile(`^((call/c|update/d)[0-9]{1,3}|route/r[0-9]{1,3}/[0-9]{1,3})$`)
 
 var datastoreSlotPattern = regexp.MustCompile(`^d[0-9]{1,3}$`)
 
@@ -656,6 +662,35 @@ func (r *Registry) Downstream(slot string, failed bool) {
 	}
 }
 
+// Route is the passive hook for one routed call: the request this service
+// routed on routing slot `slot` to the target at index `target` of the slot's
+// ordered target list completed, and whether it failed. It is recorded under
+// route/<slot>/<target>, so the call is attributable to exactly one
+// dependency (a front door routes most of a world's traffic to its first
+// tier: without it, a crash of a routed-to service shows no failed in-world
+// call on any call slot; F01 ep-8f2a8ab6a329a4bcdfb5). Like Downstream it
+// never changes the call and nothing is logged, labelled or exported.
+func (r *Registry) Route(slot string, target int, failed bool) {
+	if !routeSlotPattern.MatchString(slot) || target < 0 || target > maxRouteTarget {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	at := r.now()
+	key := fmt.Sprintf("route/%s/%d", slot, target)
+	for _, m := range []map[string]series{r.exercised, r.failed} {
+		if m[key] == nil {
+			m[key] = series{}
+		}
+	}
+	r.exercised[key].add(at)
+	if failed {
+		r.failed[key].add(at)
+	}
+}
+
 // PathObservation is what the workload did on one observed path in a window:
 // every operation that reached it, and those that failed.
 type PathObservation struct {
@@ -674,7 +709,7 @@ type ObserveRequest struct {
 // [from, to). It is read-only: it cannot apply, change or remove anything.
 func (r *Registry) Observe(path string, from, to time.Time) (PathObservation, error) {
 	if !observePathPattern.MatchString(path) {
-		return PathObservation{}, fail(ErrKindInvalidSpec, "path must be call/c<N> or update/d<N>")
+		return PathObservation{}, fail(ErrKindInvalidSpec, "path must be call/c<N>, route/r<N>/<i> or update/d<N>")
 	}
 	if from.IsZero() || !to.After(from) {
 		return PathObservation{}, fail(ErrKindInvalidSpec, "window must be a non-empty absolute interval")

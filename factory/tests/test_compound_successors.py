@@ -225,7 +225,11 @@ class CausalChainF01EffectNeedsAnotherService(unittest.TestCase):
 
     def test_same_service_f01_effect_is_refused(self):
         from factory import planner as pl
-        rec = {'amplification': {'traffic_entries': ['svc-001'], 'world_edges': [{'from': 'svc-009', 'to': 'svc-010'}]}}
+        # svc-009 is also called over HTTP, so it keeps calling svc-010 while its consumption is paused
+        # (planner.effect_observability_problem; test_planner_effect_observability)
+        rec = {'amplification': {'traffic_entries': ['svc-001'], 'world_edges': [{'from': 'svc-009', 'to': 'svc-010'}],
+                                 'calls': [{'caller': 'svc-001', 'target': 'svc-009'}, {'caller': 'svc-009', 'target': 'svc-010'}],
+                                 'slot_queues': {'svc-009': {'q0': 'queue-001'}}}}
         orig = pl._reach
         pl._reach = lambda r: ({'svc-009': {'svc-010'}, 'svc-010': set()}, {'svc-009': {'svc-010'}, 'svc-010': set()})
         try:
@@ -233,7 +237,7 @@ class CausalChainF01EffectNeedsAnotherService(unittest.TestCase):
                 why = pl.relation_problem(k, {'service': 'svc-009'}, {'service': 'svc-009'}, rec)
                 self.assertIsNotNone(why, k)
             self.assertIn('TARGET_REPLACED', pl.relation_problem('QW-1v2', {'service': 'svc-009'}, {'service': 'svc-009'}, rec))
-            self.assertIsNone(pl.relation_problem('QW-1v2', {'service': 'svc-009'}, {'service': 'svc-010'}, rec),
+            self.assertIsNone(pl.relation_problem('QW-1v2', {'service': 'svc-009', 'slot': 'q0'}, {'service': 'svc-010'}, rec),
                               'a direct callee stays eligible')
         finally:
             pl._reach = orig

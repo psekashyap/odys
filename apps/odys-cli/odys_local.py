@@ -2,7 +2,7 @@
 
     odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
             [--no-observability] [--no-preload] [--mode auto|observe] [--json]
-    odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+    odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
             [--approve-high auto] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
             [--modcache DIR] [--json]
     odys run --resume CAMPAIGN [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH] [--modcache DIR] [--json]
@@ -22,8 +22,8 @@ its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and
 `run` is the campaign runner (local_env.execute): each scenario is one Factory episode through the Factory's own runner, on
 cluster I (default 0), or spread over the first N clusters (--clusters N: one episode per cluster at a time, each with its
 own writer lock, store and Prometheus port). The Factory plans the world for --profile (default small-sparse) from the
-discovered cluster capacity, admits it, runs it under the guard and verifies its cleanup. F06 and IC-1 first get their
-bad-deploy image built, loaded and verified. --mode (auto: governance allows LOW actions and makes HIGH actions wait for
+discovered cluster capacity, admits it, runs it under the guard and verifies its cleanup. bad-deploy and errors-plus-bad-deploy
+first get their bad-deploy image built, loaded and verified. --mode (auto: governance allows LOW actions and makes HIGH actions wait for
 an approval; observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. The session's mode
 (`odys up --mode auto|observe`, default auto) is the ceiling: without --mode the run takes it, --mode observe lowers it,
 --mode auto on an observe session is refused (exit 2), also for a resumed auto campaign. `run`
@@ -33,7 +33,9 @@ default, is the only way HIGH actions are auto-approved: it is recorded in the c
 same). The campaign record is <store>/campaigns/<id>/CAMPAIGN.json; `--resume <id>` continues an interrupted campaign with
 its own settings and skips the episodes that finished. After each valid episode (VALID_EPISODE, CLEAN), its post-seal
 pipeline (evidence pack, models, Brain, governance, evaluator) writes into <post-seal root>/<id>: `odys ui` opens the latest.
-The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
+The 14 scenarios have plain names (`odys scenarios`: pod-crash, service-errors, chained-errors-pod-crash, ...;
+factory/scenario_names.py). `run` takes a name or its short code (F01, DC-1v2, ...), which stays the scenario's identity in
+every record: the campaign record, the seed and the evidence carry the code, never the name.
 
 `stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
 running episode stops and cleans up; when the cluster's store exists its latch is set too (under the STOP/action lock), so no
@@ -63,7 +65,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
-from factory import cost_estimate, lab_env, local_env, planner  # noqa: E402
+from factory import cost_estimate, lab_env, local_env, planner, scenario_names  # noqa: E402
 
 REMOVED_FLAGS = ('--authorize', '--i-am-the-human-operator', '--i-state', '--provider-opt-in', '--execute', '--seed', '--reuse-seed',
                  '--topology', '--runtime-image')
@@ -169,11 +171,11 @@ def _human(cmd, out):
             out['mode'], ', approve-high auto' if out['approve_high'] else '', ' (%s)' % out['reason'] if out['reason'] else ''))
         for r in out['results']:
             ps = r.get('post_seal') or {}
-            lines.append('  %-7s %-11s %-22s cleanup %-10s exit %-4s %s%s' % (
-                r['scenario'], r['outcome'], r['result'] or '-', r['cleanup'] or '-', r['exit'], r['record'] or r['reason'],
+            lines.append('  %-27s %-11s %-22s cleanup %-10s exit %-4s %s%s' % (
+                scenario_names.label(r['scenario']), r['outcome'], r['result'] or '-', r['cleanup'] or '-', r['exit'], r['record'] or r['reason'],
                 '  post-seal %s%s' % (ps['status'], ': %s' % ps['reason'] if ps.get('reason') else '') if ps else ''))
         for s in out['not_launched']:
-            lines.append('  %-7s NOT LAUNCHED' % s)
+            lines.append('  %-27s NOT LAUNCHED' % scenario_names.label(s))
         lines.append('Record: %s' % out['campaign'])
         if out.get('post_seal_dir') and any(r.get('post_seal') for r in out['results']):
             lines.append('Post-seal output: %s  (odys ui)' % out['post_seal_dir'])
@@ -192,7 +194,9 @@ def _human(cmd, out):
         if out['not_launched'] or out['status'] in ('INTERRUPTED', 'POST_SEAL_FAILED'):
             lines.append('Continue: odys run --resume %s' % out['campaign_id'])
     elif cmd == 'scenarios':
-        lines += ['%-8s %s' % (s, 'compound' if s in planner.OFFERED_COMPOUNDS else 'family') for s in out['scenarios']]
+        lines.append('%-28s %-7s %-9s %s' % ('NAME', 'ALIAS', 'KIND', 'WHAT IT INJECTS'))
+        lines += ['%-28s %-7s %-9s %s' % (e['name'], e['alias'], e['kind'], e['injects']) for e in out['scenario_details']]
+        lines.append('`odys run <NAME>` (the alias is accepted too), or `odys run --all` for all 14 in this order.')
         lines.append('profiles: %s (default %s)' % (', '.join(sorted(planner.RUN_PROFILES)), planner.DEFAULT_RUN_PROFILE))
     elif cmd == 'stop':
         lines += ['STOP set: %s' % p for p in out['latches']]
@@ -204,12 +208,20 @@ def _human(cmd, out):
 
 
 def _agreement(streams):
-    """'M1 x/y (r%), ...': per model stream, the windows that agreed with the truth over those judged, over the campaign
-    (model_detection.summary_line, from what local_env recorded)."""
+    """'M1 x/y (r%) detection a/f (d%) false alarm b/h (f%), ...': per model stream over the campaign, the windows that agreed
+    with the truth over those judged, then apart the detection rate (alarms / fault windows) and the false-alarm rate (alarms /
+    healthy windows); an abstaining stream names its NOT_SCOREABLE reasons (model_detection.stream_summary, from what
+    local_env recorded)."""
     def one(m, s):
         if s.get('agreement_rate') is None:
-            return '%s 0/0 (%s)' % (m, 'abstained' if s.get('abstained') else 'no windows')
-        return '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+            why = ', '.join('%s %d' % kv for kv in sorted((s.get('not_scoreable_reasons') or {}).items()))
+            return '%s 0/0 (%s%s)' % (m, 'abstained' if s.get('abstained') else 'no windows', (': ' + why) if why else '')
+        text = '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+        if s.get('detection_rate') is not None:
+            text += ' detection %d/%d (%.1f%%)' % (s['fault_alarms'], s['fault_windows_judged'], 100.0 * s['detection_rate'])
+        if s.get('false_alarm_rate') is not None:
+            text += ' false alarm %d/%d (%.1f%%)' % (s['false_alarms'], s['healthy_windows_judged'], 100.0 * s['false_alarm_rate'])
+        return text
     return ', '.join(one(m, s) for m, s in sorted(streams.items())) or 'no stream scored'
 
 
@@ -319,7 +331,9 @@ def main(argv=None):
                                         preload=not a.no_preload, log=log, mode=a.mode)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
         elif a.cmd == 'scenarios':
-            out, code = {'scenarios': local_env.scenario_ids(), 'profiles': sorted(planner.RUN_PROFILES)}, local_env.EXIT_OK
+            details = [scenario_names.entry(c) for c in local_env.scenario_ids()]
+            out = {'scenarios': [e['name'] for e in details], 'scenario_details': details, 'profiles': sorted(planner.RUN_PROFILES)}
+            code = local_env.EXIT_OK
         elif a.cmd == 'cluster-status':
             try:
                 rates = cost_estimate.load_rates(a.cost_rates) if a.cost_rates else None
@@ -339,7 +353,14 @@ def main(argv=None):
                     return refuse('run --resume continues the campaign with its own scenarios and settings: %s is not taken with it'
                                   % given[0], 64)
             elif bool(a.scenario) == bool(a.all):
-                return refuse('run needs one scenario or --all (scenarios: %s), or --resume CAMPAIGN' % ', '.join(local_env.scenario_ids()), 64)
+                return refuse('run needs one scenario or --all (scenarios: %s), or --resume CAMPAIGN' % ', '.join(scenario_names.NAMES), 64)
+            scenario = None
+            if a.scenario:
+                # a plain name or its code; the code is what the Factory, the seed and every record carry
+                scenario = scenario_names.resolve(a.scenario)
+                if scenario is None or scenario not in local_env.scenario_ids():
+                    return refuse('run: unknown scenario %r (one of: %s; each also by its code, see `odys scenarios`)' % (
+                        a.scenario, ', '.join(scenario_names.NAMES)), 64)
             if not a.store:
                 return refuse('run needs --store DIR (the odys entry point passes the store in use)', 64)
             if a.clusters is not None and a.cluster is not None:
@@ -371,7 +392,7 @@ def main(argv=None):
             mode, why = local_env.session_run_mode(slots, asked)
             if why:
                 return refuse(why, local_env.EXIT_REFUSED)
-            out = local_env.execute(sl['home'], a.store, None if a.resume else local_env.scenario_ids() if a.all else [a.scenario],
+            out = local_env.execute(sl['home'], a.store, None if a.resume else local_env.scenario_ids() if a.all else [scenario],
                                     sl['name'], plan_only=a.plan, profile=a.profile or (None if a.resume else planner.DEFAULT_RUN_PROFILE),
                                     mode=mode, approve_high=a.approve_high,
                                     prom_port=sl['prom_port'], tools=tools, clusters=slots if len(slots) > 1 else None,

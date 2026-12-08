@@ -11,10 +11,14 @@
           fault-time decision's component CORRECT at rank 1; also at any decision), correct action proposed (a RECOMMEND
           the evaluator judged APPROPRIATE).
   compare two REGRESSION.json: per scenario baseline -> after, and every episode whose false incidents rose.
+  conformance  re-run tools/formal/conform.py (this checkout) over each sealed episode's RECORDED post-seal journals into a
+          NEW directory: <out>/<campaign_id>/run/<ep>/CONFORMANCE.json and <out>/CONFORMANCE-RESCORE.json (recorded result
+          beside the new one). Refused inside the post-seal root or the store; the recorded CONFORMANCE.json is never written.
 
   python3 -I -B apps/odys-cli/replay_regression.py run --out DIR [--jobs 4] [--campaign ID ...]
   python3 -I -B apps/odys-cli/replay_regression.py score --out DIR
   python3 -I -B apps/odys-cli/replay_regression.py compare BASE/REGRESSION.json AFTER/REGRESSION.json
+  python3 -I -B apps/odys-cli/replay_regression.py conformance --out DIR [--campaign ID ...] [--policy PATH]
 """
 import argparse
 import concurrent.futures
@@ -179,9 +183,71 @@ def cmd_compare(a):
     return 1 if worse else 0
 
 
+CONFORM_PY = os.path.join(REPO, 'tools', 'formal', 'conform.py')
+
+
+def _inside(path, root):
+    p, r = os.path.realpath(path), os.path.realpath(root)
+    return p == r or p.startswith(r + os.sep)
+
+
+def conform_argv(store, psr, cid, ep, out, policy=None):
+    """tools/formal/conform.py check of one sealed episode over its RECORDED post-seal journals (<psr>/<cid>: run/_governance,
+    approvals, connector states, and the live journals its live/<ep>/LIVE-LOOP.json names), with the STOP latches the
+    post-seal conformance step passes (every cluster store of the campaign and the base store), writing only
+    <out>/<cid>/run/<ep>/CONFORMANCE.json."""
+    from factory import store as store_mod
+    c = _load(os.path.join(store, 'campaigns', cid, 'CAMPAIGN.json')) or {}
+    stores = {local_env.cluster_store(store, x['name']) for x in c.get('clusters') or () if isinstance(x, dict) and x.get('name')}
+    argv = [sys.executable, '-I', '-B', CONFORM_PY, 'check', '--episode', ep, '--post-seal', os.path.join(psr, cid),
+            '--write', os.path.join(out, cid, 'run', ep, 'CONFORMANCE.json')]
+    for st in sorted(stores | {os.path.abspath(store)}):
+        argv += ['--stop', store_mod.paths(st)['stop']]
+    return argv + (['--policy', policy] if policy else [])
+
+
+def cmd_conformance(a, launch=None):
+    """Re-score conformance over the recorded post-seal directories into a NEW place: <out>/<cid>/run/<ep>/CONFORMANCE.json
+    per sealed episode and <out>/CONFORMANCE-RESCORE.json (the recorded result beside the new one). Refused when <out> lies
+    inside the post-seal root or the store, or when a CONFORMANCE.json is already there: recorded evidence is never written.
+    --policy names the remediation policy the episodes' own verdicts were made under, when it is not the checkout's."""
+    store, psr = os.path.expanduser(a.store), os.path.expanduser(a.post_seal_root)
+    for root in (psr, store):
+        if _inside(a.out, root):
+            sys.exit('refused: %s is inside %s (recorded evidence is never re-scored in place)' % (a.out, root))
+    launch = launch or (lambda argv: subprocess.run(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                                    stdin=subprocess.DEVNULL, text=True, timeout=a.timeout_s).returncode)
+    rows = []
+    for cid, ep, scen, _ in episodes(store, psr, set(a.campaign or [])):
+        dst = os.path.join(a.out, cid, 'run', ep, 'CONFORMANCE.json')
+        if os.path.lexists(dst):
+            sys.exit('refused: %s exists (every re-score writes a new file)' % dst)
+        os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+        rc = launch(conform_argv(store, psr, cid, ep, a.out, a.policy))
+        before, after = _load(os.path.join(psr, cid, 'run', ep, 'CONFORMANCE.json')) or {}, _load(dst) or {}
+        rows.append({'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'rc': rc,
+                     'recorded': {'result': before.get('result'), 'steps_checked': before.get('steps_checked'),
+                                  'reason': before.get('reason')},
+                     'rescored': {'result': after.get('result'), 'steps_checked': after.get('steps_checked'),
+                                  'violations': len(after.get('violations') or []), 'reason': after.get('reason'), 'path': dst}})
+        print('  %-7s %s %s %s -> %s' % (scen, cid, ep, before.get('result'), after.get('result')), flush=True)
+    os.makedirs(a.out, mode=0o700, exist_ok=True)
+    rev = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    with open(os.path.join(a.out, 'CONFORMANCE-RESCORE.json'), 'w') as f:
+        json.dump({'schema': SCHEMA + '.conformance', 'source_revision': rev, 'policy': a.policy, 'episodes': rows}, f, indent=1)
+    return 1 if any(r['rescored']['result'] == 'VIOLATION' for r in rows) else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='replay_regression')
     sub = ap.add_subparsers(dest='cmd', required=True)
+    k = sub.add_parser('conformance', help='re-run tools/formal/conform.py over the recorded post-seal journals into --out')
+    k.add_argument('--out', required=True)
+    k.add_argument('--campaign', action='append')
+    k.add_argument('--policy')
+    k.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE') or '~/odys-v1-store')
+    k.add_argument('--post-seal-root', default=os.environ.get('ODYS_POST_SEAL_ROOT') or '~/odys-v1-out/post-seal')
+    k.add_argument('--timeout-s', type=int, default=600)
     r = sub.add_parser('run')
     r.add_argument('--out', required=True)
     r.add_argument('--jobs', type=int, default=4)
@@ -195,7 +261,7 @@ def main(argv=None):
     c.add_argument('base')
     c.add_argument('after')
     a = ap.parse_args(argv)
-    return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare}[a.cmd](a) or 0
+    return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare, 'conformance': cmd_conformance}[a.cmd](a) or 0
 
 
 if __name__ == '__main__':

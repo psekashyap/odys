@@ -76,22 +76,25 @@ Every response carries one data-state label, and the interface never upgrades it
 ./odys status                     # build, safety policy, clusters and what `odys run` would refuse on; read-only
 ```
 
-`./odys scenarios` names scenarios by their ids:
+`./odys scenarios` lists the scenarios by name, with the short code each one also answers to (`./odys run pod-crash`
+and `./odys run F01` are the same run; the records keep the code):
 
-| Id | Scenario |
+| Name | Scenario |
 |---|---|
-| F01 | pod crash and restart |
-| F02 | service latency injection |
-| F03 | application error-rate regression |
-| F04 | database lock contention |
-| F05 | Redis latency |
-| F06 | bad deployment (a rollout that passes readiness but returns errors) |
-| F07 | Kafka consumer slowdown |
-| F08 | RabbitMQ consumer slowdown |
-| F09 | object-storage (MinIO) latency |
-| DC-1v2, DC-2v2 | dependent compound: latency (DC-1v2) or error rate (DC-2v2), then a pod crash |
-| IC-1, IC-2v2 | independent compound: error rate plus a bad deployment (IC-1) or a pod crash (IC-2v2) on unrelated services |
-| QW-1v2 | Kafka consumer slowdown (queue backlog), then a pod crash |
+| `pod-crash` | pod crash and restart |
+| `service-latency` | service latency injection |
+| `service-errors` | application error-rate regression |
+| `postgres-lock-contention` | database lock contention |
+| `redis-latency` | Redis latency |
+| `bad-deploy` | bad deployment (a rollout that passes readiness but returns errors) |
+| `kafka-consumer-lag` | Kafka consumer slowdown |
+| `rabbitmq-consumer-lag` | RabbitMQ consumer slowdown |
+| `object-store-latency` | object-storage (MinIO) latency |
+| `chained-latency-pod-crash` | latency on a caller, then a pod crash of its direct synchronous callee |
+| `chained-errors-pod-crash` | error rate on a caller, then a pod crash of a direct callee |
+| `errors-plus-bad-deploy` | error rate plus a bad deployment, on unrelated services |
+| `errors-plus-pod-crash` | error rate plus a pod crash, on unrelated services |
+| `chained-kafka-lag-pod-crash` | Kafka consumer slowdown (queue backlog), then a pod crash of that consumer |
 
 `./odys run` hands each of them to the Factory. None has been run on a real cluster from this repository yet;
 [SCENARIOS.md](SCENARIOS.md) has the status and the remediation capability of each.
@@ -113,10 +116,10 @@ host is in [SAFETY.md](SAFETY.md); what a world needs is in [SCALE.md](SCALE.md)
 ./odys setup                          # build THIS checkout: the arena executables, the runtime image, BUILD-MANIFEST.json
 ./odys up                             # one cluster (odys-local) with the Factory topology, caps and provider images
 ./odys up --clusters 3                # three clusters: odys-local, odys-local-2, odys-local-3
-./odys run F03                        # one bounded Factory episode of F03 on cluster 0
+./odys run service-errors             # one bounded Factory episode of service-errors on cluster 0
 ./odys run --all --profile medium     # the 14 scenarios on medium-mixed worlds
 ./odys run --all --clusters 3         # the 14 scenarios spread over the three clusters, one episode per cluster at a time
-./odys run IC-1 --cluster 2           # on cluster 2 (odys-local-3, Prometheus port 19094)
+./odys run errors-plus-bad-deploy --cluster 2   # on cluster 2 (odys-local-3, Prometheus port 19094)
 ./odys run --all --plan               # stop at each verified plan; nothing starts
 ./odys run --resume <campaign id>     # continue an interrupted campaign
 ./odys status                         # build, policy, clusters (each with its store, STOP and writer lock), locks, host gate
@@ -183,7 +186,7 @@ start that does not finish deletes the cluster again only when its own `kind cre
 
 ### `odys run`
 
-`./odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+`./odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
 [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]`, or
 `./odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]`
 
@@ -191,8 +194,8 @@ A run is a campaign, recorded in `<store>/campaigns/<id>/CAMPAIGN.json`. Each sc
 (`factory/cli.py factory ... run --family S`) on its cluster, with `KUBECONFIG` set to that cluster's kubeconfig. The
 child verifies the cluster again (ledger UID, live UID, topology, caps), the build and the policy; discovers the cluster
 capacity (`factory/cluster_capacity.py`); sizes the world for the profile; reserves a seed; admits the episode; runs it
-under the guard; and verifies its cleanup. F06 and IC-1 first get their bad-deploy image built offline, loaded on every
-node and verified. If that fails, that scenario is reported `REFUSED` and `--all` goes on with the next one.
+under the guard; and verifies its cleanup. `bad-deploy` and `errors-plus-bad-deploy` first get their bad-deploy image
+built offline, loaded on every node and verified. If that fails, that scenario is reported `REFUSED` and `--all` goes on with the next one.
 
 | `--profile` | Scenario profile | World regime |
 |---|---|---|
@@ -332,8 +335,8 @@ The live run on a real host has not happened yet. Until it has, everything below
    current-context` unchanged, `./odys status`, `./odys down`, and `kind get clusters` / `docker ps -a` show nothing left.
 2. `./odys up --clusters 2`: two clusters, ports 19092 and 19093, separate homes; `./odys stop --cluster 1` stops only
    the second.
-3. `./odys run F03`, then `./odys run --all --profile small-sparse`: every scenario reaches the Factory runner; F06 and
-   IC-1 build and load their bad-deploy image; the cleanup of each episode verifies; the post-seal output opens in
+3. `./odys run service-errors`, then `./odys run --all --profile small-sparse`: every scenario reaches the Factory
+   runner; `bad-deploy` and `errors-plus-bad-deploy` build and load their bad-deploy image; the cleanup of each episode verifies; the post-seal output opens in
    `./odys ui`.
 
 ### Known limitations
@@ -346,13 +349,13 @@ These describe how the current code behaves:
   admitted on the normal memory budget. If the host does not report the balloon size, the policy file decides:
   `host_gate.balloon_unreported` is `refuse` by default and can be set to `admit`. There is no command-line option for
   this. `CAMPAIGN.json` records the balloon state of every episode, admitted or refused.
-- `odys run --plan` builds no image. On a cluster where no executed run has built the bad-deploy image yet, F06 and
-  IC-1 are planned up to the world selection and the image is reported as `WOULD_BUILD`: the executed run builds it
+- `odys run --plan` builds no image. On a cluster where no executed run has built the bad-deploy image yet, `bad-deploy`
+  and `errors-plus-bad-deploy` are planned up to the world selection and the image is reported as `WOULD_BUILD`: the executed run builds it
   from `arena/Dockerfile.bad-deploy`, loads it on every node and verifies it before the episode. Their plan has no
   inputs and no preflight, because those need the verified image.
-- DC-1v2 worlds are rare: most generated candidates fail the front-door ceiling, the traffic projection or the
-  causal-chain pairing. In offline planning the planner found one eligible small-sparse world (dc-1v2.549) among about
-  1,092 judged (counted under the earlier balloon rule; the first live run re-measures it). So `odys run DC-1v2` usually refuses on its first invocation and continues the seed stream on the next.
+- `chained-latency-pod-crash` worlds are rare: most generated candidates fail the front-door ceiling, the traffic projection or the
+  causal-chain pairing. In offline planning the planner found one eligible small-sparse world among about
+  1,092 judged (counted under the earlier balloon rule; the first live run re-measures it). So `odys run chained-latency-pod-crash` usually refuses on its first invocation and continues the seed stream on the next.
 
 ## Options and troubleshooting
 

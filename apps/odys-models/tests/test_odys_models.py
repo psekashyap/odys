@@ -125,13 +125,16 @@ class TestTrust(unittest.TestCase):
             b = trust.Bundle(self.specs[sid])
             self.assertTrue(b.ok, b.detail)
             self.assertTrue(b.artifact['hash_verified'])
-            saved = parity.M5_SC_DIR                              # without the shadow computational evidence the scorer itself refuses
+            # without the shadow computational evidence and without the M5 record pin the scorer itself refuses, whatever
+            # this host's parity record says
+            saved = parity.M5_SC_DIR, parity.M5_RECORD_PIN
             parity.M5_SC_DIR = os.path.join(os.sep, 'nonexistent', 'm5-shadow-computational')
+            parity.M5_RECORD_PIN = os.path.join(os.sep, 'nonexistent', 'M5-PARITY-RECORD.json')
             try:
                 with self.assertRaises(common.TrustError) as cm:
                     b.scorer.score(None)
             finally:
-                parity.M5_SC_DIR = saved
+                parity.M5_SC_DIR, parity.M5_RECORD_PIN = saved
             self.assertEqual(cm.exception.reason, 'GOLDEN_VECTOR_PARITY_UNVERIFIED')
 
     def test_inventory_specs(self):

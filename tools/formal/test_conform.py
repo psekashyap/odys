@@ -252,9 +252,9 @@ class Governance(unittest.TestCase):
         self.out = os.path.join(self.d, 'post-seal')
         self.state = os.path.join(self.out, 'run', '_governance', 'example-episode')
 
-    def govern(self, *decisions, clock_step=1):
-        clock = tg.Clock(tg.T_DEC + 5)
-        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy)
+    def govern(self, *decisions, clock_step=1, policy=None, start=None):
+        clock = tg.Clock(tg.T_DEC + 5 if start is None else start)
+        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=policy or self.policy)
         with gv.Governor(self.state, cfg, clock=clock, env=dict(os.environ, **{appr.ROOT_ENV: self.approvals})) as g:
             out = []
             for d in decisions:
@@ -426,6 +426,56 @@ class SharedGovernance(Governance):
         with open(os.path.join(self.state, 'connector', 'shadow', 'state', 'AUDIT.jsonl')) as fh:
             journal = len(fh.readlines())
         self.assertEqual(mine['steps_checked'] + theirs['steps_checked'], len(self.ledger()) + journal, 'every step has one owner')
+
+    def test_another_episodes_verdict_under_an_earlier_policy_does_not_make_this_episode_unavailable(self):
+        """The recorded case (every post-seal CONFORMANCE.json after 2026-12-07T11:11Z): the cluster's persistent ledger holds an
+        ALLOWED verdict of an earlier episode made under the policy then in force. This episode's check is scoped to its own
+        steps: the other verdict is not judged, its recorded effect on the shared buckets and cooldowns is adopted; the other
+        episode's own check still needs its own policy."""
+        old = os.path.join(self.d, 'remediation-policy.old.json')
+        doc = tg.pol.load(self.policy)
+        doc['global']['cooldown_s'] = doc['global']['cooldown_s'] + 1
+        tc.wj(old, doc)
+        self.assertNotEqual(tg.pol.sha256(doc), tg.pol.sha256(tg.pol.load(self.policy)))
+        self.govern(self.other(), policy=old)
+        self.govern(tg.mk(), start=tg.T_DEC + 5 + 200)               # past the global cooldown, within the decision TTL
+        ours = [e for e in self.ledger() if e['kind'] == 'VERDICT' and e['verdict']['result'] == 'ALLOWED']
+        self.assertEqual(len(ours), 2)
+        mine = self.check_episode('example-episode')
+        self.assertEqual((mine['result'], mine['violations']), ('PASS', []), mine)
+        theirs = self.check_episode('other-episode')
+        self.assertEqual(theirs['result'], 'UNAVAILABLE')
+        self.assertIn('was made under policy', theirs['reason'])
+
+    def test_a_verdict_without_a_connector_correlation_is_the_episodes_by_its_decision_or_incident_id(self):
+        self.govern(tg.mk())
+        last = self.ledger()[-1]
+        eng.AuditLog(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl')).append(
+            'VERDICT', last['ts'] + 1, decision_id='dec-0042',
+            verdict={'decision_id': 'dec-0042', 'incident_id': 'inc-42', 'result': 'REFUSED', 'action': None})
+        src = conform.post_seal_sources(self.out, 'example-episode')
+        base = conform.check('example-episode', src['governance'], policy_path=self.policy, shared=src['shared'])
+        for ids in ({'decision_ids': ['dec-0042']}, {'incident_ids': ['inc-42']}):
+            rec = conform.check('example-episode', src['governance'], policy_path=self.policy, shared=src['shared'], scope_ids=ids)
+            self.assertEqual((rec['result'], rec['steps_checked']), ('PASS', base['steps_checked'] + 1), ids)
+
+    def test_an_adopted_verdict_still_counts_in_the_shared_cooldown(self):
+        old = os.path.join(self.d, 'remediation-policy.old.json')
+        doc = tg.pol.load(self.policy)
+        doc['global']['cooldown_s'] = doc['global']['cooldown_s'] + 1
+        tc.wj(old, doc)
+        self.govern(self.other(), policy=old)
+        theirs = [e for e in self.ledger() if e['kind'] == 'VERDICT' and e['verdict']['result'] == 'ALLOWED'][-1]
+        self.assertEqual(theirs['verdict']['connector_request']['correlation']['experiment_id'], 'other-episode')
+        # a forged action of this episode, under the loaded policy, 1 s after the other episode's adopted one: inside the
+        # global cooldown, which only the adopted verdict can show
+        v = copy.deepcopy(theirs['verdict'])
+        v.update(decision_id='dec-0009', action=dict(v['action'], target='deployment/svc-003'),
+                 policy=dict(v['policy'], policy_sha256=tg.pol.sha256(tg.pol.load(self.policy))))
+        v['connector_request']['correlation']['experiment_id'] = 'example-episode'
+        eng.AuditLog(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl')).append('VERDICT', theirs['ts'] + 1,
+                                                                                decision_id='dec-0009', verdict=v)
+        self.assertEqual(rules(self.check_episode('example-episode')), ['CooldownRespected'])
 
     def test_the_shared_cooldown_still_counts_the_other_episodes_actions(self):
         self.govern(self.other(), tg.mk(), clock_step=200)

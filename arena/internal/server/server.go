@@ -95,6 +95,14 @@ type DownstreamObserver interface {
 	Downstream(slot string, failed bool)
 }
 
+// RouteObserver is the optional passive hook for routed calls: it is told,
+// for every completed routed call, the local routing slot, the index of the
+// target the call was routed to (in the slot's configured target order) and
+// whether the call failed. It cannot change the call.
+type RouteObserver interface {
+	Route(slot string, target int, failed bool)
+}
+
 type Dependencies struct {
 	Intervention   BusinessIntervention
 	Downstream     DownstreamExecutor
@@ -489,7 +497,8 @@ func (s *Server) executeRouting(
 	}
 
 	n := s.routingCursor[endpointIndex].Add(1) - 1
-	target := routing.Targets[int(n%uint64(len(routing.Targets)))]
+	targetIndex := int(n % uint64(len(routing.Targets)))
+	target := routing.Targets[targetIndex]
 
 	call := config.CallConfig{
 		Target:    target,
@@ -519,6 +528,9 @@ func (s *Server) executeRouting(
 		}
 
 		s.observeDownstream(result)
+		if o, ok := s.deps.Intervention.(RouteObserver); ok {
+			o.Route(result.Slot, targetIndex, result.Outcome != downstream.OutcomeOK)
+		}
 
 		if s.deps.Logger != nil {
 			s.deps.Logger.Downstream(

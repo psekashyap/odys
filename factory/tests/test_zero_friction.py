@@ -223,7 +223,8 @@ def fact(svc, fam='POD_CRASH_RESTART', slot='', expected_rps=0.4, timeout=1000, 
 
 
 def world(seed, services=15, rps=400, facts=(), eligible='ELIGIBLE', static_err=None, episode_milli=1000, http_per_request=30.5,
-          queues=None, slot_queues=None):
+          queues=None, slot_queues=None, provider=None):
+    """provider: the world's async provider (composition.async_provider; absent: legacy Redis Streams, '')."""
     r = {'seed': seed, 'world_bundle_sha256': '%064x' % seed, 'composition': {'services': services},
          'load_profile': {'eligibility': eligible, 'target_milli_rps': rps}, 'target_facts': list(facts),
          'episode_traffic': {'planned_rps': 10, 'effective_milli_rps': episode_milli, 'limiting_cause': 'async_queue'},
@@ -233,6 +234,8 @@ def world(seed, services=15, rps=400, facts=(), eligible='ELIGIBLE', static_err=
          'amplification': {'http_per_request': http_per_request, 'queues': queues or {}, 'slot_queues': slot_queues or {}}}
     if static_err:
         r['static_admission_error'] = static_err
+    if provider is not None:
+        r['composition']['async_provider'] = provider
     return r
 
 
@@ -428,7 +431,8 @@ class SevenFamilyRules(Base):
         self.assertFalse(ok)
         self.assertIn('would not drain within the 180 s recovery grace', why)
         thin = {'queue-001': {'records_per_request': 0.05, 'consumer': 'svc-003', 'service_ms': 100.0}}  # 12 messages
-        ok, why, _ = self.judge('F08', world(7, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=thin, slot_queues=sq))
+        ok, why, _ = self.judge('F08', world(7, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=thin, slot_queues=sq,
+                                     provider='rabbitmq'))
         self.assertFalse(ok)
         self.assertIn('only 12 messages on queue-001', why)
         # a latency target that also consumes a queue is held to the same bound

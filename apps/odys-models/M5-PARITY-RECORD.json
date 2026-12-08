@@ -1,0 +1,60 @@
+{
+ "record": "apps/odys-models/parity/GOLDEN-PARITY.json",
+ "record_sha256_when_pinned": "60376beed9d0ce19426f7c11c0af650c27217c2d5c6cf4517a19e7c590b97aeb",
+ "reference_export": "docs/odys-integration/m5-export/M5-REFERENCE-EXPORT",
+ "reference_export_sha256sums_sha256": "946309170230a125116a22524f8a89b2d81ed50ec705e9043cd4c43776b562f1",
+ "schema": "odys.models.m5-parity-record-pin.v1",
+ "statement": "The M5 golden parity record the model runtime scores M5-D01 / M5-D02 under (odys_models.parity.m5_golden_record). Each entry_sha256 is the canonical JSON sha256 (contracts.sha256_obj) of that stream's entry in the parity record that `formula_parity.py reference` wrote on the Linux model runtime on 2026-12-07 (m5_produced_at 2026-12-07T02:20:18Z), comparing the FormulaArtifact scorer with the training-host reference export over all 68128 rows of the custody features CSV: 0 key and 0 status mismatches, 50712 scored rows equal exactly (max abs diff 0.0, tolerance abs 1e-12), equal exact digests, and a negative control that fails. The runtime honours an entry only when it is exactly this one, for these artifact files and this fitted identity, on the runtime recorded in the entry, with this reference export installed beside the artifacts; anything else abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED. No signature and no adoption. M5 stays SHADOW: no threshold (verdict NO_THRESHOLD), never fused by the Brain, no level in MODEL-AUTHORITY.json. A new parity run needs a new pin: entry_sha256 = contracts.sha256_obj of the new entry.",
+ "streams": {
+  "M5-D01": {
+   "adapter_sources_sha256": "d97a00a2d211e98f660be4a514a9ef8e40b18aabd860d63abfb7cfdae0a3b8db",
+   "entry_sha256": "50d7f875fcb9030b870aa04e55a7a6bf4cca0e54b69ae5584fa34e07c711db76",
+   "files_sha256": {
+    "M5-D01-FITTED-MODEL.json": "02a2050cab35481a0fbf3bf2a0ece3a11963318872afbeaa38d7a693aa62af7d",
+    "M5-D01-FIXED-BASELINE.json": "16053201574694bddad9396d13cd6f88836571b5ed4c2680e7da24be142d3e49",
+    "M5-D01-NORMALIZATION-PROVENANCE.json": "6665d91cc690927cb518a1963f9b2714a6796cf8401a9f5311b1d6c95f743076",
+    "M5-D01-NORMALIZATION-STATE.json": "f3214689089b613a14ea6edf2e1cc029696f3316b813537cc363669bd0ced754"
+   },
+   "fitted_model_identity": "aee193f862b855749241390372b84510d2c1a5eff201a20043cb5deba765d89a",
+   "max_abs_diff": 0.0,
+   "n": 68128,
+   "n_scored": 50712,
+   "negative_control_sha256": "40481161152359a00175e68a28d91678e6949da7ef7a28a9b5ac36498c505770",
+   "runtime": {
+    "packages": {},
+    "platform": "linux-x86_64",
+    "python": "3.12.3"
+   },
+   "scored_exact_digest": "84c0856b281c6ce749c12522f5bb4871f72f29222db4d79ba7335cece9bce797",
+   "tolerance": {
+    "kind": "abs",
+    "value": 1e-12
+   }
+  },
+  "M5-D02": {
+   "adapter_sources_sha256": "d97a00a2d211e98f660be4a514a9ef8e40b18aabd860d63abfb7cfdae0a3b8db",
+   "entry_sha256": "8e4beb06281d4cc4c6c3befcdd5ac93417ddc991bf10b7e529921305bb0fdbcb",
+   "files_sha256": {
+    "M5-D02-FITTED-MODEL.json": "ca3b6c2e60aca86a9ddce7a657f2f5fe3512c0137ac1dcc55cbf81ba1cfa471e",
+    "M5-D02-FIXED-BASELINE.json": "30a759d12114e9c07306d4273a1e67de8158f35c0d68023bef70d18ae7ad5043",
+    "M5-D02-NORMALIZATION-PROVENANCE.json": "6665d91cc690927cb518a1963f9b2714a6796cf8401a9f5311b1d6c95f743076",
+    "M5-D02-NORMALIZATION-STATE.json": "34957b1d7082b433522c6df366e716a2b46d212fc3fa191eb3360bbdc9964432"
+   },
+   "fitted_model_identity": "899910200edb601e61b7774e4344ea19bf3cb01f888dbc574f1336f2c7bd15d8",
+   "max_abs_diff": 0.0,
+   "n": 68128,
+   "n_scored": 50712,
+   "negative_control_sha256": "720ed8c03fe8a946e321f408f60cdfa5a2314ed55e9234f866814c4aeb8f474c",
+   "runtime": {
+    "packages": {},
+    "platform": "linux-x86_64",
+    "python": "3.12.3"
+   },
+   "scored_exact_digest": "da2fd61e341863af76c9e41e310530746de38d4ffea9f47566299b3b2da6de73",
+   "tolerance": {
+    "kind": "abs",
+    "value": 1e-12
+   }
+  }
+ }
+}
