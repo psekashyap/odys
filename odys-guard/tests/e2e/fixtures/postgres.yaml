@@ -4,18 +4,24 @@
 #   guard-e2e/pg-auth             postgres-password, guard-password, app-password
 #   guard-e2e-dbclients/pg-client postgres-password, app-password
 #
-# StatefulSet `pg`: three independent servers (no replication), each with TLS on, SCRAM passwords and
-# max_connections 20. Each pod is one `databases` entry of the fixture policy:
+# StatefulSet `pg`: three independent servers (no replication), each with TLS on, SCRAM passwords,
+# max_connections 20 and reserved_connections 2 (superuser_reserved_connections stays 3, so ordinary
+# roles get 15 slots). Each pod is one `databases` entry of the fixture policy:
 #   pg-0  `pg`             the database the scenarios saturate and purge
 #   pg-1  `pg-md5`         Guard's role has an MD5 password and pg_hba asks for md5: Guard must refuse
 #   pg-2  `pg-wrong-name`  registered with a server_name the certificate does not carry
-# Roles: `guard` (pg_signal_backend, pg_read_all_stats, nothing else), `app`, `keeper` (protected in
-# the policy). Database `orders`.
+# Roles: `guard` (pg_signal_backend, pg_read_all_stats and pg_use_reserved_connections, nothing else),
+# `app`, `keeper` (protected in the policy). Database `orders`.
 #
 # Deployment `pg-client` (namespace guard-e2e-dbclients, not protected, so the tests may scale and exec
-# it): 0 replicas until a scenario scales it to 1. One pod opens, on pg-0, eight idle-in-transaction
-# sessions as `app`, two as `keeper`, one as the superuser `postgres`, and one active query as `app`. A
-# session that is terminated reconnects only after an hour.
+# it): 0 replicas until a scenario scales it to 1. One pod opens, on pg-0, two idle-in-transaction
+# sessions as `keeper` and one as the superuser `postgres` first, then (five seconds later, so those three
+# are the oldest and only the exclusions keep them out of a longest-first selection) eight
+# idle-in-transaction sessions as `app` and one active query as `app`. A session that is terminated
+# reconnects only after an hour.
+#
+# Deployment `pg-filler` (same namespace, 0 replicas): one pod tries 18 plain idle `app` sessions on
+# pg-0, more than the 15 ordinary slots, so the instance is full for every role without a reserved slot.
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: pg-config, namespace: guard-e2e }
@@ -37,7 +43,8 @@ data:
     if [ "${HOSTNAME##*-}" = 1 ]; then enc=md5; fi
     psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
     SET password_encryption = '${enc}';
-    CREATE ROLE guard LOGIN PASSWORD '${GUARD_PASSWORD}' IN ROLE pg_signal_backend, pg_read_all_stats;
+    CREATE ROLE guard LOGIN PASSWORD '${GUARD_PASSWORD}'
+      IN ROLE pg_signal_backend, pg_read_all_stats, pg_use_reserved_connections;
     SET password_encryption = 'scram-sha-256';
     CREATE ROLE app LOGIN PASSWORD '${APP_PASSWORD}';
     CREATE ROLE keeper LOGIN PASSWORD '${APP_PASSWORD}';
@@ -75,7 +82,7 @@ spec:
             - >-
               exec docker-entrypoint.sh postgres
               -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key
-              -c max_connections=20 -c shared_buffers=16MB
+              -c max_connections=20 -c reserved_connections=2 -c shared_buffers=16MB
               -c hba_file=/cfg/hba-${HOSTNAME##*-}.conf
           env:
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
@@ -121,9 +128,10 @@ data:
         sleep 3600
       done
     }
-    for _ in 1 2 3 4 5 6 7 8; do hold app "${APP_PASSWORD}" & done
     for _ in 1 2; do hold keeper "${APP_PASSWORD}" & done
     hold postgres "${POSTGRES_PASSWORD}" &
+    sleep 5
+    for _ in 1 2 3 4 5 6 7 8; do hold app "${APP_PASSWORD}" & done
     while true; do
       PGPASSWORD="${APP_PASSWORD}" psql -q "host=${host} dbname=orders user=app sslmode=require" \
         -c "SELECT pg_sleep(86400)" >/dev/null 2>&1
@@ -154,3 +162,48 @@ spec:
           volumeMounts: [ { name: scripts, mountPath: /scripts, readOnly: true } ]
       volumes:
         - { name: scripts, configMap: { name: pg-client } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: pg-filler, namespace: guard-e2e-dbclients }
+data:
+  filler.sh: |
+    #!/bin/sh
+    # Plain idle `app` sessions on pg-0, more than its ordinary slots; one refused or terminated comes
+    # back only after an hour.
+    host=pg-0.pg.guard-e2e.svc.cluster.local
+    for _ in $(seq 1 18); do
+      (
+        while true; do
+          sleep 86400 |
+            PGPASSWORD="${APP_PASSWORD}" psql -q "host=${host} dbname=orders user=app sslmode=require" >/dev/null 2>&1
+          sleep 3600
+        done
+      ) &
+    done
+    wait
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: pg-filler, namespace: guard-e2e-dbclients, labels: { app: pg-filler } }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: pg-filler } }
+  template:
+    metadata: { labels: { app: pg-filler } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 70, runAsGroup: 70 }
+      containers:
+        - name: filler
+          image: postgres:17-alpine
+          imagePullPolicy: Never
+          command: ["sh", "/scripts/filler.sh"]
+          env:
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: pg-client, key: postgres-password } } }
+            - { name: APP_PASSWORD, valueFrom: { secretKeyRef: { name: pg-client, key: app-password } } }
+          resources: { requests: { cpu: 5m, memory: 16Mi }, limits: { memory: 96Mi } }
+          volumeMounts: [ { name: scripts, mountPath: /scripts, readOnly: true } ]
+      volumes:
+        - { name: scripts, configMap: { name: pg-filler } }

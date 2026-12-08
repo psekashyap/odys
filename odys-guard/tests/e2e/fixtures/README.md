@@ -99,10 +99,11 @@ policy registers its three servers under `databases` and turns `experimental.ter
 
 | object | state | used by |
 |---|---|---|
-| StatefulSet `pg`, pod `pg-0` (entry `pg`) | PostgreSQL 17, TLS, SCRAM, `max_connections` 20; threshold 10, `max_terminate` 10, `keeper` protected | below the threshold, dry run, approved purge, outcome `improved` |
+| StatefulSet `pg`, pod `pg-0` (entry `pg`) | PostgreSQL 17, TLS, SCRAM, `max_connections` 20, `reserved_connections` 2 (Guard's role holds `pg_use_reserved_connections`); threshold 10, `max_terminate` 10, `keeper` protected | below the threshold, dry run, approved purge, outcome `improved`, a full instance |
 | pod `pg-1` (entry `pg-md5`) | Guard's role has an MD5 password and pg_hba asks for md5 | refused before the password is sent |
 | pod `pg-2` (entry `pg-wrong-name`) | registered with a `server_name` the certificate lacks | TLS verification refused |
-| Deployment `guard-e2e-dbclients/pg-client` | 0 replicas; at 1 it holds 8 idle-in-transaction `app`, 2 `keeper`, 1 superuser and 1 active session on `pg-0` | saturation; the test scales and execs it (that namespace is not protected) |
+| Deployment `guard-e2e-dbclients/pg-client` | 0 replicas; at 1 it holds 8 idle-in-transaction `app`, 2 `keeper`, 1 superuser and 1 active session on `pg-0`, the `keeper` and superuser ones opened first so they are the oldest | saturation, the exclusions; the test scales and execs it (that namespace is not protected) |
+| Deployment `guard-e2e-dbclients/pg-filler` | 0 replicas; at 1 it tries 18 idle `app` sessions on `pg-0`, more than the 15 ordinary slots | a full instance: Guard connects through its reserved slot |
 
 Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
 through Guard (and server-side dry runs in the bypass cases).

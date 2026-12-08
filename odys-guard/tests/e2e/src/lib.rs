@@ -418,17 +418,25 @@ impl E2e {
 
     /// Scale the client Deployment to `replicas` (0 or 1) and wait until that many client pods run.
     pub async fn pg_clients(&self, replicas: u32) -> Result<()> {
+        self.pg_scale("pg-client", replicas).await
+    }
+
+    /// Scale Deployment `name` of the clients' namespace (`pg-client`, `pg-filler`) to `replicas` and
+    /// wait until that many of its pods run.
+    pub async fn pg_scale(&self, name: &str, replicas: u32) -> Result<()> {
         let r = format!("--replicas={replicas}");
+        let deploy = format!("deployment/{name}");
         let out = self
             .h
-            .kubectl(&["-n", PG_CLIENTS_NS, "scale", "deployment/pg-client", &r])
+            .kubectl(&["-n", PG_CLIENTS_NS, "scale", &deploy, &r])
             .await?;
-        ensure!(out.ok(), "scale pg-client: {}", out.stderr);
+        ensure!(out.ok(), "scale {name}: {}", out.stderr);
+        let label = format!("app={name}");
         let end = Instant::now() + Duration::from_secs(120);
         loop {
             let list = self
                 .h
-                .kubectl_json(&["-n", PG_CLIENTS_NS, "get", "pods", "-l", "app=pg-client"])
+                .kubectl_json(&["-n", PG_CLIENTS_NS, "get", "pods", "-l", &label])
                 .await?;
             let items = list
                 .get("items")
@@ -445,7 +453,7 @@ impl E2e {
             }
             ensure!(
                 Instant::now() < end,
-                "pg-client: {running} running, want {replicas}"
+                "{name}: {running} running, want {replicas}"
             );
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
@@ -454,25 +462,59 @@ impl E2e {
     /// `user,state` of every client session on pg-0's `orders` database, read as the superuser from the
     /// client pod, sorted.
     pub async fn pg_sessions(&self) -> Result<Vec<String>> {
-        let out = self
-            .h
+        self.pg_sessions_from("pg-client").await
+    }
+
+    /// `psql -At -F,` on pg-0 from a pod of Deployment `from`, as `user` (`postgres` or `app`, with the
+    /// password the pod holds) on database `dbname`.
+    pub async fn pg_psql(
+        &self,
+        from: &str,
+        user: &str,
+        dbname: &str,
+        sql: &str,
+    ) -> Result<ProcOut> {
+        let deploy = format!("deployment/{from}");
+        let password = if user == "postgres" {
+            "POSTGRES_PASSWORD"
+        } else {
+            "APP_PASSWORD"
+        };
+        let script = format!("PGPASSWORD=\"${password}\" exec psql \"$@\"");
+        let conn = format!(
+            "host=pg-0.pg.guard-e2e.svc.cluster.local dbname={dbname} user={user} sslmode=require"
+        );
+        self.h
             .kubectl(&[
                 "-n",
                 PG_CLIENTS_NS,
                 "exec",
-                "deployment/pg-client",
+                &deploy,
                 "--",
                 "sh",
                 "-c",
-                "PGPASSWORD=\"$POSTGRES_PASSWORD\" exec psql \"$@\"",
+                &script,
                 "sh",
                 "-At",
                 "-F,",
-                "host=pg-0.pg.guard-e2e.svc.cluster.local dbname=postgres user=postgres sslmode=require",
+                &conn,
                 "-c",
+                sql,
+            ])
+            .await
+    }
+
+    /// [`Self::pg_sessions`] read from a pod of Deployment `from`. The superuser connects through the
+    /// slots PostgreSQL reserves for it, so this works on a full instance.
+    pub async fn pg_sessions_from(&self, from: &str) -> Result<Vec<String>> {
+        let out = self
+            .pg_psql(
+                from,
+                "postgres",
+                "postgres",
                 "SELECT usename, state FROM pg_stat_activity \
                  WHERE datname = 'orders' AND backend_type = 'client backend'",
-            ])
+            )
             .await?;
         ensure!(out.ok(), "psql on pg-0: {}", out.stderr);
         let mut rows: Vec<String> = out

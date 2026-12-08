@@ -1,7 +1,8 @@
 //! Lane D on kind: terminate_db_connections against real PostgreSQL 17 servers (fixtures/postgres.yaml),
 //! with `experimental.terminate_db_connections` on in the fixture policy. TLS with a generated CA,
-//! SCRAM for Guard's role (a member of pg_signal_backend and pg_read_all_stats), a protected user, a
-//! superuser session and a client pod holding idle-in-transaction sessions. Black-box: the agent API,
+//! SCRAM for Guard's role (a member of pg_signal_backend, pg_read_all_stats and
+//! pg_use_reserved_connections), a protected user, a superuser session, a client pod holding
+//! idle-in-transaction sessions and a filler pod that takes every ordinary connection slot. Black-box: the agent API,
 //! the `guard` CLI on the admin listener, kubectl, and psql in the client pod. Only with `GUARD_E2E=1`
 //! and the `postgres` feature, in name order with `--test-threads=1`.
 
@@ -87,8 +88,10 @@ async fn db2_md5_and_a_wrong_server_name_are_refused_before_anything_is_sent() -
 
 /// The whole path on pg-0: a calm database is left alone; once the clients saturate it, a dry run
 /// counts what it would select; the real request waits for an operator, then terminates the five
-/// longest idle-in-transaction `app` sessions and nothing else (not the protected `keeper`, not the
-/// superuser, not the active query), and the outcome, measured on the database, is `improved`.
+/// longest idle-in-transaction `app` sessions and nothing else, and the outcome, measured on the
+/// database, is `improved`. The protected `keeper` sessions and the superuser's are idle in transaction
+/// and older than every `app` session, so only the SQL's exclusions keep them out of the five longest;
+/// the active query is excluded by its state.
 #[tokio::test]
 async fn db3_a_saturated_database_is_purged_after_approval_and_verified() -> Result<()> {
     let Some(e) = connect("db3").await? else {
@@ -164,5 +167,131 @@ async fn db3_a_saturated_database_is_purged_after_approval_and_verified() -> Res
         "{done}"
     );
     e.pg_clients(0).await?;
+    Ok(())
+}
+
+/// A full instance: the filler takes every ordinary slot of pg-0, so an ordinary role cannot log in
+/// (53300), yet Guard measures and acts through its reserved slot. The pending approval survives a
+/// restart of Guard; once approved, the ten longest idle sessions are terminated, the database is
+/// below its threshold again and the outcome is `improved`.
+#[tokio::test]
+async fn db4_a_full_instance_is_purged_through_the_reserved_slot_after_a_restart() -> Result<()> {
+    let Some(e) = connect("db4").await? else {
+        return Ok(());
+    };
+    e.pg_clients(0).await?;
+    e.pg_scale("pg-filler", 1).await?;
+    let end = Instant::now() + 2 * MIN;
+    loop {
+        let s = e.pg_sessions_from("pg-filler").await?;
+        if count(&s, "app,idle") == 15 {
+            break;
+        }
+        ensure!(Instant::now() < end, "never full: {s:?}");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    let refused = e.pg_psql("pg-filler", "app", "orders", "SELECT 1").await?;
+    ensure!(
+        !refused.ok()
+            && refused
+                .stderr
+                .contains("remaining connection slots are reserved"),
+        "an ordinary login should be refused: {} {}",
+        refused.stdout,
+        refused.stderr
+    );
+
+    let params = json!({"state": "idle", "max_connections": 10, "min_duration_seconds": 1});
+    let a = e
+        .submit_when_free(Who::Agent, &e.db_body("pg-0", params, false), 2 * MIN)
+        .await?;
+    ensure!(
+        a.status == 202 && status(&a.body) == "pending_approval",
+        "{}",
+        show(&a)
+    );
+    let id = id(&a.body)?;
+    let hash = action_hash(&a.body)?;
+
+    e.h.restart_guard().await?;
+    let pending = e.action(Who::Agent, &id).await?;
+    ensure!(status(&pending) == "pending_approval", "{pending}");
+    ensure!(
+        count(&e.pg_sessions_from("pg-filler").await?, "app,idle") == 15,
+        "nothing before approval"
+    );
+
+    let out = e.approve(Who::Operator, &id, &hash).await?;
+    ensure!(out.ok(), "approve: {}", out.stderr);
+    let done = e.wait_closed(Who::Agent, &id, 2 * MIN).await?;
+    ensure!(status(&done) == "executed", "{done}");
+    let after = e.pg_sessions_from("pg-filler").await?;
+    ensure!(count(&after, "app,idle") == 5, "sessions after: {after:?}");
+    let ok = e.pg_psql("pg-filler", "app", "orders", "SELECT 1").await?;
+    ensure!(ok.ok(), "an ordinary login works again: {}", ok.stderr);
+
+    let done = e.wait_outcome(Who::Agent, &id, 3 * MIN).await?;
+    let at = |p: &str| done.pointer(p).cloned().unwrap_or(Value::Null);
+    ensure!(at("/outcome/verdict") == json!("improved"), "{done}");
+    ensure!(at("/outcome/before/db_threshold") == json!(10), "{done}");
+    e.pg_scale("pg-filler", 0).await?;
+    Ok(())
+}
+
+/// With terminate_db_connections enabled, Guard still holds no way into a pod: its ServiceAccount
+/// cannot create or get `pods/exec` (nor attach or port-forward) anywhere, and its start-up self-check
+/// reported no forbidden permission.
+#[tokio::test]
+async fn db5_guard_has_no_exec_permission_with_the_database_action_on() -> Result<()> {
+    let Some(e) = connect("db5").await? else {
+        return Ok(());
+    };
+    let sa = format!(
+        "system:serviceaccount:{}:{}",
+        e.h.cfg.guard_namespace, e.h.cfg.guard_service_account
+    );
+    let as_guard = format!("--as={sa}");
+    // The identity is right: Guard reads pods in the allowed namespace.
+    let control =
+        e.h.kubectl(&["auth", "can-i", "get", "pods", &as_guard, "-n", "guard-e2e"])
+            .await?;
+    ensure!(
+        control.stdout.trim() == "yes",
+        "{sa} cannot read pods: {}",
+        control.stderr
+    );
+    for (verb, resource) in [
+        ("create", "pods/exec"),
+        ("get", "pods/exec"),
+        ("create", "pods/attach"),
+        ("create", "pods/portforward"),
+    ] {
+        for scope in [vec!["-n", "guard-e2e"], vec!["-A"]] {
+            let mut args = vec!["auth", "can-i", verb, resource, as_guard.as_str()];
+            args.extend(scope.iter().copied());
+            let out = e.h.kubectl(&args).await?;
+            ensure!(
+                out.stdout.trim() == "no",
+                "{verb} {resource} {scope:?}: {} {}",
+                out.stdout,
+                out.stderr
+            );
+        }
+    }
+    let logs =
+        e.h.kubectl(&[
+            "-n",
+            &e.h.cfg.guard_namespace,
+            "logs",
+            "-l",
+            "app.kubernetes.io/name=odys-guard",
+            "--tail=-1",
+        ])
+        .await?;
+    ensure!(logs.ok(), "logs: {}", logs.stderr);
+    ensure!(
+        !logs.stdout.contains("a permission it must never have"),
+        "the self-check found a forbidden permission"
+    );
     Ok(())
 }
