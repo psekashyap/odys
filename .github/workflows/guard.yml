@@ -134,10 +134,11 @@ jobs:
           helm template odys-guard deploy/helm/odys-guard -n odys-guard --kube-version 1.37.0 > /dev/null
           helm template odys-guard deploy/helm/odys-guard -n odys-guard --kube-version 1.37.0 \
             --set 'policy.namespaces.allow={shop}' --set 'admission.validationActions={Deny}' > /dev/null
-      - name: The plain admission manifest matches the chart
+      - name: The plain admission manifests match the chart
         run: |
           deploy/admission/generate.sh
-          git diff --exit-code -- deploy/admission/guard-workloads.yaml
+          git diff --exit-code -- deploy/admission/
+          test -z "$(git status --porcelain -- deploy/admission/)"
 
   e2e:
     name: kind end-to-end (Kubernetes v1.37)
