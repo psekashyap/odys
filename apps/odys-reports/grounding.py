@@ -10,8 +10,9 @@ The narrator writes only the NARRATIVE sections (what happened and why). The sec
 
 Format: the text is the headings `## Summary`, `## Impact`, `## Timeline`, `## Likely root cause`, `## Evidence`, once
 each, in that order, each followed by plain prose: paragraphs of sentences, no list, no other heading, no markup. A prose
-line starts with a letter or a digit and uses only ASCII letters, digits, spaces and . , : - % _ (and the brackets of a
-citation); '.' and ':' only between two digits; '-', '_' and '%' only inside a word or after a number.
+line starts with a letter or a digit and uses only ASCII letters, digits, spaces and . , : - % _ / (and the brackets of a
+citation); '.' and ':' only between two digits; '-', '_' and '%' only inside a word or after a number; '/' only between
+two letters or digits (service/svc-020, 0.63/s).
 
 Every sentence must (rules, as recorded):
   citation  end with one or more citations [ev:<id>] (several ids may share brackets: [ev:a, ev:b]) and then '.', every
@@ -19,19 +20,23 @@ Every sentence must (rules, as recorded):
   number    have every word with a digit (a number, a percentage, a name such as svc-001) written, character for
             character, in the text of the evidence items it cites (their kind and summary; not elsewhere in the bundle),
             with the same unit word after it (16 s, 2400 ms, or none); no unit word without its number; no spelled-out
-            number (one, twice, a dozen, a third, ...) and no hedge or bound (about, roughly, over, at least, ...).
+            number (one, twice, a dozen, a third, ...) and no hedge or bound (about, roughly, over, at least, ...) within
+            two words of a number. An entity name (a word with a digit that begins with a letter: svc-008, queue:q0,
+            h-latency-svc-001; not x34.63) passes when the bundle writes it anywhere.
   time      write a date or a clock time only as a whole UTC instant (2026-01-01T00:05:21Z) that its cited evidence
             writes; no time-of-day, calendar or time-zone word (noon, morning, Tuesday, PST, local, UTC, ...).
-  word      have every other word in VOCABULARY (neutral narrative words) or in the bundle's text, compared case-folded
-            with a simple plural, -ed and -ing fold; a hyphenated word passes whole or when each part passes.
+  word      have every other word in VOCABULARY (neutral narrative words, reviewed) or in the bundle's text (the parts of a
+            joined code included: QUEUE_CONSUMER_SLOWDOWN gives slowdown), compared case-folded with the plural, -ed and
+            -ing stems (stems); a hyphenated word passes whole or when each part passes.
   code      (recorded as advice when the code is an ADVICE word, else as word) have every upper-case code (RECOMMEND,
             INSUFFICIENT_EVIDENCE) written, as is, in the text of the evidence items it cites: a code is a value.
   advice    contain no advice: no modal, no word of obligation, recommendation or judgement of what to do (ADVICE), no
             '<be> to' ('the fix is to ...'), no action verb in its base form unless a determiner reads it as a noun
-            (IMPERATIVES: 'the rollback' passes, 'rollback svc-001' and 'to restart' fail); the sentence begins with its
-            subject (STARTERS or a word with a digit), and every comma segment and every word after and/or/but/nor with
-            a word that cannot be a bare imperative (FOLLOWERS, a word with a digit, a past form in -ed, a plural or
-            third person in -s).
+            (IMPERATIVES: 'the rollback' passes, 'rollback svc-001' and 'to restart' fail); the sentence, every comma
+            segment and every word after and/or/but/nor begin with a word that cannot be a bare imperative: STARTERS
+            (FOLLOWERS after the first), a word with a digit, a past form in -ed or a form in -s after the first, or any
+            other known word (VOCABULARY, the bundle's) that is not an action verb (IMPERATIVES, BASE_VERBS), advice, a
+            number word, a hedge or a time word.
   markup    be plain prose (see Format).
 `Likely root cause` states the decision's confidence (decision.confidence.value) as its cited evidence writes it.
 
@@ -55,7 +60,8 @@ SENTENCE = re.compile(r'(.*?)\s*((?:\[[^\[\]]*\]\s*)+)\.')       # a body, its c
 TOKEN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9_.:-]*[A-Za-z0-9])?%?')
 INSTANT = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z')
 TIMELIKE = re.compile(r'\d:\d|\d{4}-\d{2}-\d{2}')
-PROSE_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:-%_')
+PROSE_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:-%_/')
+SLASH = re.compile(r'(?<=[A-Za-z0-9])/(?=[A-Za-z0-9])')   # '/' only inside a name: service/svc-020, 0.63/s
 
 # A unit word after a number: the number and its unit are compared as a pair.
 UNITS = frozenset('''ms msec millisecond milliseconds s sec secs second seconds m min mins minute minutes h hr hrs hour hours
@@ -67,7 +73,17 @@ VOCABULARY = frozenset('''a an the this that these those it its their there is a
     when which who whose than same also both each all only none
     service services error errors latency rate ratio request requests rose fell began started stopped remained stayed
     changed increased decreased reached recorded observed reported measured detected opened ended selected
-    decision incident evidence cause caused root likely confidence value odys brain governance verdict outcome'''.split())
+    decision incident evidence cause caused root likely confidence value odys brain governance verdict outcome'''.split()) | \
+    frozenset('''against because since where whether among per via without upon until across toward towards throughout
+    other others them they also likewise later earlier having did does done
+    show shows showed shown state states stated write writes wrote written say says said keep keeps kept make makes made
+    take takes took taken see sees saw seen hold holds held give gives gave given find finds found go goes went gone
+    lead leads led rise rises rose risen become becomes became follow follows followed occur occurs occurred happen
+    happens happened include includes included describe describes described mark marks marked place places placed
+    grade graded number numbered carry carries carried handle handles handled support supports supported contradict
+    contradicts contradicting cite cites cited citing list lists listed name names named read reads remain remains
+    remained raise raised cut off out ruled item items part parts example result results gap window windows sample
+    samples trace traces alternative concentrated period time times'''.split())
 
 # The words a sentence may begin with (its subject), and a comma segment or a conjunct: never a bare imperative.
 STARTERS = frozenset('''the a an this that these those its their there each both no none neither all only odys brain
@@ -85,6 +101,12 @@ IMPERATIVES = frozenset('''roll rollback revert undo restart reboot redeploy dep
     purge reset do dont never always wait schedule prioritize prioritise implement introduce establish analyse analyze
     determine identify compare collect gather look go get bump provision allocate expand shrink resize reroute redirect route
     switch move use reassess reevaluate approve deny freeze pin unpin hold'''.split())
+# The base forms of the narrative verbs VOCABULARY admits: words in the middle of a sentence, never its first word or the
+# first word of a comma segment or conjunct, where they may read as an imperative ('Show the svc-001 logs').
+BASE_VERBS = frozenset('''show state write say keep make take see hold give find go lead rise become follow occur happen
+    include describe mark place grade number carry handle support contradict cite list name read remain raise cut do have
+    be record report change increase decrease reach observe detect open end select begin start stop stay note ignore accept
+    proceed continue close call ask tell ping bounce kick cycle recycle cancel abort lock unlock trigger kubectl'''.split())
 DETERMINERS = frozenset('the a an this that these those its their no each every any another all both'.split())
 BE = frozenset(('is', 'are', 'was', 'were', 'be', 'been', 'being', 'time'))
 
@@ -161,6 +183,17 @@ def fold(w):
     return w
 
 
+def stems(w):
+    """The word case-folded and the stems a plural, -ed or -ing ending may hide (states: state, stat; carried: carry)."""
+    w = w.lower()
+    out = {w, fold(w)}
+    for suffix, add in (('s', ''), ('es', ''), ('ed', ''), ('ed', 'e'), ('d', ''), ('ing', ''), ('ing', 'e'), ('ies', 'y'),
+                        ('ied', 'y')):
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            out.add(w[:-len(suffix)] + add)
+    return out
+
+
 def _strings(v, out):
     if isinstance(v, str):
         out.append(v)
@@ -188,13 +221,30 @@ def _pairs(tokens):
 
 
 def vocabulary(bundle):
-    """The words of the bundle's text, case-folded and folded, for the word rule."""
+    """The words of the bundle's text, case-folded and folded, for the word rule; the parts of a joined name or code
+    (QUEUE_CONSUMER_SLOWDOWN: queue, consumer, slowdown) are words of the bundle too."""
     words = set()
     for s in _strings(bundle, []):
         for t in TOKEN.findall(s):
-            if not _has_digit(t):
-                words.update((t.lower(), fold(t)))
+            for part in [t] + re.split(r'[-_.:]', t):
+                if part and not _has_digit(part):
+                    words.update(stems(part))
     return words
+
+
+def names(bundle):
+    """The entity names the bundle writes anywhere: tokens with a digit that begin with a letter (svc-008, queue:q0,
+    datastore:d0:redis, h-latency-svc-001), not a number with a prefix or a unit (x34.63, 7.02e-05, 180s)."""
+    out = set()
+    for s in _strings(bundle, []):
+        for t in TOKEN.findall(SLASH.sub(' ', s)):
+            if _is_name(t):
+                out.add(t)
+    return out
+
+
+def _is_name(t):
+    return _has_digit(t) and t[:1].isalpha() and not re.fullmatch(r'[xX]\d[\d.]*', t)
 
 
 def _is_code(t):
@@ -202,31 +252,45 @@ def _is_code(t):
     return len(t) > 1 and t.isupper() and not _has_digit(t)
 
 
+def _known(w, words):
+    return any(x in VOCABULARY or x in words for x in stems(w))
+
+
 def _word_ok(t, words):
-    lw = t.lower()
-    if lw in VOCABULARY or lw in words or fold(lw) in words:
+    if _known(t, words):
         return True
-    parts = [p for p in re.split(r'[-_]', lw) if p]
-    return len(parts) > 1 and all(p in VOCABULARY or p in words or fold(p) in words for p in parts)
+    parts = [p for p in re.split(r'[-_]', t.lower()) if p]
+    return len(parts) > 1 and all(_known(p, words) for p in parts)
 
 
-def _may_begin(t, after):
-    """True when a sentence (after=False) or a comma segment or conjunct (after=True) may begin with the word t."""
+def _numeric(t):
+    """A number or a number word: what a hedge or bound may not qualify."""
+    lw = t.lower()
+    return (_has_digit(t) and not _is_name(t)) or lw in NUMBER_WORDS or bool(NUMBERISH.fullmatch(lw))
+
+
+def _may_begin(t, after, words=frozenset()):
+    """True when a sentence (after=False) or a comma segment or conjunct (after=True) may begin with the word t: a
+    subject word, a word with a digit, or any other known word (VOCABULARY or the bundle's) that is neither an action
+    verb (IMPERATIVES), advice, a number word nor a hedge, so it cannot be read as a bare imperative."""
     lw = t.lower()
     if lw in (FOLLOWERS if after else STARTERS) or _has_digit(t):
         return True
-    return after and ((lw.endswith('ed') and not lw.endswith('eed')) or
-                      (lw.endswith('s') and not lw.endswith(('ss', 'us', 'is'))))
+    if after and ((lw.endswith('ed') and not lw.endswith('eed')) or (lw.endswith('s') and not lw.endswith(('ss', 'us', 'is')))):
+        return True
+    if lw in IMPERATIVES or lw in BASE_VERBS or lw in ADVICE or lw in NUMBER_WORDS or lw in HEDGES or lw in TIME_WORDS or lw in BE:
+        return False
+    return _is_code(t) or _word_ok(t, words)
 
 
-def _sentence(body, cited, words):
+def _sentence(body, cited, words, bundle_names=frozenset()):
     """[(rule, token)] of one sentence body (its citations removed) against the text of the evidence it cites."""
     out = []
     bad = sorted(set(body) - PROSE_CHARS)
     for ch in bad:
         out.append(('characters' if not (ch.isascii() and ch.isprintable()) else 'markup',
                     ch if ch.isascii() and ch.isprintable() else 'U+%04X' % ord(ch)))
-    for ch in sorted(set(TOKEN.sub(' ', body)) - set(' ,') - set(bad)):
+    for ch in sorted(set(TOKEN.sub(' ', SLASH.sub(' ', body))) - set(' ,') - set(bad)):
         out.append(('markup', ch))                         # a stray . : - _ % (a leading dot, a spaced dash)
     tokens = TOKEN.findall(body)
     if not tokens:
@@ -244,7 +308,7 @@ def _sentence(body, cited, words):
             k = i
             while k < len(tokens) and tokens[k].lower() in CONJUNCTIONS and k in starts:
                 k += 1                                     # ', and the ...': the conjunction, then its subject
-            if k < len(tokens) and not _may_begin(tokens[k], after=k > 0):
+            if k < len(tokens) and not _may_begin(tokens[k], after=k > 0, words=words):
                 out.append(('advice', tokens[k]))
         if lw in BE and i + 1 < len(tokens) and tokens[i + 1].lower() == 'to':
             out.append(('advice', '%s to' % t))
@@ -258,7 +322,7 @@ def _sentence(body, cited, words):
                 continue
             nxt = tokens[i + 1].lower() if i + 1 < len(tokens) else None
             unit = nxt if nxt in UNITS else None
-            if (t, unit) not in pairs:
+            if (t, unit) not in pairs and not (unit is None and t in bundle_names):
                 out.append(('number', t + (' ' + tokens[i + 1] if unit else '')))
             continue
         if lw in UNITS:
@@ -269,9 +333,15 @@ def _sentence(body, cited, words):
             out.append(('markup', t))                      # a domain name, a scheme, an abbreviation
         elif lw in TIME_WORDS:
             out.append(('time', t))
-        elif lw in NUMBER_WORDS or lw in HEDGES or NUMBERISH.fullmatch(lw):
+        elif lw in NUMBER_WORDS or NUMBERISH.fullmatch(lw):
             out.append(('number', t))
-        elif _is_code(t):                                  # a code is a value: its cited evidence must write it
+        elif lw in HEDGES:
+            # a hedge or bound is refused next to a number (about 0.22, over 5 s, 0.22 or more) and passes elsewhere
+            # (above its baseline band): it may never qualify a quantity
+            near = tokens[max(0, i - 2):i] + tokens[i + 1:i + 3]
+            if any(_numeric(x) for x in near):
+                out.append(('number', t))
+        elif _is_code(t) and lw not in VOCABULARY:         # a code is a value: its cited evidence must write it (ODYS is a name)
             if t not in cited_codes:
                 out.append(('advice' if lw in ADVICE else 'word', t))
         elif lw in ADVICE:
@@ -300,6 +370,7 @@ def check(text, bundle):
     evidence = {e.get('id'): '%s %s' % (e.get('kind') or '', e.get('summary') or '')
                 for e in bundle.get('evidence') or [] if isinstance(e, dict) and isinstance(e.get('id'), str)}
     words = vocabulary(bundle)
+    bundle_names = names(bundle)
     sections, current, order = {}, None, []
     for line in text.split('\n'):
         if line.startswith('#'):
@@ -349,7 +420,7 @@ def check(text, bundle):
                 if not ids or unknown:
                     continue
                 cited = ' '.join(evidence[i] for i in dict.fromkeys(ids))
-                for rule, token in _sentence(body, cited, words):
+                for rule, token in _sentence(body, cited, words, bundle_names):
                     _fail(failures, name, n, rule, token)
                 if conf is not None and str(conf) in TOKEN.findall(body) and str(conf) in TOKEN.findall(cited):
                     stated = True

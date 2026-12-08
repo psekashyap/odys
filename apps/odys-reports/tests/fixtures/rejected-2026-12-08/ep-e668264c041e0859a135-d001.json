@@ -1,0 +1,1350 @@
+{
+ "bundle": {
+  "actions": [
+   {
+    "addresses": [
+     "h-unknown-incident"
+    ],
+    "blast_radius": {
+     "pods": 0,
+     "services": 0
+    },
+    "id": "a-escalate-unlocalized",
+    "kind": "escalate",
+    "rejection_reason": "symptoms resolved by the cutoff; no action needed (would have been: no modelled cause is supported: hand over to a human)",
+    "reversible": true,
+    "status": "REJECTED",
+    "target": "workload/unlocalized"
+   }
+  ],
+  "decision": {
+   "changes": [
+    {
+     "evidence_ids": [
+      "ev-001"
+     ],
+     "text": "no hypothesis leads with direct supporting evidence at this cutoff (previously h-queue-consumer-slowdown-svc-011/queue:q0)"
+    },
+    {
+     "evidence_ids": [
+      "ev-001",
+      "ev-092"
+     ],
+     "text": "outcome changed from REFUSE to NO_ACTION_NEEDED: symptoms are no longer active at the cutoff (no confirmed signal anomalous in the last two buckets, no crash/kill event in the last 60 s); the sequence stop rule has not fired"
+    }
+   ],
+   "claims": [
+    {
+     "claim": "incident opened at 2026-12-08T13:38:49.000Z from Brain-safe signals that left their own baseline band (0 confirmed signals, 0 crash/kill events up to the cutoff)",
+     "evidence_ids": [
+      "ev-001"
+     ]
+    },
+    {
+     "claim": "at this cutoff (2026-12-08T13:39:19.000Z) the detector confirms no signal outside its baseline band and no crash/kill event: no active incident; the incident opened at 2026-12-08T13:38:49.000Z by decision 0 is kept and this reassessment follows the symptoms-not-active path",
+     "evidence_ids": [
+      "ev-001"
+     ]
+    },
+    {
+     "claim": "h-unknown-incident leads at 1.000 without direct supporting evidence",
+     "evidence_ids": [
+      "ev-001"
+     ]
+    },
+    {
+     "claim": "uncertainty: h-unknown-incident (UNKNOWN at unlocalized) ranks first at posterior 1.000, grade INSUFFICIENT, not certain (the evidence does not establish this diagnosis); the diagnosis is unlocalized: no modelled component and mechanism explains the incident; alternatives by posterior: none; unmodelled causes (h-unknown-incident) 1.000; 0 of 0 modelled hypotheses were not examined by any query (their posterior is a renormalized prior)",
+     "evidence_ids": [
+      "ev-001"
+     ]
+    },
+    {
+     "claim": "outcome NO_ACTION_NEEDED: the symptoms have resolved by the cutoff",
+     "evidence_ids": [
+      "ev-092",
+      "ev-001"
+     ]
+    },
+    {
+     "claim": "90 model-score records admitted by the score gate at the cutoff (0 refusals listed in inputs.rejected_scores; records not yet due are only counted); 0 NOT_SCOREABLE (abstentions, not signal); no score moved a posterior (model streams read the same telemetry, so a score is cited, never multiplied); confidence EVIDENCE_ONLY: no M1/M3/M4 model scores the leading service None; the leading hypothesis names no world service",
+     "evidence_ids": [
+      "ev-002",
+      "ev-003",
+      "ev-004",
+      "ev-005",
+      "ev-006",
+      "ev-007",
+      "ev-008",
+      "ev-009",
+      "ev-010",
+      "ev-011",
+      "ev-012",
+      "ev-013",
+      "ev-014",
+      "ev-015",
+      "ev-016",
+      "ev-017",
+      "ev-018",
+      "ev-019",
+      "ev-020",
+      "ev-021",
+      "ev-022",
+      "ev-023",
+      "ev-024",
+      "ev-025",
+      "ev-026",
+      "ev-027",
+      "ev-028",
+      "ev-029",
+      "ev-030",
+      "ev-031",
+      "ev-032",
+      "ev-033",
+      "ev-034",
+      "ev-035",
+      "ev-036",
+      "ev-037",
+      "ev-038",
+      "ev-039",
+      "ev-040",
+      "ev-041",
+      "ev-042",
+      "ev-043",
+      "ev-044",
+      "ev-045",
+      "ev-046",
+      "ev-047",
+      "ev-048",
+      "ev-049",
+      "ev-050",
+      "ev-051",
+      "ev-052",
+      "ev-053",
+      "ev-054",
+      "ev-055",
+      "ev-056",
+      "ev-057",
+      "ev-058",
+      "ev-059",
+      "ev-060",
+      "ev-061",
+      "ev-062",
+      "ev-063",
+      "ev-064",
+      "ev-065",
+      "ev-066",
+      "ev-067",
+      "ev-068",
+      "ev-069",
+      "ev-070",
+      "ev-071",
+      "ev-072",
+      "ev-073",
+      "ev-074",
+      "ev-075",
+      "ev-076",
+      "ev-077",
+      "ev-078",
+      "ev-079",
+      "ev-080",
+      "ev-081",
+      "ev-082",
+      "ev-083",
+      "ev-084",
+      "ev-085",
+      "ev-086",
+      "ev-087",
+      "ev-088",
+      "ev-089",
+      "ev-090",
+      "ev-091"
+     ]
+    }
+   ],
+   "confidence": {
+    "evidence_grade": "INSUFFICIENT",
+    "value": 1.0
+   },
+   "data_cutoff": "2026-12-08T13:39:19.000Z",
+   "data_state": "REPLAY",
+   "decided_at": "2026-12-08T13:39:19.100Z",
+   "decision_id": "dec-14fac259b968fb9e5c523268",
+   "final": false,
+   "final_reason": null,
+   "index": 1,
+   "mode": "OBSERVE",
+   "outcome": {
+    "kind": "NO_ACTION_NEEDED",
+    "refusal_reason": null,
+    "selected_action_id": null
+   },
+   "policy": {
+    "reasons": [
+     "no action proposed"
+    ],
+    "result": "NOT_EVALUATED"
+   },
+   "summary": "UNKNOWN at unlocalized leads (posterior 1.000, grade INSUFFICIENT) after 1 rounds / 1 queries (CONFIDENT); outcome NO_ACTION_NEEDED. Mode OBSERVE: the Brain records a decision and executes nothing.",
+   "trigger": "SCHEDULED_REASSESSMENT"
+  },
+  "derived": {
+   "cutoff_to_decided_s": 0.1,
+   "evidence_window_s": 220,
+   "onset_to_cutoff_s": 30
+  },
+  "episode_ref": "ep-e668264c041e0859a135",
+  "evidence": [
+   {
+    "id": "ev-001",
+    "kind": "METRIC",
+    "summary": "at this cutoff (2026-12-08T13:39:19.000Z) the detector confirms no signal outside its baseline band and no crash/kill event: no active incident; the incident opened at 2026-12-08T13:38:49.000Z by decision 0 is kept and this reassessment follows the symptoms-not-active path [evidence quality: svc-011 scrape freshness at 2026-12-08T13:39:19Z is UNKNOWN]"
+   },
+   {
+    "id": "ev-002",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 1.228, verdict NOT_ANOMALOUS for SERVICE svc-000"
+   },
+   {
+    "id": "ev-003",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 1.023, verdict NOT_ANOMALOUS for SERVICE svc-001"
+   },
+   {
+    "id": "ev-004",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.3531, verdict NOT_ANOMALOUS for SERVICE svc-002"
+   },
+   {
+    "id": "ev-005",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 1.568, verdict NOT_ANOMALOUS for SERVICE svc-003"
+   },
+   {
+    "id": "ev-006",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.002553, verdict NOT_ANOMALOUS for SERVICE svc-004"
+   },
+   {
+    "id": "ev-007",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.002553, verdict NOT_ANOMALOUS for SERVICE svc-005"
+   },
+   {
+    "id": "ev-008",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.218, verdict NOT_ANOMALOUS for SERVICE svc-006"
+   },
+   {
+    "id": "ev-009",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 1.023, verdict NOT_ANOMALOUS for SERVICE svc-007"
+   },
+   {
+    "id": "ev-010",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.3491, verdict NOT_ANOMALOUS for SERVICE svc-008"
+   },
+   {
+    "id": "ev-011",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.2767, verdict NOT_ANOMALOUS for SERVICE svc-009"
+   },
+   {
+    "id": "ev-012",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.2228, verdict NOT_ANOMALOUS for SERVICE svc-010"
+   },
+   {
+    "id": "ev-013",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.2665, verdict NOT_ANOMALOUS for SERVICE svc-012"
+   },
+   {
+    "id": "ev-014",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.8522, verdict NOT_ANOMALOUS for SERVICE svc-013"
+   },
+   {
+    "id": "ev-015",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.3231, verdict NOT_ANOMALOUS for SERVICE svc-014"
+   },
+   {
+    "id": "ev-016",
+    "kind": "MODEL_SCORE",
+    "summary": "M1 SCORED 0.7826, verdict NOT_ANOMALOUS for SERVICE svc-015"
+   },
+   {
+    "id": "ev-017",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4725, verdict NOT_ANOMALOUS for SERVICE svc-000"
+   },
+   {
+    "id": "ev-018",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4157, verdict NOT_ANOMALOUS for SERVICE svc-001"
+   },
+   {
+    "id": "ev-019",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3573, verdict NOT_ANOMALOUS for SERVICE svc-002"
+   },
+   {
+    "id": "ev-020",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4929, verdict NOT_ANOMALOUS for SERVICE svc-003"
+   },
+   {
+    "id": "ev-021",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4916, verdict NOT_ANOMALOUS for SERVICE svc-004"
+   },
+   {
+    "id": "ev-022",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4198, verdict NOT_ANOMALOUS for SERVICE svc-005"
+   },
+   {
+    "id": "ev-023",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3597, verdict NOT_ANOMALOUS for SERVICE svc-006"
+   },
+   {
+    "id": "ev-024",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.4233, verdict NOT_ANOMALOUS for SERVICE svc-007"
+   },
+   {
+    "id": "ev-025",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.391, verdict NOT_ANOMALOUS for SERVICE svc-008"
+   },
+   {
+    "id": "ev-026",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3598, verdict NOT_ANOMALOUS for SERVICE svc-009"
+   },
+   {
+    "id": "ev-027",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3504, verdict NOT_ANOMALOUS for SERVICE svc-010"
+   },
+   {
+    "id": "ev-028",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3441, verdict NOT_ANOMALOUS for SERVICE svc-012"
+   },
+   {
+    "id": "ev-029",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3985, verdict NOT_ANOMALOUS for SERVICE svc-013"
+   },
+   {
+    "id": "ev-030",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.347, verdict NOT_ANOMALOUS for SERVICE svc-014"
+   },
+   {
+    "id": "ev-031",
+    "kind": "MODEL_SCORE",
+    "summary": "M2 SCORED -0.3778, verdict NOT_ANOMALOUS for SERVICE svc-015"
+   },
+   {
+    "id": "ev-032",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 4.12e-05, verdict NOT_ANOMALOUS for SERVICE svc-000"
+   },
+   {
+    "id": "ev-033",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 7.279e-05, verdict NOT_ANOMALOUS for SERVICE svc-001"
+   },
+   {
+    "id": "ev-034",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 8.927e-05, verdict NOT_ANOMALOUS for SERVICE svc-002"
+   },
+   {
+    "id": "ev-035",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0004844, verdict NOT_ANOMALOUS for SERVICE svc-003"
+   },
+   {
+    "id": "ev-036",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 5.641e-06, verdict NOT_ANOMALOUS for SERVICE svc-004"
+   },
+   {
+    "id": "ev-037",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 6.08e-06, verdict NOT_ANOMALOUS for SERVICE svc-005"
+   },
+   {
+    "id": "ev-038",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0002225, verdict NOT_ANOMALOUS for SERVICE svc-006"
+   },
+   {
+    "id": "ev-039",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0002664, verdict NOT_ANOMALOUS for SERVICE svc-007"
+   },
+   {
+    "id": "ev-040",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 8.392e-06, verdict NOT_ANOMALOUS for SERVICE svc-008"
+   },
+   {
+    "id": "ev-041",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0001311, verdict NOT_ANOMALOUS for SERVICE svc-009"
+   },
+   {
+    "id": "ev-042",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 3.911e-05, verdict NOT_ANOMALOUS for SERVICE svc-010"
+   },
+   {
+    "id": "ev-043",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 9.532e-06, verdict NOT_ANOMALOUS for SERVICE svc-012"
+   },
+   {
+    "id": "ev-044",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0003363, verdict NOT_ANOMALOUS for SERVICE svc-013"
+   },
+   {
+    "id": "ev-045",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.0002448, verdict NOT_ANOMALOUS for SERVICE svc-014"
+   },
+   {
+    "id": "ev-046",
+    "kind": "MODEL_SCORE",
+    "summary": "M3 SCORED 0.001468, verdict NOT_ANOMALOUS for SERVICE svc-015"
+   },
+   {
+    "id": "ev-047",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002681, verdict NOT_ANOMALOUS for SERVICE svc-000"
+   },
+   {
+    "id": "ev-048",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002681, verdict NOT_ANOMALOUS for SERVICE svc-001"
+   },
+   {
+    "id": "ev-049",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.0004583, verdict NOT_ANOMALOUS for SERVICE svc-002"
+   },
+   {
+    "id": "ev-050",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002449, verdict NOT_ANOMALOUS for SERVICE svc-003"
+   },
+   {
+    "id": "ev-051",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002233, verdict NOT_ANOMALOUS for SERVICE svc-004"
+   },
+   {
+    "id": "ev-052",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.003264, verdict NOT_ANOMALOUS for SERVICE svc-005"
+   },
+   {
+    "id": "ev-053",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.05632, verdict NOT_ANOMALOUS for SERVICE svc-006"
+   },
+   {
+    "id": "ev-054",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.02903, verdict NOT_ANOMALOUS for SERVICE svc-007"
+   },
+   {
+    "id": "ev-055",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002681, verdict NOT_ANOMALOUS for SERVICE svc-008"
+   },
+   {
+    "id": "ev-056",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.001493, verdict NOT_ANOMALOUS for SERVICE svc-009"
+   },
+   {
+    "id": "ev-057",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.002227, verdict NOT_ANOMALOUS for SERVICE svc-010"
+   },
+   {
+    "id": "ev-058",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.006782, verdict NOT_ANOMALOUS for SERVICE svc-012"
+   },
+   {
+    "id": "ev-059",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.01543, verdict NOT_ANOMALOUS for SERVICE svc-013"
+   },
+   {
+    "id": "ev-060",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.05738, verdict NOT_ANOMALOUS for SERVICE svc-014"
+   },
+   {
+    "id": "ev-061",
+    "kind": "MODEL_SCORE",
+    "summary": "M4 SCORED 0.0498, verdict NOT_ANOMALOUS for SERVICE svc-015"
+   },
+   {
+    "id": "ev-062",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-000"
+   },
+   {
+    "id": "ev-063",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0.3115, verdict NO_THRESHOLD for SERVICE svc-001"
+   },
+   {
+    "id": "ev-064",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-002"
+   },
+   {
+    "id": "ev-065",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0.3656, verdict NO_THRESHOLD for SERVICE svc-003"
+   },
+   {
+    "id": "ev-066",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-004"
+   },
+   {
+    "id": "ev-067",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-005"
+   },
+   {
+    "id": "ev-068",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-006"
+   },
+   {
+    "id": "ev-069",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0.3115, verdict NO_THRESHOLD for SERVICE svc-007"
+   },
+   {
+    "id": "ev-070",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-008"
+   },
+   {
+    "id": "ev-071",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-009"
+   },
+   {
+    "id": "ev-072",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-010"
+   },
+   {
+    "id": "ev-073",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-012"
+   },
+   {
+    "id": "ev-074",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-013"
+   },
+   {
+    "id": "ev-075",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-014"
+   },
+   {
+    "id": "ev-076",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D01 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-015"
+   },
+   {
+    "id": "ev-077",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.1817, verdict NO_THRESHOLD for SERVICE svc-000"
+   },
+   {
+    "id": "ev-078",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.009007, verdict NO_THRESHOLD for SERVICE svc-001"
+   },
+   {
+    "id": "ev-079",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.02257, verdict NO_THRESHOLD for SERVICE svc-002"
+   },
+   {
+    "id": "ev-080",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.01488, verdict NO_THRESHOLD for SERVICE svc-003"
+   },
+   {
+    "id": "ev-081",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-004"
+   },
+   {
+    "id": "ev-082",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-005"
+   },
+   {
+    "id": "ev-083",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.04165, verdict NO_THRESHOLD for SERVICE svc-006"
+   },
+   {
+    "id": "ev-084",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-007"
+   },
+   {
+    "id": "ev-085",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-008"
+   },
+   {
+    "id": "ev-086",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.009792, verdict NO_THRESHOLD for SERVICE svc-009"
+   },
+   {
+    "id": "ev-087",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0.009007, verdict NO_THRESHOLD for SERVICE svc-010"
+   },
+   {
+    "id": "ev-088",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-012"
+   },
+   {
+    "id": "ev-089",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-013"
+   },
+   {
+    "id": "ev-090",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-014"
+   },
+   {
+    "id": "ev-091",
+    "kind": "MODEL_SCORE",
+    "summary": "M5-D02 SCORED 0, verdict NO_THRESHOLD for SERVICE svc-015"
+   },
+   {
+    "id": "ev-092",
+    "kind": "METRIC",
+    "summary": "symptoms not active at the cutoff 2026-12-08T13:39:19.000Z: none of the 0 confirmed signals is anomalous in the cutoff bucket or the one before, and no crash/kill event in the last 60 s"
+   },
+   {
+    "id": "decision:record",
+    "kind": "DECISION_RECORD",
+    "summary": "decision 1 of episode ep-e668264c041e0859a135, trigger SCHEDULED_REASSESSMENT, outcome NO_ACTION_NEEDED, confidence 1.0 (INSUFFICIENT), data cutoff 2026-12-08T13:39:19.000Z, decided at 2026-12-08T13:39:19.100Z"
+   },
+   {
+    "id": "governance:verdict",
+    "kind": "GOVERNANCE_VERDICT",
+    "summary": "governance verdict ALLOWED, disposition NO_ACTION"
+   },
+   {
+    "id": "recovery:outcome",
+    "kind": "RECOVERY_OUTCOME",
+    "summary": "connector not submitted, sequence final reason SYMPTOMS_RESOLVED, as ODYS observed after this decision"
+   },
+   {
+    "id": "live:loop",
+    "kind": "LIVE_LOOP",
+    "summary": "during the episode the live loop (mode auto) governed 50 decisions and executed 0 actions; 0 approval requests were answered none; it ended with STOP_REQUESTED"
+   }
+  ],
+  "explanation_bundle": {
+   "action_basis": {
+    "basis": "NONE",
+    "reason": "no non-escalate action is selected",
+    "stream_ids": []
+   },
+   "authority": {
+    "streams": [
+     {
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "stream": "M1"
+     },
+     {
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "stream": "M3"
+     },
+     {
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "stream": "M4"
+     }
+    ]
+   },
+   "confidence": {
+    "basis": "EVIDENCE_ONLY",
+    "contributions": [
+     {
+      "counted": true,
+      "level": null,
+      "model_version": null,
+      "reason": "posterior of the leading hypothesis from Brain-safe telemetry",
+      "source": "EVIDENCE",
+      "verdict": null,
+      "weight": 1.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-000, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-001, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-002, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-003, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-004, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-005, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-006, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-007, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-008, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-009, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-010, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-012, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-013, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-014, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "scores SERVICE svc-015, not the leading service None",
+      "source": "M1",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-000, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-001, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-002, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-003, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-004, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-005, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-006, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-007, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-008, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-009, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-010, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-012, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-013, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-014, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M3-AE-BASE13-N1-W1",
+      "reason": "scores SERVICE svc-015, not the leading service None",
+      "source": "M3",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-000, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-001, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-002, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-003, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-004, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-005, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-006, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-007, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-008, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-009, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-010, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-012, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-013, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-014, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     },
+     {
+      "counted": false,
+      "level": "SHADOW",
+      "model_version": "M4-XGB-BASE13-W1",
+      "reason": "scores SERVICE svc-015, not the leading service None",
+      "source": "M4",
+      "verdict": "NOT_ANOMALOUS",
+      "weight": 0.0
+     }
+    ],
+    "evidence_only_reason": "no M1/M3/M4 model scores the leading service None; the leading hypothesis names no world service",
+    "evidence_part": 1.0,
+    "model_part": null,
+    "model_weight": 0.0,
+    "rule": "confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS (SHADOW models are recorded only)",
+    "value": 1.0
+   },
+   "deploy_risk": {
+    "basis": "NONE",
+    "evidence_ids": [],
+    "image_change": null,
+    "image_id": null,
+    "level": "NONE",
+    "reason": "no localized incident: no workload whose rollouts could explain it",
+    "revision": null,
+    "rollout_at": null,
+    "score": 0.0,
+    "seconds_before_onset": null,
+    "workload": null
+   },
+   "evaluation_window": {
+    "from": "2026-12-08T13:39:19.000Z",
+    "rule": "the expected effect holds when no monitored signal is outside its baseline band at two consecutive reassessment cutoffs (every 30 s) within 360 s of the cutoff",
+    "to": "2026-12-08T13:45:19.000Z"
+   },
+   "evidence_window": {
+    "from": "2026-12-08T13:35:39.000Z",
+    "onset": "2026-12-08T13:38:49.000Z",
+    "to": "2026-12-08T13:39:19.000Z"
+   },
+   "expected_effect": {
+    "action_id": null,
+    "effect": "no action is recommended: no change to the world is expected from this decision",
+    "kind": null,
+    "signals": []
+   },
+   "gates": [
+    {
+     "evidence_ids": [],
+     "gate": "MODEL_HEALTH",
+     "reason": "no M1/M3/M4 model scores the leading service None; the leading hypothesis names no world service",
+     "result": "NOT_APPLICABLE"
+    },
+    {
+     "evidence_ids": [],
+     "gate": "TELEMETRY_HEALTH",
+     "reason": "the leading hypothesis names no world service: no service telemetry to check",
+     "result": "NOT_APPLICABLE"
+    },
+    {
+     "evidence_ids": [],
+     "gate": "ROLLOUT",
+     "reason": "no rollback proposed: no rollout evidence needed",
+     "result": "NOT_APPLICABLE"
+    }
+   ],
+   "model_health": {
+    "abstaining": 0,
+    "counted": 0,
+    "healthy": 0,
+    "reason": "no M1/M3/M4 model scores the leading service None; the leading hypothesis names no world service",
+    "status": "NO_MODEL_EVIDENCE"
+   },
+   "top_signals": []
+  },
+  "governance": {
+   "action": null,
+   "approval_requested": false,
+   "disposition": "NO_ACTION",
+   "effective_mode": "OBSERVE",
+   "execution": "NEVER: no connector binding or not a LIVE decision in policy mode auto; OBSERVE/SHADOW only",
+   "refusals": [],
+   "result": "ALLOWED"
+  },
+  "hypotheses": [
+   {
+    "component": "unlocalized",
+    "contradicting": [],
+    "id": "h-unknown-incident",
+    "mechanism": "UNKNOWN",
+    "posterior": 1.0,
+    "prior": 0.05,
+    "statement": "a cause outside the modelled mechanisms (unlocalized)",
+    "status": "UNRESOLVED",
+    "supporting": []
+   }
+  ],
+  "incident": {
+   "incident_id": "inc-45907869986cb4372323ce7b",
+   "opened_at": "2026-12-08T13:38:49.000Z",
+   "trigger_evidence_ids": [
+    "ev-001"
+   ]
+  },
+  "investigation": {
+   "queries": 1,
+   "rounds": 1,
+   "termination": "CONFIDENT"
+  },
+  "live": {
+   "approvals": [],
+   "decisions": 50,
+   "decisions_executed": 0,
+   "ended_at": "2026-12-08T13:55:15Z",
+   "ended_reason": "STOP_REQUESTED",
+   "executions": [],
+   "high_decisions": 0,
+   "mode": "auto",
+   "started_at": "2026-12-08T13:29:38Z"
+  },
+  "recovery": {
+   "connector": null,
+   "connector_record_untied": false,
+   "sequence": {
+    "final_reason": "SYMPTOMS_RESOLVED",
+    "later_decisions": [
+     {
+      "data_cutoff": "2026-12-08T13:39:49.000Z",
+      "index": 2,
+      "outcome": "NO_ACTION_NEEDED",
+      "trigger": "SCHEDULED_REASSESSMENT"
+     }
+    ]
+   }
+  },
+  "rejected_scores": 0,
+  "schema": "odys.incident-report.input.v1"
+ },
+ "bundle_sha256": "a3f7da4c2252ad745b1f4860f3d03a0e2213cc1ce8a42e660bb30d9f20a2b898",
+ "campaign": "campaign-20261208T132937Z",
+ "decision_index": 1,
+ "episode": "ep-e668264c041e0859a135",
+ "expected_failures": [
+  {
+   "rule": "number",
+   "section": "Impact",
+   "sentence": 1,
+   "token": "one"
+  },
+  {
+   "rule": "citation",
+   "section": "Impact",
+   "sentence": 3,
+   "token": null
+  },
+  {
+   "rule": "advice",
+   "section": "Timeline",
+   "sentence": 1,
+   "token": "path"
+  }
+ ],
+ "note": "An LLM narrative the strict grounding check rejected in the 2026-12-08 live rerun (cached answer of claude-sonnet-5-5, prompt odys-incident-report-4), with its report input. recorded_failures: the check as it ran; expected_failures: the check after the entity-name and ordinary-word allowance.",
+ "recorded_failures": [
+  {
+   "rule": "word",
+   "section": "Summary",
+   "sentence": 1,
+   "token": "time"
+  },
+  {
+   "rule": "markup",
+   "section": "Summary",
+   "sentence": 2,
+   "token": "/"
+  },
+  {
+   "rule": "markup",
+   "section": "Impact",
+   "sentence": 1,
+   "token": "/"
+  },
+  {
+   "rule": "number",
+   "section": "Impact",
+   "sentence": 1,
+   "token": "one"
+  },
+  {
+   "rule": "word",
+   "section": "Impact",
+   "sentence": 1,
+   "token": "seen"
+  },
+  {
+   "rule": "word",
+   "section": "Impact",
+   "sentence": 2,
+   "token": "carried"
+  },
+  {
+   "rule": "citation",
+   "section": "Impact",
+   "sentence": 3,
+   "token": null
+  },
+  {
+   "rule": "advice",
+   "section": "Timeline",
+   "sentence": 1,
+   "token": "where"
+  },
+  {
+   "rule": "word",
+   "section": "Timeline",
+   "sentence": 1,
+   "token": "where"
+  },
+  {
+   "rule": "advice",
+   "section": "Timeline",
+   "sentence": 1,
+   "token": "path"
+  },
+  {
+   "rule": "advice",
+   "section": "Likely root cause",
+   "sentence": 2,
+   "token": "left"
+  },
+  {
+   "rule": "word",
+   "section": "Evidence",
+   "sentence": 2,
+   "token": "found"
+  }
+ ],
+ "response_sha256": "563d07754e78dfe570f04a0e1955d2b66ce72c65e5801623c32f48e9125c180a",
+ "text": "## Summary\n\nDecision 1 of episode ep-e668264c041e0859a135 was a SCHEDULED_REASSESSMENT with the outcome NO_ACTION_NEEDED, a data cutoff of 2026-12-08T13:39:19.000Z and a decision time of 2026-12-08T13:39:19.100Z [ev:decision:record]. The detector confirmed no signal outside its baseline band and no crash/kill event at the cutoff 2026-12-08T13:39:19.000Z, and the incident opened at 2026-12-08T13:38:49.000Z by decision 0 was kept [ev:ev-001]. The governance verdict was ALLOWED with the disposition NO_ACTION [ev:governance:verdict].\n\n## Impact\n\nThe symptoms were not active at the cutoff 2026-12-08T13:39:19.000Z, as none of the 0 confirmed signals was anomalous in the cutoff bucket or the one before, and no crash/kill event was seen in the last 60 s [ev:ev-092]. The model scores for svc-000 and svc-001 from M1 carried the verdict NOT_ANOMALOUS [ev:ev-002, ev:ev-003]. The record names no further impact.\n\n## Timeline\n\nThe incident was opened at 2026-12-08T13:38:49.000Z by decision 0 and was kept at the cutoff 2026-12-08T13:39:19.000Z, where the reassessment followed the symptoms-not-active path [ev:ev-001]. Decision 1 was decided at 2026-12-08T13:39:19.100Z [ev:decision:record]. The connector was not submitted and the sequence final reason was SYMPTOMS_RESOLVED, as ODYS observed after this decision [ev:recovery:outcome].\n\n## Likely root cause\n\nThe decision confidence was 1.0 with the grade INSUFFICIENT [ev:decision:record]. The record names no modelled cause, and the leading hypothesis h-unknown-incident was a cause outside the modelled mechanisms, left unlocalized [ev:ev-001].\n\n## Evidence\n\nThe detector evidence at the cutoff 2026-12-08T13:39:19.000Z recorded no signal outside its baseline band [ev:ev-001]. The symptoms check at the cutoff 2026-12-08T13:39:19.000Z found none of the 0 confirmed signals anomalous [ev:ev-092]. The M5-D01 score for svc-001 was 0.3115 with the verdict NO_THRESHOLD [ev:ev-063]. The M5-D02 score for svc-000 was 0.1817 with the verdict NO_THRESHOLD [ev:ev-077]. The live loop governed 50 decisions and executed 0 actions, and it ended with STOP_REQUESTED [ev:live:loop]."
+}

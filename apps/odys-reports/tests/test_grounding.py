@@ -2,6 +2,7 @@
 
     python3 -I -B apps/odys-reports/tests/test_grounding.py
 """
+import json
 import os
 import shutil
 import sys
@@ -208,6 +209,92 @@ class Strict(unittest.TestCase):
         self.bad(narrative(**{'Likely root cause': 'The errors began when the new ReplicaSet started [ev:ev-1, ev:ev-2].'}),
                  'confidence')
         self.append('Likely root cause', 'The confidence is 0.46 [ev:decision:record].', 'number')
+
+    # 2026-12-08 live rerun: every LLM report was rejected on entity names, ordinary words and '/' inside names. Allowed
+    # now: an entity name the bundle writes anywhere, a reviewed ordinary word, a hedge that qualifies no number, '/'
+    # inside a name. Numbers, times, codes and advice stay as strict as before.
+    def test_an_entity_name_passes_anywhere_in_the_bundle_an_invented_one_fails(self):
+        self.ok(narrative(Impact=GROUNDED['Impact'] + ' The errors of svc-001 began when the datastore d0 latency was unchanged '
+                                                      '[ev:ev-1, ev:ev-4].'))
+        self.ok(narrative(Impact=GROUNDED['Impact'] + ' The svc-001 errors began [ev:ev-4].'))      # svc-001: ev-1, not ev-4
+        for s, token in (('The errors of svc-009 began [ev:ev-1].', 'svc-009'), ('The datastore d7 latency was unchanged [ev:ev-4].', 'd7'),
+                         ('The 5xx ratio of svc-001 rose x22 [ev:ev-1].', 'x22'), ('The errors lasted 360s [ev:ev-1].', '360s'),
+                         ('The svc-001 errors began [ev:ev-4] in svc-001 server spans.', None)):
+            f = self.append('Impact', s)
+            if token:
+                self.assertIn(('number', token), [(x['rule'], x['token']) for x in f], s)
+
+    def test_a_hedge_passes_only_where_it_qualifies_no_number(self):
+        self.ok(narrative(Impact=GROUNDED['Impact'] + ' The errors originate in svc-001 server spans above its downstream calls '
+                                                      '[ev:ev-3].'))
+        for s in ('The 5xx ratio of svc-001 rose above 0.22 [ev:ev-1].', 'The 5xx ratio of svc-001 rose to 0.22 or more [ev:ev-1].',
+                  'The 5xx ratio of svc-001 rose to more than 0.22 [ev:ev-1].', 'The 5xx ratio of svc-001 rose over twelve [ev:ev-1].',
+                  'The 5xx ratio of svc-001 rose from under 0.0 [ev:ev-1].'):
+            self.append('Impact', s, 'number')
+
+    def test_ordinary_words_pass_but_never_open_a_sentence_as_an_order(self):
+        self.ok(narrative(Evidence=GROUNDED['Evidence'] + ' The trace showed that the errors originate in svc-001 server spans, '
+                                                          'and the record states it [ev:ev-3].'))
+        for s in ('Show the svc-001 server spans [ev:ev-3].', 'The errors began, call svc-001 [ev:ev-1].',
+                  'Observe the svc-001 errors [ev:ev-1].', 'The errors began and take svc-001 out [ev:ev-1].',
+                  'Keep svc-001 out [ev:ev-1].', 'The errors began, so the svc-001 rollout stays [ev:ev-1].'):
+            self.append('Evidence', s, 'advice')
+        f = self.append('Evidence', 'The payments team showed the errors [ev:ev-1].', 'word')
+        self.assertIn('payments', [x['token'] for x in f])
+
+    def test_a_slash_passes_only_inside_a_name(self):
+        self.ok(narrative(Impact=GROUNDED['Impact'] + ' The errors of svc-001/d0 began [ev:ev-1, ev:ev-4].'))
+        for s in ('The svc-001 errors / began [ev:ev-1].', 'The svc-001 errors began, see http://evil [ev:ev-1].',
+                  'The svc-001 errors began at evil.example.com/x [ev:ev-1].', 'The svc-001 errors began /x [ev:ev-1].'):
+            f = self.append('Impact', s)
+            self.assertTrue({x['rule'] for x in f} & {'markup', 'word'}, (s, f))
+
+
+FIXTURES = os.path.join(TESTS, 'fixtures', 'rejected-2026-12-08')
+
+
+class RejectedLiveReports(unittest.TestCase):
+    """The ten LLM reports (one per episode) the check rejected in the 2026-12-08 live rerun, with their report inputs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fx = []
+        for n in sorted(os.listdir(FIXTURES)):
+            with open(os.path.join(FIXTURES, n)) as f:
+                cls.fx.append(json.load(f))
+
+    def test_ten_fixtures_each_rejected_when_recorded(self):
+        self.assertEqual(len(self.fx), 10)
+        self.assertEqual(len({f['episode'] for f in self.fx}), 10)
+        for f in self.fx:
+            self.assertTrue(f['recorded_failures'], f['episode'])
+            self.assertEqual(ri.digest(f['bundle']), f['bundle_sha256'], f['episode'])
+
+    def test_the_check_now_gives_the_expected_failures(self):
+        accepted = 0
+        for f in self.fx:
+            got = grounding.check(f['text'], f['bundle'])
+            self.assertEqual(got, f['expected_failures'], f['episode'])
+            accepted += not got
+        self.assertEqual(accepted, 3)
+
+    def test_no_failure_left_on_a_bundle_name_an_ordinary_word_or_a_slash(self):
+        for f in self.fx:
+            names = grounding.names(f['bundle'])
+            for x in grounding.check(f['text'], f['bundle']):
+                self.assertNotIn(x['token'], names, (f['episode'], x))
+                self.assertNotEqual(x['token'], '/', (f['episode'], x))
+                if x['rule'] == 'word':
+                    self.assertTrue(x['token'].isupper(), (f['episode'], x))      # only a code its evidence does not write
+
+    def test_what_still_fails_is_a_strict_rule(self):
+        strict = grounding.ADVICE | grounding.IMPERATIVES | grounding.BASE_VERBS | grounding.NUMBER_WORDS
+        for f in self.fx:
+            for x in grounding.check(f['text'], f['bundle']):
+                t = x['token']
+                ok = (x['rule'] == 'citation' or (x['rule'] == 'word' and t.isupper()) or
+                      (x['rule'] in ('advice', 'number') and (t.lower() in strict or grounding.NUMBERISH.fullmatch(t.lower()))))
+                self.assertTrue(ok, (f['episode'], x))
 
 
 if __name__ == '__main__':
