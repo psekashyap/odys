@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use guard_e2e::*;
 use serde_json::{Value, json};
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MIN: Duration = Duration::from_secs(60);
 
@@ -274,6 +274,141 @@ async fn d06_a_human_cordon_under_an_old_guard_annotation_needs_approval() -> Re
         let done = e.wait_closed(Who::Agent, &id, MIN).await?;
         ensure!(status(&done) == "executed", "uncordon: {done}");
         e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
+        Ok(())
+    })
+    .await
+}
+
+/// Report `MemoryPressure` on `node` through the status subresource, as a kubelet under pressure
+/// would. The real kubelet writes its own view back within its status update period (10 s), so
+/// [`hold_pressure`] repeats it.
+async fn report_pressure(e: &E2e, node: &str, on: bool) -> Result<()> {
+    let body = json!({"status": {"conditions": [{
+        "type": "MemoryPressure",
+        "status": if on { "True" } else { "False" },
+        "reason": "GuardE2e",
+        "message": "lane D: pressure reported by the test",
+    }]}})
+    .to_string();
+    let out =
+        e.h.kubectl(&["patch", "node", node, "--subresource=status", "-p", &body])
+            .await?;
+    ensure!(out.ok(), "patch the status of {node}: {}", out.stderr);
+    Ok(())
+}
+
+/// The `MemoryPressure` condition of `node` as the API server holds it.
+async fn pressure(e: &E2e, node: &str) -> Result<String> {
+    let n = e.node(node).await?;
+    Ok(n.pointer("/status/conditions")
+        .and_then(Value::as_array)
+        .and_then(|cs| {
+            cs.iter()
+                .find(|c| c.get("type") == Some(&json!("MemoryPressure")))
+        })
+        .and_then(|c| c.get("status"))
+        .and_then(Value::as_str)
+        .unwrap_or("absent")
+        .to_string())
+}
+
+/// Keep `MemoryPressure=True` on `node` until action `id` has a verdict; returns the action.
+async fn hold_pressure(e: &E2e, node: &str, id: &str) -> Result<Value> {
+    let start = Instant::now();
+    let mut checked = Instant::now();
+    report_pressure(e, node, true).await?;
+    let seen = pressure(e, node).await?;
+    ensure!(
+        seen == "True",
+        "{node} reports MemoryPressure={seen} after the patch"
+    );
+    loop {
+        report_pressure(e, node, true).await?;
+        if checked.elapsed() >= Duration::from_secs(2) {
+            checked = Instant::now();
+            let a = e.action(Who::Agent, id).await?;
+            if a.pointer("/outcome/verdict")
+                .and_then(Value::as_str)
+                .is_some_and(|v| v != "pending")
+            {
+                return Ok(a);
+            }
+        }
+        ensure!(
+            start.elapsed() < 2 * MIN,
+            "no verdict for {id} in 2 minutes"
+        );
+    }
+}
+
+/// A worsened cordon on a real cluster: the node reports memory pressure through the cordon's whole
+/// window, the verdict is `worsened`, and Guard uncordons the node once (the compensation), removing
+/// its annotation. The uncordon itself is never compensated.
+#[tokio::test]
+async fn d07_a_worsened_cordon_is_uncordoned_by_guard() -> Result<()> {
+    let Some(e) = start("d07").await? else {
+        return Ok(());
+    };
+    with_clean_nodes(&e, |e| async move {
+        let (workers, _) = e.node_names().await?;
+        let node = workers.first().context("no worker node")?.clone();
+        let head = e.audit_head().await?;
+        // As `cordon_approved`, but without its wait (a long poll that can last into the window):
+        // the pressure must start as soon as the cordon is executed.
+        let body = e.node_body(Who::Agent, "cordon", &node);
+        let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
+        ensure!(
+            status(&a.body) == "pending_approval",
+            "cordon {node}: {}",
+            show(&a)
+        );
+        let cid = id(&a.body)?;
+        let out = e
+            .approve(Who::Operator, &cid, &action_hash(&a.body)?)
+            .await?;
+        ensure!(out.ok(), "approve {cid}: {}", out.stderr);
+        let done = e.action(Who::Agent, &cid).await?;
+        ensure!(status(&done) == "executed", "cordon {node}: {done}");
+        let held = hold_pressure(e, &node, &cid).await;
+        let cleared = report_pressure(e, &node, false).await;
+        let out = held?;
+        cleared?;
+        ensure!(
+            out.pointer("/outcome/verdict") == Some(&json!("worsened")),
+            "cordon outcome under pressure: {out}"
+        );
+        let out = e.wait_compensation(Who::Agent, &cid, 2 * MIN).await?;
+        ensure!(
+            out.pointer("/outcome/compensation/state") == Some(&json!("executed")),
+            "compensation: {out}"
+        );
+        let comp = out
+            .pointer("/outcome/compensation/action_id")
+            .and_then(Value::as_str)
+            .context("an executed compensation names its action")?
+            .to_string();
+        let (unschedulable, by) = e.node_state(&node).await?;
+        ensure!(
+            !unschedulable && by.is_none(),
+            "after the compensation: unschedulable={unschedulable} annotation={by:?}"
+        );
+        let u = e.wait_outcome(Who::Agent, &comp, 2 * MIN).await?;
+        ensure!(
+            u.pointer("/compensates") == Some(&json!(cid)),
+            "the uncordon {comp} does not name the cordon: {u}"
+        );
+        let recs = e.audit_since(head).await?;
+        for id in [&cid, &comp] {
+            ensure!(
+                records_of(&recs, id, "execution_started").len() == 1,
+                "one execution_started for {id}"
+            );
+        }
+        let after = e.action(Who::Agent, &comp).await?;
+        ensure!(
+            after.pointer("/outcome/compensation/state") != Some(&json!("executed")),
+            "the uncordon was compensated: {after}"
+        );
         Ok(())
     })
     .await

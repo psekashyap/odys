@@ -1226,10 +1226,11 @@ async fn node_patch_steps(c: &KubeCluster, w: &str) {
 
     // `kubectl uncordon` then `kubectl cordon` over Guard's cordon: the annotation stays, but
     // `spec.unschedulable` is kubectl's now (managedFields), so the cordon is not Guard's.
+    // (The node controller may still be removing the unschedulable taint: a retry is fine.)
     let r = c
         .execute(&set_unschedulable(&back, true, NODE_ACTION), &ctx())
         .await;
-    assert_eq!(r, ExecResult::Ok { attempts: 1 });
+    assert!(matches!(r, ExecResult::Ok { .. }), "{r:?}");
     assert_eq!(
         node_facts(c, w).await.cordoned_by_guard.as_deref(),
         Some(NODE_ACTION)
