@@ -95,7 +95,7 @@ impl Engine {
         }
         let enforced = self.shell.anchor.kind() != "none";
         let anchor_now: Option<AnchorHead> = if enforced {
-            self.shell.anchor.read().await.map_err(|_| unreadable())?
+            self.anchor_read().await.map_err(|_| unreadable())?
         } else {
             None
         };
@@ -199,13 +199,18 @@ impl Engine {
             }
         };
         // The one write that may move the anchor back: it replaces exactly the head compared above.
-        let anchored = match self.shell.anchor.reset(anchor_now.as_ref(), &reset).await {
-            Ok(()) => Ok(()),
-            Err(e) => match self.shell.anchor.read().await {
-                Ok(Some(h)) if h == reset => Ok(()),
-                _ => Err(e),
-            },
-        };
+        let anchor = &self.shell.anchor;
+        let anchored = self
+            .anchor_budget(async {
+                match anchor.reset(anchor_now.as_ref(), &reset).await {
+                    Ok(()) => Ok(()),
+                    Err(e) => match anchor.read().await {
+                        Ok(Some(h)) if h == reset => Ok(()),
+                        _ => Err(e),
+                    },
+                }
+            })
+            .await;
         if let Err(e) = anchored {
             tracing::error!(error = %e, "the state_reset could not be anchored; still in recovery mode");
             if anchor_kept && let Ok(mut g) = self.shell.recovery.write() {

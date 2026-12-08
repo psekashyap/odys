@@ -717,6 +717,29 @@ async fn an_ambiguous_anchor_write_that_landed_counts() {
     assert_eq!(h.executed(), 1);
 }
 
+/// An anchor that stalls: the write and the read-back after it share one timeout, so an approval waits
+/// for the anchor at most that long, and the grant is voided.
+#[tokio::test]
+async fn a_stalled_anchor_holds_a_grant_back_for_one_timeout_only() {
+    let h = H::on(rollback_cluster().await, POLICY).await;
+    let r = h.submit("rollback", "web", json!({})).await;
+    *h.anchor.hangs.lock().unwrap() = true;
+    let t0 = tokio::time::Instant::now();
+    let out = tokio::time::timeout(Duration::from_secs(3), h.approve(&r.id))
+        .await
+        .expect("the approval waits for the anchor without end");
+    let took = t0.elapsed();
+    assert!(took >= ANCHOR_BUDGET, "{took:?}");
+    assert!(
+        took < ANCHOR_BUDGET * 2 - Duration::from_millis(50),
+        "write and read-back each took a timeout: {took:?}"
+    );
+    assert!(out.is_err(), "{out:?}");
+    assert_eq!(h.executed(), 0);
+    assert_eq!(unconfirmed(&h).len(), 1);
+    *h.anchor.hangs.lock().unwrap() = false;
+}
+
 #[tokio::test]
 async fn a_repeated_anchor_write_names_the_newest_anchored_record() {
     let h = H::new().await;

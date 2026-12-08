@@ -82,6 +82,9 @@ pub struct EngineOptions {
     pub max_file_bytes: u64,
     /// How often the audit head is published outside the log (DESIGN.md section 7); `None` never.
     pub publish_every: Option<Duration>,
+    /// How long one anchor operation may take, its read-back included (DESIGN.md section 7: five
+    /// seconds).
+    pub anchor_timeout: Duration,
 }
 
 impl EngineOptions {
@@ -97,6 +100,7 @@ impl EngineOptions {
             policy_source: "builtin".into(),
             max_file_bytes: guard_audit::writer::DEFAULT_MAX_FILE_BYTES,
             publish_every: Some(Duration::from_secs(300)),
+            anchor_timeout: guard_kube::ANCHOR_TIMEOUT,
         }
     }
 }
@@ -366,16 +370,36 @@ impl Engine {
         }
     }
 
+    /// Run one anchor operation, its read-back included, under the anchor timeout (DESIGN.md section 7).
+    async fn anchor_budget<T>(
+        &self,
+        op: impl std::future::Future<Output = Result<T, guard_kube::ClusterError>>,
+    ) -> Result<T, guard_kube::ClusterError> {
+        tokio::time::timeout(self.shell.opts.anchor_timeout, op)
+            .await
+            .unwrap_or(Err(guard_kube::ClusterError::Timeout))
+    }
+
+    /// Read the anchor, under the anchor timeout.
+    async fn anchor_read(&self) -> Result<Option<AnchorHead>, guard_kube::ClusterError> {
+        self.anchor_budget(self.shell.anchor.read()).await
+    }
+
     /// Write `head` to the anchor. A write without a definite answer counts only if a read-back then
-    /// finds the anchor naming `head` (DESIGN.md section 7).
+    /// finds the anchor naming `head` (DESIGN.md section 7). Write and read-back share one timeout.
     async fn anchor_write(&self, head: &AnchorHead) -> Result<(), guard_kube::ClusterError> {
-        let wrote = match self.shell.anchor.write(head).await {
-            Ok(()) => Ok(()),
-            Err(e) => match self.shell.anchor.read().await {
-                Ok(Some(h)) if h == *head => Ok(()),
-                _ => Err(e),
-            },
-        };
+        let anchor = &self.shell.anchor;
+        let wrote = self
+            .anchor_budget(async {
+                match anchor.write(head).await {
+                    Ok(()) => Ok(()),
+                    Err(e) => match anchor.read().await {
+                        Ok(Some(h)) if h == *head => Ok(()),
+                        _ => Err(e),
+                    },
+                }
+            })
+            .await;
         if wrote.is_ok() {
             self.note_anchored(Some(head.clone()));
         }
@@ -449,7 +473,7 @@ impl Engine {
             );
             return Ok(());
         }
-        let mut anchored = match self.shell.anchor.read().await {
+        let mut anchored = match self.anchor_read().await {
             Ok(h) => h,
             Err(e) => {
                 self.enter_recovery(
