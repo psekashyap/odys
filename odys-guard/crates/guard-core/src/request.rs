@@ -232,8 +232,122 @@ pub struct ValidatedRequest {
 /// names (no normalisation), `requester.id == principal`, `reason` on a known mutating action; then
 /// classifies action, kind, params and evidence for the kernel.
 pub fn validate(body: &Value, principal: &Principal) -> Result<ValidatedRequest, RequestError> {
-    let _ = (body, principal);
-    unimplemented!("lane checks: request validation")
+    // TEMP stand-in so the MCP lane can test against a mock engine; the checks lane replaces it.
+    let obj = body
+        .as_object()
+        .ok_or_else(|| RequestError::InvalidJson("not an object".into()))?;
+    let s = |k: &str| obj.get(k).and_then(Value::as_str).map(str::to_string);
+    if obj
+        .get("requester")
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_str)
+        != Some(principal.to_string().as_str())
+    {
+        return Err(RequestError::RequesterMismatch);
+    }
+    let action_s = s("action")
+        .ok_or_else(|| RequestError::Invalid(vec![FieldProblem::new("/action", "required")]))?;
+    let action = match ActionName::parse(&action_s) {
+        Some(name) => ActionSel::Known { name },
+        None => ActionSel::Unknown { name: action_s },
+    };
+    if let ActionSel::Known { name } = &action
+        && name.is_mutating()
+        && s("reason").is_none()
+    {
+        return Err(RequestError::Invalid(vec![FieldProblem::new(
+            "/reason", "required",
+        )]));
+    }
+    let target = match obj.get("target") {
+        None => TargetSel::None,
+        Some(t) => {
+            let ns = t
+                .get("namespace")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let kind = t
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let name = t
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            match TargetKind::parse(&kind) {
+                Some(kind) => TargetSel::Known {
+                    target: Target {
+                        namespace: ns,
+                        kind,
+                        name,
+                    },
+                },
+                None => TargetSel::UnsupportedKind {
+                    namespace: ns,
+                    kind,
+                    name,
+                },
+            }
+        }
+    };
+    let raw_params = obj
+        .get("params")
+        .cloned()
+        .unwrap_or(Value::Object(Default::default()));
+    let int = |k: &str| raw_params.get(k).and_then(Value::as_i64);
+    let params = match &action {
+        ActionSel::Unknown { .. } => Err(vec![]),
+        ActionSel::Known { name } => Ok(match name {
+            ActionName::Restart => Params::Restart,
+            ActionName::Scale => Params::Scale {
+                replicas: int("replicas").unwrap_or(-1),
+            },
+            ActionName::Rollback => Params::Rollback {
+                to_revision: int("to_revision"),
+            },
+            ActionName::DeletePod => Params::DeletePod {
+                grace_period_seconds: int("grace_period_seconds"),
+            },
+            ActionName::Cordon => Params::Cordon,
+            ActionName::Uncordon => Params::Uncordon,
+            ActionName::TerminateDbConnections => Params::TerminateDbConnections {
+                database: None,
+                user: None,
+                state: DbSessionState::default(),
+                min_duration_seconds: 60,
+                max_connections: 20,
+            },
+            ActionName::Status => Params::Status,
+            ActionName::ListPending => Params::ListPending,
+        }),
+    };
+    let evidence = match obj.get("evidence") {
+        None => EvidenceCheck::Missing,
+        Some(e) => match serde_json::from_value::<Evidence>(e.clone()) {
+            Ok(evidence) => EvidenceCheck::Valid { evidence },
+            Err(err) => EvidenceCheck::Invalid {
+                problems: vec![FieldProblem::new("/evidence", err.to_string())],
+            },
+        },
+    };
+    Ok(ValidatedRequest {
+        principal: principal.clone(),
+        action,
+        target,
+        params,
+        raw_params,
+        labels: RequesterLabels::default(),
+        reason: s("reason"),
+        evidence,
+        decision_ref: s("decision_ref"),
+        dry_run: obj
+            .get("options")
+            .and_then(|o| o.get("dry_run"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
 }
 
 /// `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
