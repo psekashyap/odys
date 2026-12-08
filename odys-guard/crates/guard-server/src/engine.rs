@@ -7,9 +7,12 @@
 //!   records are appended, fsynced, anchored and applied. Every record goes through it, so the kernel
 //!   state a step function read is the state its records are applied to.
 //! - the **action lock** (`Shell::action`, async) is held from a commit's fresh snapshot to its
-//!   `execution_result`: one mutation at a time. STOP, freezes and approvals take only the writer lock,
-//!   so `guard stop` is never queued behind a slow API call; a commit re-reads STOP under the writer lock
-//!   in the same step that writes `execution_started`.
+//!   `execution_result`: one mutation at a time. STOP and freezes take it too, so they are recorded
+//!   before a commit's last check or after its result, never in between (a wait bounded by the
+//!   snapshot, STOP-read and executor timeouts). Commits queued for the lock step aside while a STOP
+//!   or freeze waits for it. Approvals take only the writer lock.
+//! - `submit`, `decide`, STOP and freezes run in their own tasks: a client that disconnects cannot
+//!   leave an action half done.
 //! - the kernel itself sits in a `std` `RwLock` and is only written by `apply`, so views (`get`, `list`,
 //!   `status`) never wait for the cluster.
 
@@ -139,6 +142,10 @@ struct Shell {
     /// A `stop_set` whose anchor write failed: the ticker repeats the write until the anchor is at or
     /// past it (DESIGN.md section 7). Cleared by any later successful anchor write that reaches it.
     anchor_behind: std::sync::Mutex<Option<AnchorHead>>,
+    /// STOPs and freezes waiting for the action lock. A commit that gets the lock while one waits
+    /// steps aside, so the operator's record goes in right after the mutation in flight.
+    operator_waiting: AtomicU64,
+    operator_done: tokio::sync::Notify,
 }
 
 /// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
@@ -185,6 +192,8 @@ impl Engine {
             changed,
             counters: Counters::default(),
             anchor_behind: std::sync::Mutex::new(None),
+            operator_waiting: AtomicU64::new(0),
+            operator_done: tokio::sync::Notify::new(),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -288,6 +297,9 @@ impl Engine {
                 ));
             return Ok(());
         }
+        // Records written at start-up never go back in time: a newest record ahead of the wall clock
+        // (within the skew tolerated above) sets their time.
+        let now = guard_audit::reader::newest_ts(&contents.records).map_or(now, |n| now.max(n));
         let replayed = if contents.records.is_empty() {
             Ok(Kernel::new())
         } else {
@@ -392,7 +404,19 @@ impl Engine {
         for id in &plan.rejudge_worsened {
             let weak = Arc::downgrade(&self.shell);
             let id = id.clone();
-            tokio::spawn(Engine::rejudge_worsened(weak, id));
+            tokio::spawn(Engine::rejudge_worsened(weak, id, None));
+        }
+        for (orig, comp) in &plan.resume_compensation {
+            let weak = Arc::downgrade(&self.shell);
+            tokio::spawn(Engine::rejudge_worsened(
+                weak,
+                orig.clone(),
+                Some(comp.clone()),
+            ));
+        }
+        // A worsened change nobody can compensate any more: a human must look (DESIGN.md section 11).
+        for id in &plan.unresolved_worsened {
+            self.alert(AlertKind::CompensationBlocked, Some(id));
         }
         for id in &plan.commit_once {
             let e = self.clone();
@@ -790,8 +814,53 @@ impl Engine {
     }
 
     /// Step 6 to 8 under the action lock: fresh snapshot, commit, anchor, execute, result; then watch.
+    /// The action lock for a commit: yields to a STOP or freeze that is waiting for it.
+    async fn commit_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        loop {
+            let g = self.shell.action.lock().await;
+            if self.shell.operator_waiting.load(Ordering::SeqCst) == 0 {
+                return g;
+            }
+            let done = self.shell.operator_done.notified();
+            drop(g);
+            if self.shell.operator_waiting.load(Ordering::SeqCst) != 0 {
+                done.await;
+            }
+        }
+    }
+
+    /// Run an operator's STOP or freeze record under the action lock, ahead of queued commits, in a
+    /// task of its own (it is written even if the operator's client goes away).
+    async fn operator_step(
+        &self,
+        f: impl FnOnce(&Kernel, UnixMillis) -> Vec<RecordBody> + Send + 'static,
+    ) -> Result<Wrote, ApiError> {
+        struct Waiting(Arc<Shell>);
+        impl Drop for Waiting {
+            fn drop(&mut self) {
+                self.0.operator_waiting.fetch_sub(1, Ordering::SeqCst);
+                self.0.operator_done.notify_waiters();
+            }
+        }
+        let e = self.clone();
+        tokio::spawn(async move {
+            e.shell.operator_waiting.fetch_add(1, Ordering::SeqCst);
+            let _waiting = Waiting(e.shell.clone());
+            let _action = e.shell.action.lock().await;
+            let now = e.now();
+            e.step(|k| f(k, now)).await
+        })
+        .await
+        .map_err(|err| ApiError::Internal(format!("operator task failed: {err}")))?
+        .map_err(ApiError::from)
+    }
+
     async fn commit_path(&self, id: &str) -> Result<(), EngineError> {
-        let _action = self.shell.action.lock().await;
+        let _action = self.commit_lock().await;
+        // Unknown is refusal: no mutation goes out while the kernel may not match the log.
+        if let Some(why) = self.not_ready() {
+            return Err(EngineError::Other(format!("not ready: {why}")));
+        }
         let snapshot = match self.snapshot_for(id).await {
             Some(s) => s,
             None => SnapshotResult::Incomplete {
@@ -834,6 +903,9 @@ impl Engine {
                 Ok(())
             }
             Committed::Start { record, mutation } => {
+                if let Some(why) = self.not_ready() {
+                    return Err(EngineError::Other(format!("not ready: {why}")));
+                }
                 let wrote = self.write_locked(&mut w, vec![*record]).await?;
                 let now = self.now();
                 if wrote.anchor_failed {
@@ -850,7 +922,7 @@ impl Engine {
                     self.notify_action(EventKind::ActionFailed, id, None);
                     return Ok(());
                 }
-                // Release the writer lock while the API server answers: STOP must not queue behind it.
+                // Release the writer lock while the API server answers: views and submits go on.
                 // The action lock (held by the caller) keeps mutations one at a time.
                 drop(w);
                 let result = self.execute(id, &mutation).await;
@@ -989,7 +1061,20 @@ impl Engine {
         let now = self.now();
         self.step(|k| vec![k.compensation_received(original, &comp_id, now)])
             .await?;
-        let _action = self.shell.action.lock().await;
+        self.commit_compensation_path(original, &comp_id).await
+    }
+
+    /// Commit a received compensation: snapshot, STOP, the kernel's commit, then execute.
+    async fn commit_compensation_path(
+        &self,
+        original: &str,
+        comp_id: &str,
+    ) -> Result<(), EngineError> {
+        let comp_id = comp_id.to_string();
+        let _action = self.commit_lock().await;
+        if let Some(why) = self.not_ready() {
+            return Err(EngineError::Other(format!("not ready: {why}")));
+        }
         let snapshot = self
             .snapshot_for(&comp_id)
             .await
@@ -1016,12 +1101,18 @@ impl Engine {
     }
 
     /// After a restart: compensate only on a verdict computed again from live state (two samples ten
-    /// seconds apart) against the before-snapshot in `execution_started`.
-    async fn rejudge_worsened(weak: Weak<Shell>, id: String) {
+    /// seconds apart) against the before-snapshot in `execution_started`. `pending` is a compensation
+    /// that was received but not started before the restart: it is committed if the target is still
+    /// worse, and closed otherwise. Anything that cannot be re-judged raises an alert.
+    async fn rejudge_worsened(weak: Weak<Shell>, id: String, pending: Option<String>) {
         let Some(e) = Engine::upgrade(&weak) else {
             return;
         };
-        let Ok(Some(plan)) = e.with_kernel(|k| k.outcome_plan(&id)) else {
+        let plan = e.with_kernel(|k| k.outcome_plan(&id)).ok().flatten();
+        let Some(plan) = plan else {
+            e.abandon_compensation(pending.as_deref(), "cannot_rejudge")
+                .await;
+            e.alert(AlertKind::CompensationBlocked, Some(&id));
             return;
         };
         let interval = e.sample_interval();
@@ -1034,11 +1125,32 @@ impl Engine {
         let b = e.shell.cluster.sample(&plan.target).await.ok().flatten();
         let (verdict, _) = guard_core::verdict::judge(&plan.before, &[a, b], plan.desired_after);
         if verdict == Verdict::Worsened {
-            if let Err(err) = e.compensate(&id).await {
+            let done = match &pending {
+                Some(comp) => e.commit_compensation_path(&id, comp).await,
+                None => e.compensate(&id).await,
+            };
+            if let Err(err) = done {
                 tracing::error!(action = %id, error = %err, "compensation after restart failed");
+                e.alert(AlertKind::CompensationBlocked, Some(&id));
             }
         } else {
+            e.abandon_compensation(pending.as_deref(), "not_worsened_after_restart")
+                .await;
             e.alert(AlertKind::CompensationBlocked, Some(&id));
+        }
+    }
+
+    /// Close a compensation that recovery decided not to run (its original closes with it).
+    async fn abandon_compensation(&self, comp: Option<&str>, why: &str) {
+        let Some(comp) = comp else {
+            return;
+        };
+        let now = self.now();
+        if let Err(err) = self
+            .step(|k| vec![k.compensation_interrupted(comp, why, now)])
+            .await
+        {
+            tracing::error!(action = %comp, error = %err, "cannot close a compensation");
         }
     }
 
@@ -1151,6 +1263,48 @@ impl Engine {
         }
     }
 
+    /// An operator decision; on approval the commit follows.
+    async fn decide_inner(
+        &self,
+        operator: &Principal,
+        id: &str,
+        approve: bool,
+        shown_hash: &str,
+        message: Option<String>,
+    ) -> Result<ActionResource, ApiError> {
+        self.ready_check()?;
+        let mut w = self.shell.writer.lock().await;
+        let now = self.now();
+        let decided = self.with_kernel(|k| {
+            k.decide(id, operator, approve, shown_hash, message.as_deref(), now)
+        })?;
+        match decided {
+            Err(refused) => {
+                let body = self.with_kernel(|k| k.decide_rejected(id, operator, &refused, now))?;
+                self.write_locked(&mut w, vec![body]).await?;
+                Err(refusal(&refused))
+            }
+            Ok(body) => {
+                let wrote = self.write_locked(&mut w, vec![body]).await?;
+                drop(w);
+                if wrote.anchor_failed && approve {
+                    return Err(ApiError::Refused {
+                        code: "anchor_unavailable".into(),
+                        message: "the approval could not be anchored; the request stays pending"
+                            .into(),
+                    });
+                }
+                self.notify_action(EventKind::ApprovalDecided, id, Some(operator));
+                if approve {
+                    self.commit_path(id).await?;
+                }
+                let r = self.resource_or_404(id)?;
+                self.count_status(&r);
+                Ok(r)
+            }
+        }
+    }
+
     fn resource_or_404(&self, id: &str) -> Result<ActionResource, ApiError> {
         self.with_kernel(|k| k.resource(id))?
             .ok_or(ApiError::NotFound)
@@ -1241,6 +1395,50 @@ impl Engine {
 }
 
 /// Records that grant something and are voided when their anchor write fails.
+/// `GET /v1/policy` (API.md section 15): the policy as it applies to `principal`. Only the caller's
+/// own tiers and namespaces; no other requesters, databases, freezes or STOP settings.
+fn effective_policy(
+    p: &Policy,
+    principal: &Principal,
+    floor: Mode,
+    policy_sha256: Option<&str>,
+) -> Value {
+    let me = p.requester(&principal.to_string());
+    let mode = if floor > p.mode { floor } else { p.mode };
+    let namespaces: Vec<&String> = p
+        .namespaces
+        .allow
+        .iter()
+        .filter(|n| me.is_some_and(|r| r.namespaces.matches(n)))
+        .collect();
+    let mut actions = serde_json::Map::new();
+    if let Value::Object(all) = serde_json::to_value(&p.actions).unwrap_or(Value::Null) {
+        for (name, mut settings) in all {
+            let tier = settings
+                .get("tier")
+                .and_then(Value::as_str)
+                .unwrap_or("deny");
+            let tier = match me {
+                None => "deny",
+                Some(r) if !r.actions.matches(&name) => "deny",
+                Some(r) if r.always_require_approval && tier == "auto" => "approval",
+                Some(_) => tier,
+            }
+            .to_string();
+            if let Value::Object(m) = &mut settings {
+                m.insert("tier".into(), Value::String(tier));
+            }
+            actions.insert(name, settings);
+        }
+    }
+    json!({
+        "mode": mode.as_str(),
+        "namespaces": namespaces,
+        "actions": actions,
+        "policy_sha256": policy_sha256,
+    })
+}
+
 fn is_grant(rec: &Record) -> bool {
     match rec.ty {
         RecordType::StopCleared | RecordType::FreezeCleared => true,
@@ -1276,7 +1474,12 @@ impl GuardApi for Engine {
         req: ValidatedRequest,
         idempotency_key: Option<String>,
     ) -> Result<Submitted, ApiError> {
-        self.submit_inner(req, idempotency_key).await
+        // A client that disconnects drops this future; the submission (and any mutation it starts)
+        // still runs to its result, outcome watch and compensation.
+        let e = self.clone();
+        tokio::spawn(async move { e.submit_inner(req, idempotency_key).await })
+            .await
+            .map_err(|err| ApiError::Internal(format!("submission task failed: {err}")))?
     }
 
     async fn record_rejection(&self, principal: &Principal, code: &str, body: &[u8]) {
@@ -1290,12 +1493,13 @@ impl GuardApi for Engine {
             body_sha256: guard_audit::sha256_tagged(body),
             detail: None,
         };
-        let rec = RecordBody::new(
-            RecordType::RequestRejected,
-            now,
-            serde_json::to_value(data).unwrap_or(Value::Null),
-        );
-        if let Err(e) = self.step(|_| vec![rec]).await {
+        let data = serde_json::to_value(data).unwrap_or(Value::Null);
+        // The time is taken under the writer lock and never before the newest record.
+        let rec = |k: &Kernel| {
+            let t = self.now().max(now).max(k.state().high_ts);
+            vec![RecordBody::new(RecordType::RequestRejected, t, data)]
+        };
+        if let Err(e) = self.step(rec).await {
             tracing::error!(error = %e, "cannot record a rejection");
         }
     }
@@ -1333,13 +1537,11 @@ impl GuardApi for Engine {
         Ok(self.with_kernel(|k| k.list(principal, &filter))?)
     }
 
-    async fn policy_view(&self, _principal: &Principal) -> Result<Value, ApiError> {
+    async fn policy_view(&self, principal: &Principal) -> Result<Value, ApiError> {
+        let floor = self.shell.opts.mode_floor;
         let v = self.with_kernel(|k| {
             k.state().policy.as_ref().map(|p| {
-                json!({
-                    "policy_sha256": k.state().policy_sha256,
-                    "policy": serde_json::to_value(p.as_ref()).unwrap_or(Value::Null),
-                })
+                effective_policy(p, principal, floor, Some(k.state().policy_sha256.as_str()))
             })
         })?;
         v.ok_or_else(|| ApiError::NotReady("no policy loaded".into()))
@@ -1388,37 +1590,15 @@ impl GuardApi for Engine {
         shown_hash: &str,
         message: Option<String>,
     ) -> Result<ActionResource, ApiError> {
-        self.ready_check()?;
-        let mut w = self.shell.writer.lock().await;
-        let now = self.now();
-        let decided = self.with_kernel(|k| {
-            k.decide(id, operator, approve, shown_hash, message.as_deref(), now)
-        })?;
-        match decided {
-            Err(refused) => {
-                let body = self.with_kernel(|k| k.decide_rejected(id, operator, &refused, now))?;
-                self.write_locked(&mut w, vec![body]).await?;
-                Err(refusal(&refused))
-            }
-            Ok(body) => {
-                let wrote = self.write_locked(&mut w, vec![body]).await?;
-                drop(w);
-                if wrote.anchor_failed && approve {
-                    return Err(ApiError::Refused {
-                        code: "anchor_unavailable".into(),
-                        message: "the approval could not be anchored; the request stays pending"
-                            .into(),
-                    });
-                }
-                self.notify_action(EventKind::ApprovalDecided, id, Some(operator));
-                if approve {
-                    self.commit_path(id).await?;
-                }
-                let r = self.resource_or_404(id)?;
-                self.count_status(&r);
-                Ok(r)
-            }
-        }
+        // Like submit: an approval runs to its result even if the operator's client goes away.
+        let e = self.clone();
+        let (operator, id, shown_hash) = (operator.clone(), id.to_string(), shown_hash.to_string());
+        tokio::spawn(async move {
+            e.decide_inner(&operator, &id, approve, &shown_hash, message)
+                .await
+        })
+        .await
+        .map_err(|err| ApiError::Internal(format!("decision task failed: {err}")))?
     }
 
     async fn stop(
@@ -1427,9 +1607,13 @@ impl GuardApi for Engine {
         message: Option<String>,
     ) -> Result<GuardStatus, ApiError> {
         Self::operator_only(operator)?;
-        let now = self.now();
-        self.step(|k| vec![k.stop_set(operator, message.as_deref(), now)])
+        // STOP takes the action lock: it is recorded either before a commit's last check or after
+        // the mutation's result, never between them (DESIGN.md section 4). Run in its own task so
+        // the record is written even if the operator's client goes away while it waits.
+        let op = operator.clone();
+        self.operator_step(move |k, now| vec![k.stop_set(&op, message.as_deref(), now)])
             .await?;
+        let now = self.now();
         self.shell
             .notify
             .notify(NotificationEvent::about_guard(EventKind::StopSet, now).by(operator));
@@ -1460,10 +1644,13 @@ impl GuardApi for Engine {
         message: Option<String>,
     ) -> Result<GuardStatus, ApiError> {
         Self::operator_only(operator)?;
+        let op = operator.clone();
+        self.operator_step(move |k, now| {
+            let until = now.saturating_add(duration);
+            vec![k.freeze_set(&op, until, message.as_deref(), now)]
+        })
+        .await?;
         let now = self.now();
-        let until = now.saturating_add(duration);
-        self.step(|k| vec![k.freeze_set(operator, until, message.as_deref(), now)])
-            .await?;
         self.shell
             .notify
             .notify(NotificationEvent::about_guard(EventKind::FreezeSet, now).by(operator));

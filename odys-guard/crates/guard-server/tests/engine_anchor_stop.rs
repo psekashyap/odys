@@ -129,7 +129,7 @@ async fn restrictions_stand_and_grants_fail_when_the_anchor_fails() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn stop_during_a_slow_execution_is_not_queued_and_the_next_commit_sees_it() {
+async fn stop_during_a_slow_execution_waits_for_it_and_goes_ahead_of_queued_commits() {
     let h = H::new().await;
     h.cluster.st().add_deployment(NS, "api", 2);
     make_sick(&h.cluster, "api");
@@ -166,15 +166,34 @@ async fn stop_during_a_slow_execution_is_not_queued_and_the_next_commit_sees_it(
         api_decision.data
     );
 
-    let t0 = Instant::now();
-    let st = tokio::time::timeout(Duration::from_millis(500), h.engine.stop(&operator(), None))
+    // STOP waits for the mutation in flight (DESIGN.md section 4), and goes in ahead of the
+    // queued commit.
+    let st = tokio::time::timeout(Duration::from_secs(10), h.engine.stop(&operator(), None))
         .await
-        .expect("STOP is not queued behind the action lock")
+        .expect("STOP waits only for the mutation in flight")
         .unwrap();
     assert!(st.stop);
-    assert!(t0.elapsed() < Duration::from_millis(500));
-    assert!(!slow.is_finished(), "the slow execution is still in flight");
-
+    assert!(
+        slow.is_finished()
+            || h.records()
+                .iter()
+                .any(|r| r.ty == RecordType::ExecutionResult)
+    );
+    let recs = h.records();
+    let result_seq = recs
+        .iter()
+        .find(|r| r.ty == RecordType::ExecutionResult && r.action_id == started.action_id)
+        .expect("the result of the mutation in flight is recorded before STOP returns")
+        .seq;
+    let stop_seq = recs
+        .iter()
+        .find(|r| r.ty == RecordType::StopSet)
+        .unwrap()
+        .seq;
+    assert!(
+        stop_seq > result_seq,
+        "STOP never falls between a check and its mutation"
+    );
     // The request already sent is not recalled.
     let first = slow.await.unwrap().unwrap().resource;
     assert_status(&first, Status::Executed);
@@ -203,5 +222,28 @@ async fn a_stop_whose_anchor_write_failed_is_anchored_once_the_anchor_works() {
         h.head().is_some_and(|a| a.seq >= stop.seq)
     })
     .await;
+    h.verify().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_disconnects_mid_execution_does_not_strand_the_action() {
+    let h = H::new().await;
+    h.cluster
+        .st()
+        .fail_next(FakeOp::Execute, Fault::Slow(Duration::from_millis(800)));
+    let engine = h.engine.clone();
+    let req = h.req(&agent(), h.body(&agent(), "restart", "web", json!({})));
+    let call = tokio::spawn(async move { engine.submit(req, None).await });
+    let started = wait_record(&h, RecordType::ExecutionStarted).await;
+    // The HTTP handler's future is dropped when the client goes away.
+    call.abort();
+    let result = wait_record_of(
+        &h,
+        RecordType::ExecutionResult,
+        started.action_id.as_deref(),
+    )
+    .await;
+    assert_eq!(result.action_id, started.action_id);
+    assert_eq!(h.executed(), 1);
     h.verify().await;
 }

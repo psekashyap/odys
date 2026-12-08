@@ -241,3 +241,32 @@ async fn parallel_submits_on_one_target_execute_at_most_once() {
     assert_eq!(h.executed(), 1);
     h.verify().await;
 }
+
+const SCOPED: &str = r#"apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+namespaces:
+  allow: [shop, billing]
+requesters:
+  - id: "agent:bot"
+    actions: [restart, scale]
+    namespaces: [shop]
+    always_require_approval: true
+  - id: "agent:other"
+"#;
+
+#[tokio::test]
+async fn the_policy_view_is_the_callers_own() {
+    let h = H::with_policy(SCOPED).await;
+    let v = h.engine.policy_view(&agent()).await.unwrap();
+    assert_eq!(v["namespaces"], json!(["shop"]));
+    assert_eq!(v["actions"]["restart"]["tier"], "approval");
+    assert_eq!(v["actions"]["rollback"]["tier"], "deny");
+    assert!(v["policy_sha256"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(v["mode"].is_string());
+    let text = v.to_string();
+    assert!(!text.contains("agent:other"), "no other requesters: {text}");
+    assert!(v.get("requesters").is_none() && v.get("databases").is_none());
+    let o = h.engine.policy_view(&other_agent()).await.unwrap();
+    assert_eq!(o["namespaces"], json!(["shop", "billing"]));
+    assert_eq!(o["actions"]["restart"]["tier"], "auto");
+}
