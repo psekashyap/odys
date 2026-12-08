@@ -729,6 +729,7 @@ async fn admin_self_check_reports_broad_permissions() {
 async fn configmap_anchor_with_least_privilege() {
     use guard_audit::AnchorHead;
     use guard_kube::Anchor;
+    use guard_kube::anchor::{StoreError, write_forward};
     use guard_kube::kube_cluster::ConfigMapAnchor;
     if !enabled() {
         return;
@@ -777,11 +778,34 @@ async fn configmap_anchor_with_least_privilege() {
             &format!(r#"{{"data":{data}}}"#),
         ])
     };
-    patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'd').hash));
-    assert!(a.write(&h(6, 'e')).await.is_err());
-    a.write(&h(10, 'f'))
+    // The update lands between Guard's GET and its PUT, so the PUT carries a stale resourceVersion
+    // and the API server answers 409.
+    let racing = Racing {
+        inner: &a,
+        before_put: std::sync::Mutex::new(Some(Box::new(|| {
+            patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'd').hash));
+        }))),
+        puts: std::sync::Mutex::new(Vec::new()),
+    };
+    assert!(write_forward(&racing, &h(6, 'e')).await.is_err());
+    assert_eq!(
+        racing.puts.lock().unwrap().as_slice(),
+        &[Err(StoreError::Conflict)],
+        "the stale PUT is a conflict, and the re-read stops below the anchor"
+    );
+    assert_eq!(a.read().await, Ok(Some(h(9, 'd'))));
+    *racing.before_put.lock().unwrap() = Some(Box::new(|| {
+        patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'x').hash));
+    }));
+    racing.puts.lock().unwrap().clear();
+    write_forward(&racing, &h(10, 'f'))
         .await
         .expect("forward after a conflict");
+    assert_eq!(
+        racing.puts.lock().unwrap().as_slice(),
+        &[Err(StoreError::Conflict), Ok(())],
+        "a conflict re-reads and writes again"
+    );
     assert_eq!(a.read().await, Ok(Some(h(10, 'f'))));
     let kept = k(&[
         "-n",
@@ -807,4 +831,36 @@ async fn configmap_anchor_with_least_privilege() {
     k(&["-n", &guard.0, "delete", "configmap", "guard-anchor"]);
     assert!(a.read().await.is_err());
     assert!(a.write(&h(12, 'g')).await.is_err());
+}
+
+/// An anchor store that runs `before_put` once, between the protocol's read and its first write, and
+/// records how each write ended.
+struct Racing<'a> {
+    inner: &'a guard_kube::kube_cluster::ConfigMapAnchor,
+    before_put: std::sync::Mutex<Option<Box<dyn FnOnce() + Send + 'a>>>,
+    puts: std::sync::Mutex<Vec<Result<(), guard_kube::anchor::StoreError>>>,
+}
+
+#[async_trait::async_trait]
+impl guard_kube::anchor::AnchorStore for Racing<'_> {
+    async fn get(&self) -> Result<guard_kube::anchor::Stored, guard_kube::anchor::StoreError> {
+        self.inner.get().await
+    }
+
+    async fn replace(
+        &self,
+        data: std::collections::BTreeMap<String, String>,
+        resource_version: &str,
+    ) -> Result<String, guard_kube::anchor::StoreError> {
+        let hook = self.before_put.lock().unwrap().take();
+        if let Some(f) = hook {
+            f();
+        }
+        let r = self.inner.replace(data, resource_version).await;
+        self.puts
+            .lock()
+            .unwrap()
+            .push(r.as_ref().map(|_| ()).map_err(Clone::clone));
+        r
+    }
 }

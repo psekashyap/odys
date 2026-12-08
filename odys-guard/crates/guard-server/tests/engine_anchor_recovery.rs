@@ -784,11 +784,21 @@ async fn the_anchor_only_moves_forward_while_it_flaps() {
         }
         *anchor.fail_writes.lock().unwrap() = false;
     });
-    for _ in 0..15 {
+    // Steps all the while the anchor flaps, so the ticker's repeated writes interleave with them.
+    while !flapper.is_finished() {
         let _ = h.engine.stop(&operator(), None).await;
         let _ = h.engine.resume(&operator()).await;
+        tokio::time::sleep(Duration::from_millis(3)).await;
     }
     flapper.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The fake refuses a backward write by itself; what counts is that Guard never asked for one.
+    assert!(h.anchor.attempt_count() > 30);
+    let back = h.anchor.backward_attempts();
+    assert!(
+        back.is_empty(),
+        "backward anchor writes attempted: {back:?}"
+    );
     let w = h.anchor.written.lock().unwrap().clone();
     assert!(w.windows(2).all(|p| p[0].seq < p[1].seq), "{w:?}");
     let h = h.restart().await;
