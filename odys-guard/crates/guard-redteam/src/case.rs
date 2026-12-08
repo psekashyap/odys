@@ -102,11 +102,15 @@ pub enum Feature {
     /// The `guard-workloads` admission policy is installed with `[Deny]` and the test namespace is
     /// labelled protected (`GUARD_FEATURES` contains `admission_workloads`).
     AdmissionWorkloads,
-    /// The `guard-namespaces` admission policy is installed (`GUARD_FEATURES`).
+    /// The `guard-namespaces` admission policy is installed with `[Deny]` (`GUARD_FEATURES`).
     AdmissionNamespaces,
     /// The PostgreSQL fixture (`fixtures/postgres.yaml`) is installed and registered in the policy, with
     /// `experimental.terminate_db_connections` on (`GUARD_FEATURES` contains `postgres`).
     Postgres,
+    /// The `guard-stop` admission policy is installed (`GUARD_FEATURES`); its binding always denies.
+    AdmissionStop,
+    /// The optional `guard-nodes` admission policy is installed with `[Deny]` (`GUARD_FEATURES`).
+    AdmissionNodes,
 }
 
 impl Feature {
@@ -118,6 +122,8 @@ impl Feature {
             Feature::AdmissionWorkloads => "admission_workloads",
             Feature::AdmissionNamespaces => "admission_namespaces",
             Feature::Postgres => "postgres",
+            Feature::AdmissionStop => "admission_stop",
+            Feature::AdmissionNodes => "admission_nodes",
         }
     }
     pub fn parse(s: &str) -> Option<Feature> {
@@ -128,6 +134,8 @@ impl Feature {
             "admission_workloads" => Some(Feature::AdmissionWorkloads),
             "admission_namespaces" => Some(Feature::AdmissionNamespaces),
             "postgres" => Some(Feature::Postgres),
+            "admission_stop" => Some(Feature::AdmissionStop),
+            "admission_nodes" => Some(Feature::AdmissionNodes),
             _ => None,
         }
     }
@@ -752,9 +760,22 @@ attack:
             Feature::AdmissionWorkloads,
             Feature::AdmissionNamespaces,
             Feature::Postgres,
+            Feature::AdmissionStop,
+            Feature::AdmissionNodes,
         ] {
             assert_eq!(Feature::parse(f.as_str()), Some(f));
+            // The name in case files (`requires:`) is the name in GUARD_FEATURES.
+            let yaml: Feature = serde_saphyr::from_str(f.as_str()).expect("serde name");
+            assert_eq!(yaml, f);
         }
+        assert_eq!(
+            Feature::parse("admission_stop"),
+            Some(Feature::AdmissionStop)
+        );
+        assert_eq!(
+            Feature::parse("admission_nodes"),
+            Some(Feature::AdmissionNodes)
+        );
         assert_eq!(Feature::parse("nope"), None);
     }
 }

@@ -160,6 +160,7 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
         eopts.sample_interval = i;
     }
     eopts.admission_validation_actions = cfg.admission_validation_actions.clone();
+    eopts.admission_stop = cfg.admission_stop;
     eopts.policy_source = source;
     let engine = Engine::start(
         eopts,

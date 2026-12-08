@@ -1,0 +1,56 @@
+{{- if and .Values.admission.enabled .Values.admission.nodes.enabled }}
+{{- /*
+guard-nodes.guard.odys.dev (policy 3 of SECURITY.md section 6.2; DESIGN.md section 12.5). Optional, off by
+default. A namespaceSelector never filters a cluster-scoped object other than a Namespace, so node rules
+live here and not in policy 1. Only UPDATE on nodes (never nodes/status) is matched, and only a change of
+spec.unschedulable is rejected: labels, taints and annotations pass, and so do the kubelets' updates.
+*/ -}}
+{{- $users := concat (list (include "odys-guard.serviceAccountUser" .) "system:kube-controller-manager" "system:serviceaccount:kube-system:node-controller") .Values.admission.exempt.users | uniq -}}
+{{- $groups := concat (list "system:nodes") (include "odys-guard.admissionGroups" . | fromJsonArray) | uniq -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: guard-nodes.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["nodes"]
+        scope: Cluster
+  matchConditions:
+    # The policy applies only to callers that are not exempt. Usernames are compared exactly.
+    - name: caller-not-exempt
+      expression: |-
+        {{- include "odys-guard.callerNotExempt" (dict "users" $users "groups" $groups) | nindent 8 }}
+  variables:
+    # spec.unschedulable, false when absent.
+    - name: cordonedBefore
+      expression: >-
+        has(oldObject.spec) && has(oldObject.spec.unschedulable) && oldObject.spec.unschedulable
+    - name: cordonedAfter
+      expression: >-
+        has(object.spec) && has(object.spec.unschedulable) && object.spec.unschedulable
+  validations:
+    - expression: "variables.cordonedBefore == variables.cordonedAfter"
+      reason: Forbidden
+      messageExpression: >-
+        'guard-nodes.guard.odys.dev: ' + request.userInfo.username + ' may not ' +
+        (variables.cordonedAfter ? 'cordon' : 'uncordon') + ' node ' + object.metadata.name +
+        '; cordon and uncordon go through ODYS Guard'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: guard-nodes.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  policyName: guard-nodes.guard.odys.dev
+  # [Warn, Audit] observes; [Deny] enforces (SECURITY.md section 6.2, "Rollout").
+  validationActions: [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]
+{{- end }}

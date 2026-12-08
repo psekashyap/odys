@@ -1400,20 +1400,21 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
 
 | chart value | default | effect |
 |---|---|---|
-| `admission.enabled` | `true` | Installs the policies and their bindings. |
+| `admission.enabled` | `true` | Installs the policies and their bindings; `false` installs none of them. |
+| `admission.workloads.enabled`, `admission.namespaces.enabled`, `admission.stop.enabled` | `true` | One switch per policy, so that any one of them can be left out. |
 | `admission.validationActions` | `[Warn, Audit]` | What the bindings of the first three policies do. With the default they only observe and reject nothing. The `guard-stop` binding is always `validationActions: [Deny]`, whatever this value says: it matches only Guard's own ServiceAccount, so there is nothing to observe first, and STOP at the API server must work on a fresh install. The kind quickstart and the demo set `[Deny]`. Guard's start-up log and `guard status` say plainly when the policies are only observing. |
 | `admission.matchExec` | `true` | `guard-workloads` matches exec, attach, portforward and ephemeralcontainers. |
 | `admission.matchEvictions` | `false` | `guard-workloads` matches CREATE on `pods/eviction`. |
 | `admission.nodes.enabled` | `false` | Installs `guard-nodes` (policy 3). |
-| `admission.extraResources` | `[]` | More resources for `guard-workloads` to match (SECURITY.md section 6.3). |
+| `admission.extraResources` | `[]` | More resources for `guard-workloads` to match (SECURITY.md section 6.3). `guard-stop` never takes them: it has no namespace selector, and an extra ConfigMap or Event rule would stop Guard's anchor writes during STOP. |
 | `admission.exempt.users`, `admission.exempt.groups` | empty | The operator's exemptions, added to the built-in lists. |
 
 | policy | where it applies | what it rejects |
 |---|---|---|
 | `guard-workloads.guard.odys.dev` | Namespaces labelled `guard.odys.dev/protected: "true"`, selected by the binding's `namespaceSelector`; `scope: Namespaced`. | For non-exempt callers. In `apps`: CREATE, UPDATE and DELETE on `deployments`, `statefulsets`, `daemonsets`, `replicasets`, `deployments/scale`, `statefulsets/scale`, `replicasets/scale`. In core: DELETE on `pods`; with `admission.matchExec`, CONNECT on `pods/exec`, `pods/attach`, `pods/portforward` and UPDATE on `pods/ephemeralcontainers`; with `admission.matchEvictions`, CREATE on `pods/eviction`. |
-| `guard-namespaces.guard.odys.dev` | `namespaces` UPDATE and DELETE; `scope: Cluster`; no selector. | For non-exempt callers: deleting a namespace whose stored object carries the protected label, and an update that removes or changes that label. |
+| `guard-namespaces.guard.odys.dev` | `namespaces` UPDATE and DELETE, `namespaces/status` and `namespaces/finalize` UPDATE; `scope: Cluster`; no selector. | For non-exempt callers: deleting a namespace whose stored object carries the protected label, and an update that removes or changes that label. |
 | `guard-nodes.guard.odys.dev` (with `admission.nodes.enabled`) | `nodes` UPDATE. | For non-exempt callers: a change of `spec.unschedulable`, and nothing else. |
-| `guard-stop.guard.odys.dev` | The workload policy's resource list, CREATE on `pods/eviction` whatever `admission.matchEvictions` says (Guard's own `delete_pod` is an eviction), and `nodes` UPDATE; in every namespace, not only labelled ones. | Every such write by Guard's own ServiceAccount while the STOP ConfigMap (`guard-stop` in Guard's namespace) exists. It does not cover `terminate_db_connections`, which is not a Kubernetes write; only Guard's own latch stops that. |
+| `guard-stop.guard.odys.dev` | The workload policy's built-in resource list (not `admission.extraResources`), CREATE on `pods/eviction` whatever `admission.matchEvictions` says (Guard's own `delete_pod` is an eviction), and `nodes` UPDATE; in every namespace, not only labelled ones. | Every such write by Guard's own ServiceAccount while the STOP ConfigMap (`guard-stop` in Guard's namespace) exists. It does not cover `terminate_db_connections`, which is not a Kubernetes write; only Guard's own latch stops that. |
 
 The facts the policies are built on, which SECURITY.md section 6.2 sets out with the reasoning:
 
@@ -1445,32 +1446,51 @@ The facts the policies are built on, which SECURITY.md section 6.2 sets out with
   operator's list (autoscalers, upgrade machinery).
 - `guard-stop` uses `paramKind` ConfigMap. Its binding's `paramRef` names the STOP ConfigMap with
   `parameterNotFoundAction: Allow`; its one match condition is that the caller is Guard's
-  ServiceAccount; its validation is `false`. The ConfigMap's existence is the signal and its content is
+  ServiceAccount; its validation is `false`. The `paramRef` names Guard's namespace explicitly: without
+  it the parameter of a namespaced request would be looked up in the request's own namespace and STOP
+  would never engage elsewhere. The ConfigMap's existence is the signal and its content is
   ignored. Guard holds only `get` on it; a human creates it with kubectl. So anyone who may create
   ConfigMaps in Guard's namespace can engage STOP, and anyone who may delete them there can lift the
-  API-server part: one more reason that namespace is for administrators only. Two things here are
-  design, to be confirmed on kind at checkpoint (c): that the binding allows while the ConfigMap is
-  absent, for the cluster-scoped node rule too, and how long a change of the ConfigMap takes to reach
-  the API server's policy evaluation (a short delay is expected). A write of Guard's that the policy
-  refuses before Guard's own latch has seen the ConfigMap ends `failed` with `execution_forbidden`
-  (section 8); a ConfigMap Guard cannot read counts as STOP engaged (section 4).
+  API-server part: one more reason that namespace is for administrators only. Shown on kind v1.37
+  (`tests/e2e/tests/lane_b.rs`): while the ConfigMap is absent the binding allows, for the
+  cluster-scoped node rule too; the refusal began about 0.1 s after the ConfigMap was created and ended
+  about as fast after it was deleted. A write of Guard's that the policy refuses before Guard's own
+  latch has seen the ConfigMap ends `failed` with `execution_forbidden` (section 8; engine test
+  `engine_stop_admission.rs`); a ConfigMap Guard cannot read counts as STOP engaged (section 4).
+  ConfigMaps and Events are never matched, so Guard's anchor writes and Events go on during STOP and the
+  STOP ConfigMap itself can always be deleted. `admission.extraResources` is therefore not shared with
+  `guard-stop` (chart test `stop_shares_the_built_in_rules_but_never_the_extra_resources`).
+- The API server's Namespace status and finalize strategies reset only `spec` and `status`
+  respectively, so a write to `namespaces/status` or `namespaces/finalize` carries its
+  `metadata.labels` through. `guard-namespaces` matches UPDATE on both; the namespace controller,
+  which writes them while it empties a namespace, is exempt by name.
 - Admission sees the impersonated identity, and it runs for `dryRun=All` requests too. Nothing in the
-  policy plugin exempts `system:masters` (an inference from the code, to be confirmed on kind).
+  policy plugin exempts `system:masters`: on kind a client certificate in that group (kubeadm's
+  `super-admin.conf`) is refused like any other caller. The user of the kubeconfig kind exports,
+  `kubernetes-admin`, is in `kubeadm:cluster-admins`, not `system:masters`; the tests use both.
 - API-created admission policies cannot match ValidatingAdmissionPolicy or
   ValidatingAdmissionPolicyBinding objects, and webhooks cannot either. Whoever may write
   `admissionregistration.k8s.io` can remove these policies. Only manifest-based admission control
   (files on the API server, beta in Kubernetes 1.37, self-managed control planes) can protect them; that
   is out of scope for v0.1 and is the named hardening path.
 
-*What is proven and what is a sketch.* None of these policies has run yet. All four are design sketches
-until the kind end-to-end tests at checkpoint (c) pass, and `guard-namespaces` in particular: its CEL
-has to tell a label removal from other namespace updates and must not stop the namespace controller.
+*What is proven and what is a sketch.* All four run in the kind suites with `[Deny]`
+(`tests/e2e/tests/lane_b.rs`, the red-team cases that require `admission_*`), on Kubernetes v1.37
+only. `guard-namespaces` tells a label removal or change from other namespace updates (an unrelated
+label passes), and the namespace controller empties a protected namespace that an exempt identity
+deleted (about 10 s on kind). `guard-nodes` refuses a cordon or uncordon by the administrators and lets
+a label change and the exempt identities through, and the nodes stay Ready. `guard-stop` is described
+above. What is not shown: the audit annotation key below, and the exemption lists on managed control
+planes (section 17).
 
 *Rollout and observation.* The chart installs with `admission.validationActions: [Warn, Audit]` for the
 first three policies; `guard-stop` denies from the start. Label
 one namespace and read the API server audit log over a soak period: a would-be rejection appears there
 as an audit annotation, expected under the key `validation.policy.admission.k8s.io/validation_failure`
-(the key's exact spelling is to be confirmed on kind at checkpoint (c)). Add the legitimate identities
+(the key's exact spelling is not confirmed: the kind cluster of the tests runs without an API server
+audit log). On kind, a `[Warn, Audit]` binding's would-be rejection reaches the client as a
+`Warning: Validation failed for ValidatingAdmissionPolicy '<policy>' with binding '<binding>': <message>`
+header, and the write goes through. Add the legitimate identities
 to the exemptions, then switch to `[Deny]`. Guard has no command that summarises the would-be
 rejections; the API server audit log is the source. `guard status` only reports which mode the chart
 set.
@@ -1621,8 +1641,9 @@ Notes on these choices:
   mode stricter (POLICY.md section 4). An invalid server configuration, like an invalid policy file
   or a `--strict-rbac` failure, makes `guard serve` exit non-zero at start; recovery mode (section 7)
   is only for the log and its anchor. The chart also tells Guard the value of
-  `admission.validationActions`, which is how `guard status` can report it without any permission to
-  read admission objects.
+  `admission.validationActions` (when one of the first three policies is installed) and whether
+  `guard-stop` is installed (`admission_stop`), which is how `guard status` can report both without any
+  permission to read admission objects.
 - **Supported Kubernetes.** 1.33 and later. kube 5.x states 1.33 as its minimum, and k8s-openapi 0.29
   offers the features `v1_33` to `v1_37`. ValidatingAdmissionPolicy has been GA in
   `admissionregistration.k8s.io/v1` since 1.30, so the admission policies need nothing newer. v0.1 CI
@@ -1808,6 +1829,14 @@ and no `pods/exec` permission. An execution interrupted by a restart, and failur
 covered on the fake cluster (`crates/guard-server/tests/engine_database.rs`) and against a scripted
 PostgreSQL server (`crates/guard-kube/tests/postgres.rs`), not on kind.
 
+Lane B status: the chart ships `guard-namespaces`, `guard-nodes` (behind `admission.nodes.enabled`,
+default `false`) and `guard-stop` beside `guard-workloads` (templates `admission-*.yaml`; plain
+manifests in `deploy/admission/`, regenerated and checked by `generate.sh`). The defaults are those of
+section 12.5: the first three observe with `[Warn, Audit]`, `guard-stop` always denies and is on. The
+kind fixtures enforce all four (`tests/e2e/tests/lane_b.rs`, red-team features `admission_namespaces`,
+`admission_stop`, `admission_nodes`). `guard-stop` matches Guard's ServiceAccount only, as section 12.5
+says; it does not freeze other identities' writes.
+
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
 | lane | content |
@@ -1859,12 +1888,9 @@ Kubernetes version, a musl build and the image; arm64 best effort.
      stale, on `scale` and on nodes;
    - that `metadata.generation` moves only on spec changes for the three workload kinds, which the pin
      of section 8 relies on (stated from the API convention, not yet observed);
-   - the four admission policies, and `guard-namespaces` first (section 12.5), including that
-     `system:masters` is not exempt;
-   - for `guard-stop`: that `parameterNotFoundAction: Allow` lets Guard's writes through while the
-     ConfigMap is absent, for the cluster-scoped node rule too, and how long a change of the ConfigMap
-     takes to show (section 12.5);
-   - the key of the audit annotation that marks a would-be rejection (section 12.5);
+   - the key of the audit annotation that marks a would-be rejection (section 12.5); the four admission
+     policies themselves, `system:masters` not being exempt, and `guard-stop`'s behaviour while its
+     ConfigMap is absent and the delay of a change are confirmed on kind (Lane B, section 16.1);
    - the start-up self-check: that the reviews of section 8 report what the design expects of them;
    - that a Helm upgrade leaves the data of `guard-anchor` alone (section 14);
    - the aarch64 musl build, on a native arm64 runner (section 14);

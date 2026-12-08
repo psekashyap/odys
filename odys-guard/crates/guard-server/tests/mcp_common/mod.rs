@@ -101,6 +101,7 @@ impl MockApi {
             mode: "enforce".into(),
             admission_validation_actions: vec![],
             admission_observing_only: true,
+            admission_stop: false,
             head: None,
             anchor: "none".into(),
             pending: 0,

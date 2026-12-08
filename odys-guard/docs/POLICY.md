@@ -628,10 +628,11 @@ faulty or compromised is stopped too. What to know about it:
   install.
 - The refusal covers Kubernetes writes. `terminate_db_connections` is not one; only Guard's own latch
   stops it.
-- A short propagation delay is expected, on the assumption that the API server reads policy parameters
-  from a watch cache: the refusal begins shortly after the ConfigMap is created and ends shortly after it
-  is deleted. The delay, and the binding's behaviour while the ConfigMap is absent
-  (`parameterNotFoundAction: Allow`), are to be confirmed on kind at checkpoint (c).
+- A change of the ConfigMap shows at the API server after a short delay (it reads the parameter from a
+  watch cache): on kind about 0.1 s both ways. While the ConfigMap is absent the binding allows
+  (`parameterNotFoundAction: Allow`), node updates included.
+- The chart value `admission.stop.enabled` (default `true`) installs the policy; with it `false`, or
+  `admission.enabled` `false`, STOP is held only by Guard's own check.
 - If the ConfigMap appears after Guard's read and before its write, the API server refuses the write and
   the action ends `failed` with `execution_forbidden` (API.md section 8).
 - Anyone who may create ConfigMaps in Guard's namespace can engage STOP, and anyone who may delete them

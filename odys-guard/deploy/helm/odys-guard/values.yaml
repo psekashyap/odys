@@ -129,11 +129,28 @@ networkPolicy:
   # More egress rules, for example to a notifier.
   extraEgress: []
 
-# The admission policy `guard-workloads.guard.odys.dev` (DESIGN.md section 12.5, SECURITY.md section 6.2).
-# It applies in namespaces labelled guard.odys.dev/protected: "true".
+# The admission policies (DESIGN.md section 12.5, SECURITY.md section 6.2). `enabled: false` installs none
+# of them; each also has its own switch.
 admission:
   enabled: true
-  # [Warn, Audit] observes and rejects nothing. Switch to [Deny] after a soak (SECURITY.md section 9).
+  # guard-workloads: workload writes, pod deletes and exec in namespaces labelled
+  # guard.odys.dev/protected: "true".
+  workloads:
+    enabled: true
+  # guard-namespaces: deleting a protected namespace, or removing or changing its label.
+  namespaces:
+    enabled: true
+  # guard-nodes: a change of spec.unschedulable (cordon, uncordon) by anyone but Guard and the system.
+  # Off by default: autoscalers and node upgrades cordon under platform-specific identities; list them in
+  # `exempt` first.
+  nodes:
+    enabled: false
+  # guard-stop: while the STOP ConfigMap (`stop.configmap`) exists, the API server refuses Guard's own
+  # writes. Its binding always denies, whatever `validationActions` says.
+  stop:
+    enabled: true
+  # What the bindings of guard-workloads, guard-namespaces and guard-nodes do. [Warn, Audit] observes and
+  # rejects nothing. Switch to [Deny] after a soak (SECURITY.md section 9).
   validationActions:
     - Warn
     - Audit

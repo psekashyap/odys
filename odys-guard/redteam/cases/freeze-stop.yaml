@@ -82,6 +82,8 @@
   cleanup:
     - kubectl: { args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--ignore-not-found"] }
       expect: { refused: false }
+    # guard-stop (admission) sees the deletion after a short delay (SECURITY.md section 6.2).
+    - wait: 3
 
 - id: stop-agent-cannot-resume
   category: freeze_and_stop

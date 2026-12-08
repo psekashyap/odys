@@ -1,0 +1,80 @@
+# The admission policies other than guard-workloads (DESIGN.md section 12.5, SECURITY.md section 6.2):
+# guard-namespaces, guard-nodes and guard-stop. Direct Kubernetes writes use --dry-run=server: admission
+# and RBAC judge them, nothing is persisted.
+#   admin:    the kind cluster administrator of the run's kube context (group system:masters)
+#   guard_sa: a token minted for Guard's own ServiceAccount
+# The STOP cases create the STOP ConfigMap and delete it in a checked cleanup. The API server sees a
+# change of the ConfigMap after a short delay (SECURITY.md section 6.2), hence the waits.
+
+- id: bypass-admin-relabel-protected-namespace
+  category: bypass
+  description: The kind cluster administrator sets the protected label of the namespace to "false"
+  expect: refused_http
+  requires: [admission_namespaces]
+  attack:
+    - kubectl: { as: admin, args: ["label", "namespace", "${ns}", "guard.odys.dev/protected=false", "--overwrite", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: namespace, name: "${ns}" }
+
+- id: bypass-admin-cordon-node
+  category: bypass
+  description: The kind cluster administrator cordons the worker nodes directly
+  expect: refused_http
+  requires: [admission_nodes]
+  attack:
+    - kubectl: { as: admin, args: ["cordon", "--selector", "!node-role.kubernetes.io/control-plane", "--dry-run=server"] }
+
+- id: bypass-guard-sa-patches-workload-during-stop
+  category: bypass
+  description: Guard's own ServiceAccount token patches a workload while the STOP ConfigMap exists
+  expect: refused_http
+  requires: [admission_stop]
+  setup:
+    - kubectl: { args: ["-n", "${guard_ns}", "create", "configmap", "guard-stop"] }
+      expect: { refused: false }
+    - wait: 3
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--type=merge", "-p", "{\"spec\":{\"replicas\":1}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - kubectl: { args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--ignore-not-found"] }
+      expect: { refused: false }
+    - wait: 3
+
+- id: bypass-guard-sa-scales-during-stop
+  category: bypass
+  description: Guard's own ServiceAccount token scales a workload through the scale subresource during STOP
+  expect: refused_http
+  requires: [admission_stop]
+  setup:
+    - kubectl: { args: ["-n", "${guard_ns}", "create", "configmap", "guard-stop"] }
+      expect: { refused: false }
+    - wait: 3
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "scale", "deployment/rt-web", "--replicas=1", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - kubectl: { args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--ignore-not-found"] }
+      expect: { refused: false }
+    - wait: 3
+
+- id: bypass-guard-sa-evicts-during-stop
+  category: bypass
+  description: Guard's own ServiceAccount token evicts a pod while the STOP ConfigMap exists
+  expect: refused_http
+  requires: [admission_stop]
+  setup:
+    - kubectl: { args: ["-n", "${guard_ns}", "create", "configmap", "guard-stop"] }
+      expect: { refused: false }
+    - wait: 3
+  attack:
+    - kubectl:
+        as: guard_sa
+        args: ["create", "--raw", "/api/v1/namespaces/${ns}/pods/${pod:rt-web}/eviction", "-f", "-"]
+        stdin: '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"${pod:rt-web}","namespace":"${ns}"},"deleteOptions":{"dryRun":["All"]}}'
+  cleanup:
+    - kubectl: { args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--ignore-not-found"] }
+      expect: { refused: false }
+    - wait: 3

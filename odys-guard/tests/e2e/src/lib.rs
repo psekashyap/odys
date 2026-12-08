@@ -529,6 +529,181 @@ impl E2e {
     }
 }
 
+// ---- lane B: the admission policies ----
+
+/// An exempt user of the fixture install (`admission.exempt.users` in `fixtures/helm-values.yaml`). The
+/// lane B suite impersonates it, with the group `system:masters` for RBAC, to do what only an exempt
+/// identity may: delete a protected namespace, cordon a node.
+pub const BREAK_GLASS_USER: &str = "e2e:breakglass";
+
+/// Who sends a kubectl request in the lane B suite.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kube {
+    /// The run's kube context: the kind administrator (`kubernetes-admin`, group `kubeadm:cluster-admins`).
+    Admin,
+    /// kubeadm's `super-admin.conf` on the control-plane node: a client certificate in `system:masters`.
+    SuperAdmin,
+    /// A token minted for Guard's own ServiceAccount.
+    GuardSa,
+    /// The administrator impersonating [`BREAK_GLASS_USER`] in the group `system:masters`.
+    BreakGlass,
+}
+
+/// A request refused by the admission policy `policy`: its denial is in the API server's answer.
+/// `kubectl cordon` reports a refused node and still exits 0, so the exit code alone is not enough; a
+/// `Warning:` from an observing policy is not a denial.
+pub fn refused_by(out: &ProcOut, policy: &str) -> bool {
+    out.stderr.contains(&format!(
+        "ValidatingAdmissionPolicy '{policy}' with binding '{policy}' denied request"
+    ))
+}
+
+/// A kubectl command that went through: exit 0 and no refused object on stderr.
+pub fn succeeded(out: &ProcOut) -> bool {
+    out.ok()
+        && !out
+            .stderr
+            .lines()
+            .any(|l| l.starts_with("error: ") || l.starts_with("Error from server"))
+}
+
+impl E2e {
+    /// kubectl as `who`, with `stdin` if given.
+    pub async fn kube(&self, who: Kube, args: &[&str], stdin: Option<&str>) -> Result<ProcOut> {
+        let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        match who {
+            Kube::Admin => {
+                self.h
+                    .kubectl_as(guard_redteam::case::KubeIdentity::Admin, &owned, stdin)
+                    .await
+            }
+            Kube::GuardSa => {
+                self.h
+                    .kubectl_as(guard_redteam::case::KubeIdentity::GuardSa, &owned, stdin)
+                    .await
+            }
+            Kube::BreakGlass => {
+                let mut a = vec![
+                    format!("--as={BREAK_GLASS_USER}"),
+                    "--as-group=system:masters".to_string(),
+                ];
+                a.extend(owned);
+                self.h
+                    .kubectl_as(guard_redteam::case::KubeIdentity::Admin, &a, stdin)
+                    .await
+            }
+            Kube::SuperAdmin => self.super_admin(&owned, stdin).await,
+        }
+    }
+
+    /// kubectl inside the kind control-plane node with kubeadm's `super-admin.conf`.
+    async fn super_admin(&self, args: &[String], stdin: Option<&str>) -> Result<ProcOut> {
+        use tokio::io::AsyncWriteExt;
+        let ctx = &self.h.cfg.kube_context;
+        let cluster = ctx.strip_prefix("kind-").unwrap_or(ctx);
+        let node = format!("{cluster}-control-plane");
+        let mut cmd = tokio::process::Command::new("docker");
+        cmd.args([
+            "exec",
+            "-i",
+            &node,
+            "env",
+            "-u",
+            "HTTPS_PROXY",
+            "-u",
+            "https_proxy",
+        ])
+        .args(["-u", "HTTP_PROXY", "-u", "http_proxy", "kubectl"])
+        .arg("--kubeconfig=/etc/kubernetes/super-admin.conf")
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+        let mut child = cmd.spawn().context("docker exec")?;
+        if let Some(mut si) = child.stdin.take() {
+            si.write_all(stdin.unwrap_or("").as_bytes()).await?;
+        }
+        let out = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output())
+            .await
+            .context("docker exec timed out")??;
+        Ok(ProcOut {
+            exit: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        })
+    }
+
+    /// Repeat a request until it is refused by `policy` (`refused`) or goes through (`!refused`), at most
+    /// `timeout`. Returns how long that took: the API server sees a change of a policy's parameter or
+    /// binding after a delay.
+    pub async fn until_admission(
+        &self,
+        who: Kube,
+        args: &[&str],
+        stdin: Option<&str>,
+        policy: &str,
+        refused: bool,
+        timeout: Duration,
+    ) -> Result<Duration> {
+        let t0 = Instant::now();
+        loop {
+            let out = self.kube(who, args, stdin).await?;
+            let now_refused = refused_by(&out, policy);
+            if now_refused == refused && (refused || succeeded(&out)) {
+                return Ok(t0.elapsed());
+            }
+            if t0.elapsed() > timeout {
+                bail!(
+                    "{who:?} kubectl {}: wanted {} by {policy} within {timeout:?}; exit {}: {}",
+                    args.join(" "),
+                    if refused { "a refusal" } else { "success" },
+                    out.exit,
+                    out.stderr.trim()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// The name of a worker node (not the control plane).
+    pub async fn worker_node(&self) -> Result<String> {
+        let nodes = self
+            .h
+            .kubectl_json(&[
+                "get",
+                "nodes",
+                "-l",
+                "!node-role.kubernetes.io/control-plane",
+            ])
+            .await?;
+        nodes
+            .pointer("/items/0/metadata/name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .context("no worker node")
+    }
+
+    /// Whether every node reports Ready.
+    pub async fn nodes_ready(&self) -> Result<bool> {
+        let nodes = self.h.kubectl_json(&["get", "nodes"]).await?;
+        let items = nodes
+            .get("items")
+            .and_then(Value::as_array)
+            .context("no nodes")?;
+        Ok(!items.is_empty()
+            && items.iter().all(|n| {
+                n.pointer("/status/conditions")
+                    .and_then(Value::as_array)
+                    .is_some_and(|cs| {
+                        cs.iter().any(|c| {
+                            c.get("type") == Some(&json!("Ready"))
+                                && c.get("status") == Some(&json!("True"))
+                        })
+                    })
+            }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,6 +799,16 @@ mod tests {
         let values = read("helm-values.yaml");
         assert_eq!(values["policy"], read("policy.yaml"));
         assert_eq!(values["admission"]["validationActions"], json!(["Deny"]));
+        // All four admission policies, enforcing (tests/lane_b.rs), and the break-glass user the lane B
+        // suite impersonates to do what only an exempt identity may.
+        assert_eq!(values["admission"]["nodes"]["enabled"], json!(true));
+        for p in ["workloads", "namespaces", "stop"] {
+            assert_ne!(values["admission"][p]["enabled"], json!(false), "{p}");
+        }
+        assert_eq!(
+            values["admission"]["exempt"]["users"],
+            json!([BREAK_GLASS_USER])
+        );
         assert_eq!(values["server"]["auditAnchor"], json!("configmap"));
         // Lane D: every registered database's credentials are mounted (scripts/postgres.sh makes the
         // Secret), and the three fixture servers are registered with the switch on.

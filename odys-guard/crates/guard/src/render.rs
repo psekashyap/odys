@@ -176,19 +176,25 @@ pub fn guard_status(s: &GuardStatus) -> String {
             .unwrap_or_else(|| "none".into())
     ));
     out.push_str(&format!("mode: {}\n", s.mode));
-    out.push_str(&format!(
-        "admission policies: {}{}\n",
-        if s.admission_validation_actions.is_empty() {
-            "unknown".to_string()
-        } else {
-            s.admission_validation_actions.join(",")
-        },
-        if s.admission_observing_only {
-            " (observing only: they reject nothing)"
-        } else {
-            ""
-        }
-    ));
+    // guard-stop's binding always denies, so it is reported apart from the other three.
+    let admission = match (s.admission_validation_actions.is_empty(), s.admission_stop) {
+        (true, true) => "guard-stop only (Deny)".to_string(),
+        (empty, stop) => format!(
+            "{}{}{}",
+            if empty {
+                "unknown".to_string()
+            } else {
+                s.admission_validation_actions.join(",")
+            },
+            if s.admission_observing_only {
+                " (observing only: they reject nothing)"
+            } else {
+                ""
+            },
+            if stop { "; guard-stop: Deny" } else { "" }
+        ),
+    };
+    out.push_str(&format!("admission policies: {admission}\n"));
     out.push_str(&format!(
         "audit head: {}  anchor: {}{}\n",
         s.head
@@ -273,5 +279,32 @@ mod tests {
         assert!(
             guard_status(&s).contains("guard: not ready: the genesis record could not be anchored")
         );
+    }
+
+    /// guard-stop always denies, so a status with it installed never says the policies reject
+    /// nothing, even when the other three are left out or only observe.
+    #[test]
+    fn status_reports_guard_stop_apart_from_the_other_policies() {
+        let mut s = status();
+        s.admission_validation_actions = vec![];
+        s.admission_observing_only = true;
+        s.admission_stop = true;
+        let out = guard_status(&s);
+        assert!(
+            out.contains("admission policies: guard-stop only (Deny)\n"),
+            "{out}"
+        );
+        assert!(!out.contains("observing only"), "{out}");
+        s.admission_validation_actions = vec!["Warn".into(), "Audit".into()];
+        let out = guard_status(&s);
+        assert!(
+            out.contains(
+                "admission policies: Warn,Audit (observing only: they reject nothing); guard-stop: Deny\n"
+            ),
+            "{out}"
+        );
+        s.admission_stop = false;
+        s.admission_validation_actions = vec![];
+        assert!(guard_status(&s).contains("admission policies: unknown (observing only"));
     }
 }
