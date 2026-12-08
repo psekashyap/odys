@@ -6,8 +6,8 @@
 //!
 //! - [`EmbeddedBackend`], used by `guard serve` at `/mcp` on the agent listener ([`router`]): it
 //!   validates the body with the engine's own request validation and calls [`GuardApi`] directly. The
-//!   caller is the [`Principal`] that the bearer middleware put into the HTTP request's extensions;
-//!   without one every call is refused as unauthenticated.
+//!   caller is the [`Principal`] that [`http_api::require_requester`] put into the HTTP request's
+//!   extensions; without one every call is refused as unauthenticated.
 //! - the HTTP client in the `guard` binary, used by `guard mcp` (stdio, [`serve_stdio`]): a thin
 //!   client of the agent HTTP API holding one agent token and nothing else.
 //!
@@ -16,6 +16,7 @@
 
 use crate::api::{ApiError, GuardApi};
 use crate::config::McpConfig;
+use crate::http_api::{self, AgentState};
 use async_trait::async_trait;
 use guard_core::principal::Principal;
 use guard_core::request::{FieldProblem, RequestError, limits};
@@ -927,20 +928,21 @@ pub async fn serve_stdio(backend: Arc<dyn McpBackend>) -> Result<(), String> {
     .await
 }
 
-/// The `/mcp` endpoint of the agent listener (streamable HTTP), backed by the engine.
+/// The `/mcp` endpoint of the agent listener (streamable HTTP), backed by the engine, behind the same
+/// middleware as `/v1/*` ([`http_api::require_requester`]: readiness, bearer authentication, credential
+/// class, rate limit), which puts the caller's [`Principal`] into the request extensions. Merge the
+/// result into the agent router.
 ///
-/// The caller must sit behind the agent listener's bearer middleware, which inserts the authenticated
-/// [`Principal`] into the request extensions; a call without one is refused as unauthenticated.
 /// Requests whose `Host` is not in `mcp.allowed_hosts` are refused (DNS rebinding), and so is every
 /// request that carries an `Origin` header: agents are not browsers. An empty `allowed_hosts` is a
 /// configuration error rather than "allow every host".
-pub fn router(api: Arc<dyn GuardApi>, cfg: &McpConfig) -> Result<axum::Router, String> {
+pub fn router(state: AgentState, cfg: &McpConfig) -> Result<axum::Router, String> {
     if cfg.allowed_hosts.is_empty() || cfg.allowed_hosts.iter().any(|h| h.trim().is_empty()) {
         return Err(
             "mcp.allowed_hosts must list at least one host name, and no empty entry".into(),
         );
     }
-    let backend: Arc<dyn McpBackend> = Arc::new(EmbeddedBackend::new(api));
+    let backend: Arc<dyn McpBackend> = Arc::new(EmbeddedBackend::new(state.api.clone()));
     let config = StreamableHttpServerConfig::default()
         .with_allowed_hosts(cfg.allowed_hosts.clone())
         .enforce_origin_validation()
@@ -950,5 +952,10 @@ pub fn router(api: Arc<dyn GuardApi>, cfg: &McpConfig) -> Result<axum::Router, S
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    Ok(axum::Router::new().route_service(MCP_PATH, service))
+    Ok(axum::Router::new()
+        .route_service(MCP_PATH, service)
+        .route_layer(axum::middleware::from_fn_with_state(
+            state,
+            http_api::require_requester,
+        )))
 }
