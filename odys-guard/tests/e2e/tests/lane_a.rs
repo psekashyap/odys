@@ -297,13 +297,11 @@ async fn a1b_an_unanchored_start_sends_nothing() -> Result<()> {
             anchored == limit,
             "the anchor names {anchored}, not the approval {limit}"
         );
-        let started = records_of(&recs, &pid, "execution_started");
-        let started = started.first().context("no execution_started")?;
+        // DESIGN.md section 7: an execution_started whose anchor write failed is answered by its
+        // execution_result (anchor_unavailable), not by an `unconfirmed` record.
         ensure!(
-            recs.iter().any(|r| r["type"] == json!("unconfirmed")
-                && r["data"]["seq"] == started["seq"]
-                && r["data"]["why"] == json!("anchor_write_failed")),
-            "no unconfirmed record for the start: {recs:?}"
+            !records_of(&recs, &pid, "execution_started").is_empty(),
+            "no execution_started"
         );
         let result = records_of(&recs, &pid, "execution_result");
         let result = result.first().context("no execution_result")?;
@@ -529,7 +527,7 @@ async fn a5_an_unreadable_anchor_holds_until_it_reads_again() -> Result<()> {
         );
         let a = e.accept_loss().await?;
         ensure!(
-            a.status == 409 && a.body["code"] == json!("anchor_unreadable"),
+            a.status == 409 && a.body["error"]["code"] == json!("anchor_unreadable"),
             "accept-loss with an unreadable anchor: {}",
             show(&a)
         );
@@ -546,7 +544,9 @@ async fn a5_an_unreadable_anchor_holds_until_it_reads_again() -> Result<()> {
     }
     .await;
     if r.is_err() {
+        // An unreadable anchor is only re-read at start-up.
         let _ = e.patch_anchor_data(saved).await;
+        let _ = sv.restart().await;
         settle(&e, &sv).await;
     }
     r
