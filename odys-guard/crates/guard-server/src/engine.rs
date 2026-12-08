@@ -330,22 +330,16 @@ impl Engine {
         );
         self.write_locked(&mut w, vec![startup]).await?;
 
-        // The policy: record it when it differs from the one in force.
-        let sha = guard_core::policy::policy_sha256(&policy);
-        let differs = self.with_kernel(|k| k.state().policy_sha256 != sha)?;
-        let mode_differs =
-            self.with_kernel(|k| k.state().mode_floor != self.shell.opts.mode_floor)?;
-        if differs || mode_differs {
-            let body = self.with_kernel(|k| {
-                k.policy_loaded(
-                    &policy,
-                    &self.shell.opts.policy_source,
-                    self.shell.opts.mode_floor,
-                    now,
-                )
-            })?;
-            self.write_locked(&mut w, vec![body]).await?;
-        }
+        // The policy in force from now on, recorded at every start (DESIGN.md section 7).
+        let body = self.with_kernel(|k| {
+            k.policy_loaded(
+                &policy,
+                &self.shell.opts.policy_source,
+                self.shell.opts.mode_floor,
+                now,
+            )
+        })?;
+        self.write_locked(&mut w, vec![body]).await?;
 
         // Recovery (DESIGN.md section 11).
         let plan: RecoveryPlan = self.with_kernel(|k| k.recover(now))?;

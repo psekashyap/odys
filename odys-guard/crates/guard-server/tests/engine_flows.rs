@@ -234,3 +234,39 @@ async fn another_principal_cannot_read_an_action() {
     assert_eq!(other, Err(ApiError::NotFound));
     assert!(h.engine.get(&agent(), &r.id, None).await.is_ok());
 }
+
+#[tokio::test]
+async fn dry_run_mode_sends_a_dry_run_and_changes_nothing() {
+    let h = H::with_policy(&format!("{POLICY}mode: dry_run\n")).await;
+    let r = h.restart_web().await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::DryRun), "{:?}", codes(&r));
+    assert_eq!(h.cluster.st().dry_runs.len(), 1);
+    assert_eq!(h.executed(), 0);
+}
+
+#[tokio::test]
+async fn shadow_mode_sends_nothing() {
+    let h = H::with_policy(&format!("{POLICY}mode: shadow\n")).await;
+    let r = h.restart_web().await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::ShadowMode), "{:?}", codes(&r));
+    assert_eq!(h.cluster.st().dry_runs.len(), 0);
+    assert_eq!(h.executed(), 0);
+}
+
+#[tokio::test]
+async fn every_start_records_the_policy() {
+    // DESIGN.md section 7: policy_loaded is written at every start.
+    let h = H::new().await;
+    let count = |h: &H| {
+        h.records()
+            .iter()
+            .filter(|r| r.ty == RecordType::PolicyLoaded)
+            .count()
+    };
+    assert_eq!(count(&h), 1);
+    let h = h.restart().await;
+    assert_eq!(count(&h), 2);
+    h.verify().await;
+}
