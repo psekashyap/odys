@@ -426,3 +426,19 @@ async fn a_worsened_cordon_a_human_re_cordoned_is_not_uncordoned() {
     assert_eq!(h.executed(), 1);
     assert!(unschedulable(&h, "w1"));
 }
+
+/// `nodes.min_schedulable` counts only workers where general workloads can land: with w2 and w3
+/// tainted `NoSchedule`, a cordon of w1 would leave none and is blocked.
+#[tokio::test]
+async fn tainted_workers_do_not_count_as_schedulable() {
+    let h = H::on(cluster(), &on()).await;
+    for w in ["w2", "w3"] {
+        if let Some(n) = h.cluster.st().node_mut(w) {
+            n.taints = vec![("dedicated".into(), "NoSchedule".into())];
+        }
+    }
+    let r = submit(&h, "cordon", "w1").await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::BlastRadiusExceeded), "{:?}", codes(&r));
+    assert_eq!(h.executed(), 0);
+}

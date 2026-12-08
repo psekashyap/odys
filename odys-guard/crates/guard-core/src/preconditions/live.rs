@@ -715,9 +715,9 @@ fn node_facts(n: &NodeFacts) -> LiveFacts {
 }
 
 /// Whether the node counts among the schedulable workers: not a control-plane node, ready, not
-/// cordoned.
+/// cordoned, no `NoSchedule` or `NoExecute` taint.
 fn counted_schedulable(n: &NodeFacts) -> bool {
-    !n.control_plane && n.ready && !n.unschedulable
+    !n.control_plane && n.ready && !n.unschedulable && !n.tainted
 }
 
 /// cordon (DESIGN.md section 9): not already cordoned, not a control-plane node unless the policy

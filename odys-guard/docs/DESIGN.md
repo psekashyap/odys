@@ -974,7 +974,7 @@ does not support.
 | delete_pod | more than one PodDisruptionBudget matches the pod | `precondition_unknown` (`detail.reason: multiple_pdbs`) |
 | scale, rollback, restart | the object is GitOps-owned and `actions.<name>.gitops_owned` is `deny` (the default for scale and rollback; restart defaults to `allow`). The status is `denied`, not `blocked`, because waiting does not change who owns the object | `gitops_owned` |
 | delete_pod | the pod is unmanaged (owned by a Job, by anything else that is not an owning workload of section 8, or by nothing) and `actions.delete_pod.unmanaged_pods` is `deny`, the default | `unmanaged_pod` |
-| cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
+| cordon | already cordoned; control-plane node (label or taint); too many nodes cordoned by Guard; too few schedulable workers (Ready, not cordoned, not control plane, no `NoSchedule` or `NoExecute` taint) | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
 | terminate_db_connections | connections measured by Guard are below the saturation threshold | `target_healthy` |
 
 The `rollout_in_progress` rows apply while `rollout.suppress` is on, the default (POLICY.md section 13),

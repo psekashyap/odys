@@ -101,6 +101,8 @@ pub struct FakeNode {
     pub pressure: bool,
     pub labels: BTreeMap<String, String>,
     pub annotations: BTreeMap<String, String>,
+    /// `(key, effect)` of each taint.
+    pub taints: Vec<(String, String)>,
     /// The field managers that own `spec.unschedulable` (the API server's `managedFields`).
     pub unschedulable_managers: Vec<String>,
 }
@@ -118,6 +120,10 @@ impl FakeNode {
             control_plane: crate::nodes::CONTROL_PLANE_LABELS
                 .iter()
                 .any(|l| self.labels.contains_key(*l)),
+            tainted: self
+                .taints
+                .iter()
+                .any(|(_, e)| e == "NoSchedule" || e == "NoExecute"),
             cordoned_by: crate::nodes::guard_cordon(
                 self.annotations.get(CORDON_ANNOTATION).map(String::as_str),
                 &self.unschedulable_managers,
@@ -236,6 +242,7 @@ impl FakeState {
             pressure: false,
             labels,
             annotations: BTreeMap::new(),
+            taints: Vec::new(),
             unschedulable_managers: Vec::new(),
         });
         uid

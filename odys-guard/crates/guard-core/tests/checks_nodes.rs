@@ -28,6 +28,7 @@ fn worker() -> NodeFacts {
         ready: true,
         pressure: false,
         control_plane: false,
+        tainted: false,
         cordoned_by_guard: None,
         cordoned_nodes: 0,
         schedulable_workers: 3,
@@ -168,6 +169,19 @@ fn rows() -> Vec<Row> {
             p0,
             &[],
             &[BlastRadiusExceeded],
+            &[],
+        ),
+        r(
+            "a cordon of a tainted node leaves the schedulable count as it is",
+            CORDON,
+            || NodeFacts {
+                tainted: true,
+                schedulable_workers: 2,
+                ..worker()
+            },
+            p0,
+            &[],
+            &[],
             &[],
         ),
         r(

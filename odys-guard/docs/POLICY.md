@@ -430,7 +430,11 @@ Per action:
 - `max_pods` (restart, rollback): the workload's current replica count must not exceed it.
 - `bounds` (scale): absolute limits and the largest step, as a count and as a share of current replicas.
 - `max_percent_of_owner` (delete_pod): pods of one workload disrupted inside the window.
-- `nodes.*` (cordon): how many nodes may be cordoned and how many must stay schedulable.
+- `nodes.*` (cordon): how many nodes may be cordoned by Guard and how many must stay schedulable. A
+  schedulable worker is a node that is Ready, not cordoned, not a control-plane node (by the
+  `node-role.kubernetes.io/control-plane` or `master` label or taint) and carries no `NoSchedule` or
+  `NoExecute` taint, since general workloads cannot land on a tainted node. Tolerations are not
+  considered: a node tainted for one team does not count, even for that team's pods.
 - `databases[].max_terminate`: the largest `max_connections` a request may carry. When more backends match
   than `max_connections`, Guard terminates at most that many, longest-running first.
 

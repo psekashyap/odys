@@ -40,6 +40,7 @@ fn node_facts(cordoned_by: Option<&str>, unschedulable: bool, rv: &str) -> NodeF
         ready: true,
         pressure: false,
         control_plane: false,
+        tainted: false,
         cordoned_by_guard: cordoned_by.map(str::to_string),
         cordoned_nodes: i64::from(unschedulable),
         schedulable_workers: if unschedulable { 2 } else { 3 },

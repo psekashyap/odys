@@ -14,6 +14,9 @@ pub const CONTROL_PLANE_LABELS: [&str; 2] = [
     "node-role.kubernetes.io/master",
 ];
 
+/// The taint effects that keep general workloads off a node.
+const KEEP_OFF: [&str; 2] = ["NoSchedule", "NoExecute"];
+
 /// The node conditions that count as pressure.
 const PRESSURE: [&str; 3] = ["MemoryPressure", "DiskPressure", "PIDPressure"];
 
@@ -33,6 +36,8 @@ pub struct NodeObs {
     /// A pressure condition is `True`.
     pub pressure: bool,
     pub control_plane: bool,
+    /// A `NoSchedule` or `NoExecute` taint: general workloads cannot land on the node.
+    pub tainted: bool,
     /// Guard's cordon ([`guard_cordon`]): the annotation's action id while Guard's field manager alone
     /// owns `spec.unschedulable`; `None` otherwise.
     pub cordoned_by: Option<String>,
@@ -102,6 +107,16 @@ pub fn from_api(n: &Node) -> Result<NodeObs, String> {
             .any(|c| c.type_ == t && c.status == "True")
     };
     let labels = n.metadata.labels.clone().unwrap_or_default();
+    let taints = n
+        .spec
+        .as_ref()
+        .and_then(|s| s.taints.clone())
+        .unwrap_or_default();
+    let keep_off: Vec<&str> = taints
+        .iter()
+        .filter(|t| KEEP_OFF.contains(&t.effect.as_str()))
+        .map(|t| t.key.as_str())
+        .collect();
     Ok(NodeObs {
         uid,
         resource_version,
@@ -112,7 +127,10 @@ pub fn from_api(n: &Node) -> Result<NodeObs, String> {
             .unwrap_or(false),
         ready: is_true("Ready"),
         pressure: PRESSURE.iter().any(|p| is_true(p)),
-        control_plane: CONTROL_PLANE_LABELS.iter().any(|l| labels.contains_key(*l)),
+        control_plane: CONTROL_PLANE_LABELS
+            .iter()
+            .any(|l| labels.contains_key(*l) || keep_off.contains(l)),
+        tainted: !keep_off.is_empty(),
         cordoned_by: guard_cordon(
             n.metadata
                 .annotations
@@ -126,8 +144,8 @@ pub fn from_api(n: &Node) -> Result<NodeObs, String> {
 }
 
 /// The facts of `target` with the cluster-wide counts over `all` (which holds `target` too):
-/// cordoned nodes, schedulable workers (not control plane, ready, not cordoned), and nodes cordoned
-/// by Guard (cordoned and carrying Guard's annotation).
+/// cordoned nodes, schedulable workers (not control plane, ready, not cordoned, no `NoSchedule` or
+/// `NoExecute` taint), and nodes cordoned by Guard ([`guard_cordon`]).
 pub fn facts(target: &NodeObs, all: &[NodeObs]) -> NodeFacts {
     let count = |f: &dyn Fn(&NodeObs) -> bool| {
         i64::try_from(all.iter().filter(|n| f(n)).count()).unwrap_or(i64::MAX)
@@ -140,9 +158,12 @@ pub fn facts(target: &NodeObs, all: &[NodeObs]) -> NodeFacts {
         ready: target.ready,
         pressure: target.pressure,
         control_plane: target.control_plane,
+        tainted: target.tainted,
         cordoned_by_guard: target.cordoned_by.clone(),
         cordoned_nodes: count(&|n| n.unschedulable),
-        schedulable_workers: count(&|n| !n.control_plane && n.ready && !n.unschedulable),
+        schedulable_workers: count(&|n| {
+            !n.control_plane && n.ready && !n.unschedulable && !n.tainted
+        }),
         guard_cordoned_nodes: count(&|n| n.unschedulable && n.cordoned_by.is_some()),
     }
 }
@@ -238,7 +259,7 @@ pub fn describe(m: &Mutation, now: Result<Option<&NodeObs>, String>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k8s_openapi::api::core::v1::{NodeCondition, NodeSpec, NodeStatus};
+    use k8s_openapi::api::core::v1::{NodeCondition, NodeSpec, NodeStatus, Taint};
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::{
         FieldsV1, ManagedFieldsEntry, ObjectMeta,
     };
@@ -307,6 +328,7 @@ mod tests {
             ready: true,
             pressure: false,
             control_plane: false,
+            tainted: false,
             cordoned_by: None,
         }
     }
@@ -397,6 +419,30 @@ mod tests {
     }
 
     #[test]
+    fn taints_that_keep_workloads_off_are_read() {
+        let taint = |key: &str, effect: &str| Taint {
+            key: key.into(),
+            effect: effect.into(),
+            ..Taint::default()
+        };
+        let with = |taints: Vec<Taint>| {
+            let mut n = api_node("w1", &[], None);
+            n.spec = Some(NodeSpec {
+                taints: Some(taints),
+                ..NodeSpec::default()
+            });
+            from_api(&n).expect("node")
+        };
+        assert!(!with(vec![]).tainted);
+        assert!(with(vec![taint("dedicated", "NoSchedule")]).tainted);
+        assert!(with(vec![taint("dedicated", "NoExecute")]).tainted);
+        assert!(!with(vec![taint("dedicated", "PreferNoSchedule")]).tainted);
+        // The control-plane taint marks a control-plane node, label or not.
+        let cp = with(vec![taint(CONTROL_PLANE_LABELS[0], "NoSchedule")]);
+        assert!(cp.control_plane && cp.tainted);
+    }
+
+    #[test]
     fn the_counts_cover_the_whole_cluster() {
         let cp = NodeObs {
             control_plane: true,
@@ -415,11 +461,16 @@ mod tests {
             ready: false,
             ..obs("w4")
         };
-        let all = vec![cp, obs("w1"), guard, someone, down];
+        let gpu = NodeObs {
+            tainted: true,
+            ..obs("w5")
+        };
+        let all = vec![cp, obs("w1"), guard, someone, down, gpu];
         let f = facts(&all[1], &all);
         assert_eq!(f.name, "w1");
         assert_eq!(f.cordoned_nodes, 2);
         assert_eq!(f.schedulable_workers, 1);
+        assert!(facts(&all[5], &all).tainted);
         assert_eq!(f.guard_cordoned_nodes, 1);
         assert_eq!(facts(&all[2], &all).cordoned_by_guard.as_deref(), Some(ID));
     }
