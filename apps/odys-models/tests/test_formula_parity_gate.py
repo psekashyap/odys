@@ -25,6 +25,7 @@ import unittest
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP)
+sys.path.insert(1, os.path.join(APP, 'tests'))      # test_formula_isolation: the runner's score record
 from odys_models import common, inventory, parity, runner, trust  # noqa: E402
 
 SHA = 'd' * 64
@@ -69,6 +70,28 @@ def entry(**kw):
          'runtime': {'packages': {}, 'platform': common.platform_id(), 'python': common.python_version()}}
     e.update(kw)
     return e
+
+
+def pinned(test, *entries, export_sums=SEAL, **over):
+    """Point the gate at a temporary M5 record pin that names exactly these synthetic entries (for the synthetic bundle()),
+    and at a temporary installed reference export whose SHA256SUMS bytes are export_sums (None: no export installed).
+    `over` replaces top-level pin fields. Returns the pin path."""
+    d = tempfile.mkdtemp(prefix='m5pin-')
+    test.addCleanup(shutil.rmtree, d)
+    exp = os.path.join(d, 'M5-REFERENCE-EXPORT')
+    os.makedirs(exp)
+    if export_sums is not None:
+        write(os.path.join(exp, 'SHA256SUMS'), export_sums)
+    pin = {'schema': parity.M5_RECORD_PIN_SCHEMA, 'reference_export_sha256sums_sha256': sha(SEAL),
+           'streams': {e['stream']: {'entry_sha256': parity.m5_entry_sha256(e), 'fitted_model_identity': 'f' * 64,
+                                     'files_sha256': {'M5-D01-FITTED-MODEL.json': SHA}} for e in entries}}
+    pin.update(over)
+    path = os.path.join(d, 'M5-PARITY-RECORD.json')
+    write(path, json.dumps(pin))
+    for name, value in (('M5_RECORD_PIN', path), ('M5_REFERENCE_EXPORT', exp)):
+        test.addCleanup(setattr, parity, name, getattr(parity, name))
+        setattr(parity, name, value)
+    return path
 
 
 def forged(**kw):
@@ -176,6 +199,7 @@ class Honoured(unittest.TestCase):
 
     def setUp(self):
         self._closure, parity.m5_adapter_closure = parity.m5_adapter_closure, lambda: 'c' * 64
+        pinned(self, entry())
 
     def tearDown(self):
         parity.m5_adapter_closure = self._closure
@@ -185,6 +209,7 @@ class Honoured(unittest.TestCase):
         self.assertEqual(parity.m5_binding_problems(entry(), bundle()), [])
         ok, reason, detail = parity.honoured(entry(), bundle())
         self.assertEqual((ok, reason), (True, None), detail)
+        self.assertTrue(parity.m5_golden_pass((ok, reason, detail)), detail)
         self.assertEqual(list(inspect.signature(parity.honoured).parameters), ['entry', 'bundle'], 'the gate takes no adoption')
         for gone in ('m5_adoption', 'verify_signed_bytes', 'm5_trust_root', 'M5_ALLOWED_SIGNERS_SHA256', 'm5_sc_adoption'):
             self.assertFalse(hasattr(parity, gone), gone)
@@ -230,6 +255,7 @@ class Links(unittest.TestCase):
 
     def setUp(self):
         self._closure, parity.m5_adapter_closure = parity.m5_adapter_closure, lambda: 'c' * 64
+        pinned(self, entry())
 
     def tearDown(self):
         parity.m5_adapter_closure = self._closure
@@ -237,7 +263,7 @@ class Links(unittest.TestCase):
     def judge(self, e):
         ok, reason, detail = parity.honoured(e, bundle())
         if ok:
-            self.assertEqual((reason, detail), (None, 'PASS n=10 max_abs_diff=0.0 tol=%s' % {'kind': 'abs', 'value': 1e-12}))
+            self.assertEqual((reason, detail), (None, parity.M5_GOLDEN_PASS_PREFIX + 'PASS n=10 max_abs_diff=0.0 tol=%s' % {'kind': 'abs', 'value': 1e-12}))
             return []
         self.assertEqual(reason, UNVERIFIED)
         self.assertTrue(detail.startswith(self.REFUSED), detail)
@@ -310,8 +336,133 @@ class Links(unittest.TestCase):
                 self.assertEqual(len([p for p in problems if needle in p]), 1, problems)
 
 
+class RecordPin(unittest.TestCase):
+    """The M5 golden PASS scores only as the record pinned in the committed M5-PARITY-RECORD.json: absent, altered or
+    mismatched records keep GOLDEN_VECTOR_PARITY_UNVERIFIED; the pinned one scores, in SHADOW, with verdict NO_THRESHOLD."""
+
+    NOT_PINNED = 'M5 golden PASS is not the pinned parity record: '
+
+    def setUp(self):
+        self._closure, parity.m5_adapter_closure = parity.m5_adapter_closure, lambda: 'c' * 64
+        self.addCleanup(setattr, parity, 'm5_adapter_closure', self._closure)
+        self.addCleanup(os.environ.pop, parity.M5_SC_REPLAY_ENV, None)
+        os.environ.pop(parity.M5_SC_REPLAY_ENV, None)
+
+    def refused(self, e=None, b=None):
+        ok, reason, detail = parity.honoured(entry() if e is None else e, b or bundle())
+        self.assertEqual((ok, reason), (False, UNVERIFIED), detail)
+        self.assertFalse(parity.m5_golden_pass((ok, reason, detail)))
+        return detail
+
+    def score(self, gate, thr=None):
+        """What the runner records for one SCORED row of M5-D01 under this gate result."""
+        import test_formula_isolation as I
+        ctx = I.context('M5-D01')
+        ctx.parity['M5-D01'] = gate
+        thr = thr or {'defined': False, 'value': None, 'source': 'none fitted (M5 streams have no threshold)'}
+        return runner.score_record(ctx, I.spec('M5-D01', 'FITTED_FORMULA', thr), I.feature_record(), 7, 'REPLAY', 'SCORED', 0.5, None,
+                                   None, I.TO, 1.0, I.TO)
+
+    def test_the_pinned_record_lets_m5_score_in_shadow(self):
+        pinned(self, entry())
+        gate = parity.honoured(entry(), bundle())
+        self.assertEqual(gate, (True, None, parity.M5_GOLDEN_PASS_PREFIX + 'PASS n=10 max_abs_diff=0.0 tol=%s' % {'kind': 'abs', 'value': 1e-12}))
+        rec = self.score(gate)
+        self.assertEqual((rec['status'], rec['score'], rec['verdict'], rec['mode']), ('SCORED', 0.5, 'NO_THRESHOLD', 'SHADOW'))
+        self.assertNotIn('parity_evidence', rec, 'a golden score claims no experimental class')
+        self.assertEqual(common.check(rec), [])
+
+    def test_no_record_or_no_pin_keeps_m5_abstaining(self):
+        pinned(self, entry())
+        ok, reason, detail = parity.honoured(None, bundle())
+        self.assertEqual((ok, reason), (False, UNVERIFIED))
+        self.assertTrue(detail.startswith('no parity record for this stream'), detail)
+        self.assertEqual(self.score((ok, reason, detail))['status'], 'NOT_SCOREABLE')
+        os.remove(parity.M5_RECORD_PIN)
+        self.assertIn('cannot be read', self.refused())
+        rec = self.score(parity.honoured(entry(), bundle()))
+        self.assertEqual((rec['status'], rec['not_scoreable']['reason']), ('NOT_SCOREABLE', UNVERIFIED))
+
+    def test_an_altered_record_keeps_m5_abstaining(self):
+        pinned(self, entry())
+        for name, e in (('another detail text', entry(detail='edited')),
+                        ('another negative control file', edited(entry(), ('negative_control', 'sha256'), '8' * 64)),
+                        ('another exact digest, still equal on both sides', entry(scored_exact_digest={'ours': '7' * 64, 'reference': '7' * 64})),
+                        ('more scored rows', entry(n_scored=5, within_tolerance=5, negative_control=dict(entry()['negative_control'], n_scored=5)))):
+            with self.subTest(name):
+                self.assertEqual(parity.m5_binding_problems(e, bundle()), [], 'the alteration is a PASS by the rule')
+                self.assertIn('the parity entry is not the pinned one', self.refused(e))
+                self.assertEqual(self.score(parity.honoured(e, bundle()))['status'], 'NOT_SCOREABLE')
+
+    def test_a_record_for_other_artifacts_or_another_export_keeps_m5_abstaining(self):
+        other = types.SimpleNamespace(**dict(vars(bundle()), hashes={'M5-D01-FITTED-MODEL.json': '0' * 64}))
+        e_other = entry(files_sha256=other.hashes)
+        cases = (
+            ('the pin names other artifact files', lambda: pinned(self, e_other), e_other, other, 'the pin is for other artifact files'),
+            ('the pin names another fitted identity', lambda: (pinned(self, entry()), self._edit_pin(fitted_model_identity='0' * 64)),
+             entry(), None, 'the pin is for another fitted model identity'),
+            ('the pin names no entry for this stream', lambda: pinned(self, entry(stream='M5-D02')), entry(), None, 'names no parity entry for M5-D01'),
+            ('a pin of another schema', lambda: pinned(self, entry(), schema='odys.other.v1'), entry(), None, 'is not an'),
+            ('no reference export installed', lambda: pinned(self, entry(), export_sums=None), entry(), None, 'not installed beside the artifacts'),
+            ('another reference export installed', lambda: pinned(self, entry(), export_sums=SEAL + b'\n'), entry(), None, 'do not name one export SHA256SUMS'),
+            ('the pin names another export', lambda: pinned(self, entry(), reference_export_sha256sums_sha256='0' * 64), entry(), None,
+             'do not name one export SHA256SUMS'),
+        )
+        for name, setup, e, b, needle in cases:
+            with self.subTest(name):
+                setup()
+                self.assertIn(needle, self.refused(e, b))
+        self.assertEqual(parity.honoured(entry(), bundle())[1], UNVERIFIED)
+
+    def _edit_pin(self, **stream_fields):
+        with open(parity.M5_RECORD_PIN) as f:
+            pin = json.load(f)
+        pin['streams']['M5-D01'].update(stream_fields)
+        write(parity.M5_RECORD_PIN, json.dumps(pin))
+
+    def test_only_the_pinned_golden_pass_scores(self):
+        """A golden-style PASS detail without the pin, or any other passing gate, never makes an M5 score; nor does the pinned
+        record for a stream that has a threshold."""
+        for gate in ((True, None, 'PASS n=10 max_abs_diff=0.0 tol=abs'), (True, None, 'anything'),
+                     (False, UNVERIFIED, parity.M5_GOLDEN_PASS_PREFIX + 'PASS')):
+            with self.subTest(gate=gate):
+                rec = self.score(gate)
+                self.assertEqual((rec['status'], rec['not_scoreable']['reason']), ('NOT_SCOREABLE', UNVERIFIED))
+        rec = self.score((True, None, parity.M5_GOLDEN_PASS_PREFIX + 'PASS'), thr={'defined': True, 'value': 0.4, 'source': 'test'})
+        self.assertEqual(rec['status'], 'NOT_SCOREABLE')
+
+    def test_a_replay_closed_to_its_recorded_gate_abstains_as_recorded(self):
+        pinned(self, entry())
+        os.environ[parity.M5_SC_REPLAY_ENV] = parity.M5_SC_REPLAY_CLOSED
+        gate = parity.honoured(entry(), bundle())
+        self.assertEqual(gate, parity.golden_honoured(entry(), bundle()), 'the golden result as it was recorded')
+        self.assertEqual(self.score(gate)['status'], 'NOT_SCOREABLE')
+
+    def test_a_pin_check_that_cannot_run_is_a_refusal(self):
+        pinned(self, entry())
+        real = parity.m5_entry_sha256
+
+        def boom(e):
+            raise RuntimeError('synthetic failure')
+        parity.m5_entry_sha256 = boom
+        self.addCleanup(setattr, parity, 'm5_entry_sha256', real)
+        self.assertIn('check failed: RuntimeError', self.refused())
+
+
 class Gate(unittest.TestCase):
     """The installed artifacts and this host's parity record."""
+
+    def test_the_installed_record_is_the_pinned_one_and_an_altered_copy_is_not(self):
+        specs, record = inventory.load(), parity.load_record()
+        for sid in STREAMS:
+            with self.subTest(sid):
+                b = trust.Bundle(specs[sid])
+                ok, reason, detail = parity.honoured(record.get(sid), b)
+                self.assertTrue(parity.m5_golden_pass((ok, reason, detail)), detail)
+                altered = edited(record[sid], ('negative_control', 'within_tolerance'), record[sid]['negative_control']['within_tolerance'] - 1)
+                ok, reason, detail = parity.honoured(altered, b)
+                self.assertEqual((ok, reason), (False, UNVERIFIED))
+                self.assertIn('the parity entry is not the pinned one', detail)
 
     def test_the_scorer_is_wired_and_refuses_without_parity(self):
         specs, record = inventory.load(), parity.load_record()

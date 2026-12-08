@@ -123,6 +123,13 @@ models exist in custody, so their golden-vector parity cannot be verified and th
 (apps/odys-models/odys_models/parity.py M5_UNVERIFIED). The rest are INSUFFICIENT_HISTORY (1855, the first windows) and
 STALE_SOURCE (36 / 20).
 
+Correction (post-cycle, 2026-12-08): the records name the actual gate. The host's parity record already held an honoured M5
+golden PASS (`formula_parity.py reference`, 2026-12-07: all 68128 CSV rows, max abs diff 0.0, observability parity
+"PASS n=68128"), but the runner emitted an M5 score only under M5_SHADOW_COMPUTATIONAL_PARITY, whose evidence is not
+installed on this host; every score record's detail says "an M5 SCORED record requires parity_evidence ... so it abstains".
+Since then the runner scores M5 under that PASS when it is exactly the record pinned in
+apps/odys-models/M5-PARITY-RECORD.json (still SHADOW: no threshold, verdict NO_THRESHOLD, never fused).
+
 ## Scoring-only problems (records kept; to be fixed and the sealed episodes re-scored without rerunning)
 
 | Problem | Evidence | Effect |

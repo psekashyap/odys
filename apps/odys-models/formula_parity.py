@@ -23,9 +23,13 @@
 
 SHADOW scores never act, so none of this needs an approval: the gate is the evidence and the artifact hashes.
 
-M5 stays decision-isolated: the runner emits an M5 SCORED record only under M5_SHADOW_COMPUTATIONAL_PARITY (named on the
-record as parity_evidence, which every admission gate refuses as decision evidence). A golden PASS alone records parity;
-it does not make an M5 score, and the computational class applies only while golden parity is UNVERIFIED.
+M5 stays SHADOW: the runner emits an M5 SCORED record only under one of two gate results. (1) The pinned golden parity
+record: a PASS entry of `reference` that is exactly the one pinned in apps/odys-models/M5-PARITY-RECORD.json (canonical
+sha256), for the installed artifact files and fitted identity, with the pinned reference export installed beside them
+(odys_models.parity.m5_golden_record). M5 has no threshold, so such a score has verdict NO_THRESHOLD, and the Brain never
+fuses M5 (contracts FUSED_STREAMS). A PASS that is not the pinned one records parity but makes no M5 score; a new run needs
+a new pin. (2) M5_SHADOW_COMPUTATIONAL_PARITY (named on the record as parity_evidence, which every admission gate refuses
+as decision evidence), which applies only while golden parity is UNVERIFIED.
 """
 import argparse
 import json

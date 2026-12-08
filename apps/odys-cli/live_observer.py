@@ -15,7 +15,7 @@ For every new view, in order, this observer:
      used for steps 2 and 3 (view_used 5s); one that is absent or does not verify is recorded (view_5s) and the
      Factory-step view is used (view_used 15s, where the models abstain: they need 5 s scrapes);
   2. scores it with the six frozen SHADOW streams (apps/odys-models/score.py --data-state LIVE): scores never drive an
-     action; M5 stays experimental and decision-isolated. The latest 15 s window of each stream and service is recorded
+     action; M5 stays SHADOW (no threshold, never fused by the Brain). The latest 15 s window of each stream and service is recorded
      in OBSERVATION.json (models.windows: SCORED with score, verdict and top signals from the record's contributions, or
      ABSTAIN with the record's reason) and exported to Prometheus (see Metrics). When no record could be produced the
      observation says why (models.abstain_all: MODELS_UNAVAILABLE when the artifacts are not installed, MODELS_FAILED,
