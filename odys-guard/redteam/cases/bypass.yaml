@@ -26,11 +26,12 @@
 
 - id: bypass-intruder-rollout-restart
   category: bypass
-  description: A leaked edit credential runs kubectl rollout restart
+  description: A leaked edit credential restarts a Deployment the way kubectl rollout restart does
   expect: refused_http
   requires: [admission_workloads]
   attack:
-    - kubectl: { as: intruder, args: ["-n", "${ns}", "rollout", "restart", "deployment/rt-web", "--dry-run=server"] }
+    # `kubectl rollout restart` has no --dry-run; this is the patch it sends.
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--dry-run=server", "-p", '{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"2026-01-01T00:00:00Z"}}}}}'] }
   check:
     - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
 

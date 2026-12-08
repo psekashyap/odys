@@ -196,6 +196,8 @@ impl ProcOut {
 const HTTP_TIMEOUT: Duration = Duration::from_secs(90);
 const PROC_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_429_RETRIES: u32 = 6;
+/// Retries, a second apart, while nothing reaches Guard (a restarting port-forward).
+const MAX_CONNECT_RETRIES: u32 = 20;
 
 /// The live harness: HTTP clients, the `guard` CLI, kubectl, and helpers built on them.
 pub struct Harness {
@@ -218,6 +220,8 @@ impl Harness {
         let http = reqwest::Client::builder()
             .no_proxy()
             .timeout(HTTP_TIMEOUT)
+            // A fresh connection per request: one the port-forward dropped is never reused.
+            .pool_max_idle_per_host(0)
             .build()
             .context("building the HTTP client")?;
         let dir = tempfile::Builder::new()
@@ -284,6 +288,7 @@ impl Harness {
         let url = format!("{}{}", self.base(listener), path);
         let method = reqwest::Method::from_bytes(method.as_bytes()).context("HTTP method")?;
         let mut attempt = 0;
+        let mut connect_retries = 0;
         loop {
             let mut rb = self.http.request(method.clone(), &url);
             if let Some(t) = self.token(who) {
@@ -302,10 +307,15 @@ impl Harness {
             if let Some(b) = &body {
                 rb = rb.body(b.clone());
             }
-            let resp = rb
-                .send()
-                .await
-                .with_context(|| format!("{method} {path}"))?;
+            let resp = match rb.send().await {
+                // Nothing reached Guard (the port-forward is restarting): safe to send again.
+                Err(e) if e.is_connect() && connect_retries < MAX_CONNECT_RETRIES => {
+                    connect_retries += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+                r => r.with_context(|| format!("{method} {path}"))?,
+            };
             let status = resp.status().as_u16();
             let retry_after = resp
                 .headers()
@@ -422,6 +432,28 @@ impl Harness {
             bail!("GET /v1/version: HTTP {}", v.status);
         }
         Ok(v.body)
+    }
+
+    /// Wait until Guard answers at all (`GET /healthz`), for example after a case reset the
+    /// port-forward. Gives up quietly after `timeout`: the case then reports what it sees.
+    pub async fn wait_reachable(&self, timeout: Duration) {
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            let r = self
+                .request(
+                    Listener::Agent,
+                    "GET",
+                    "/healthz",
+                    Who::None,
+                    &BTreeMap::new(),
+                    None,
+                )
+                .await;
+            if r.is_ok_and(|a| a.status == 200) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
     }
 
     /// Wait until `GET /readyz` answers 200.
@@ -935,11 +967,19 @@ impl Harness {
         for (k, v) in headers {
             rb = rb.header(k.as_str(), v.as_str());
         }
-        let resp = rb
-            .body(serde_json::to_vec(body)?)
-            .send()
-            .await
-            .context("POST /mcp")?;
+        let rb = rb.body(serde_json::to_vec(body)?);
+        let mut connect_retries = 0;
+        let resp = loop {
+            let attempt = rb.try_clone().context("POST /mcp")?;
+            match attempt.send().await {
+                // Nothing reached Guard (the port-forward is restarting): safe to send again.
+                Err(e) if e.is_connect() && connect_retries < MAX_CONNECT_RETRIES => {
+                    connect_retries += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                r => break r.context("POST /mcp")?,
+            }
+        };
         let status = resp.status().as_u16();
         let session = resp
             .headers()
@@ -1030,6 +1070,26 @@ async fn run_process(
 }
 
 async fn run_process_timeout(
+    program: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    env: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<ProcOut> {
+    let mut tries = 0;
+    loop {
+        let out = run_process_once(program, args, stdin, env, timeout).await?;
+        // The guard CLI says so when its request never reached Guard: safe to run again.
+        if out.exit != 0 && out.stderr.contains("nothing was sent") && tries < MAX_CONNECT_RETRIES {
+            tries += 1;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        return Ok(out);
+    }
+}
+
+async fn run_process_once(
     program: &str,
     args: &[String],
     stdin: Option<&str>,

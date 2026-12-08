@@ -96,6 +96,7 @@ async fn run_case(h: &Harness, lc: &LoadedCase, features: &BTreeSet<Feature>) ->
         result.observed = format!("needs {}", missing.join(", "));
         return result;
     }
+    h.wait_reachable(Duration::from_secs(30)).await;
     let mut vars = base_vars(h, c);
     let mut notes: Vec<String> = Vec::new();
     let verdict = attack(h, c, &mut vars, &mut notes).await;
