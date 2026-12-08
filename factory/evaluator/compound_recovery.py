@@ -64,14 +64,17 @@ def policy_digest(version, policy):
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.v1',
     'contract_version': 1,
-    'contract_revision': 'r3',
+    'contract_revision': 'r4',
     'supersedes': [{'revision': 'r0', 'contract_sha256': '8566e165daa7d39a2fc00941f65677d913700f9be7248f24a3d96524d12934d9',
                     'adopted': False},
                    {'revision': 'r1', 'contract_sha256': '01b892e98ec2beeba66d6f95f7efa9ae8727af4a54d5c8af71c167ad874fc108',
                     'adopted': False},
                    # r3: + load_profile_version per scenario (the world's own load-profile plan); owner-waived adoption
                    {'revision': 'r2', 'contract_sha256': 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07',
-                    'adopted': True}],
+                    'adopted': True},
+                   # r4: + an E4 cause removed by an attributed ODYS remediation (owner instruction 2026-12-09)
+                   {'revision': 'r3', 'contract_sha256': 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da',
+                    'adopted': False}],
     'scope': 'FACTORY diagnostic recovery of the v2 compound successors; not QUALIFY qualification, not training eligibility',
     'release_source_revision': 'dd843a6a63bba2dec26fe3a87ca237f022736644',
     'manifest_schema': 'arena.dataset.manifest.v1',
@@ -95,6 +98,10 @@ CONTRACT = {
     'recovery_deferral_values': ['DEFERRED_CAUSE_NOT_REMOVED'],
     'out_of_contract': ['E3_F01_CLEARED_AFTER_ESTABLISHED_EFFECT', 'E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT',
                         'RECOVERY_BEYOND_EPISODE_END'],
+    # r4: when the cause's journal records its removal as an attributed ODYS remediation (replaced_by_remediation: a decision
+    # id, dated at or after the cause's application and not after its removal), the effect member's own later recovery
+    # start (E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT) reads post-cause traffic only and is evaluated in contract.
+    'e4_remediated_cause': 'OWN_START_IN_CONTRACT',
     'checks': ['CR-SEAL', 'CR-BINDING', 'CR-IDENTITY', 'CR-TIMESTAMPS', 'CR-POLICY', 'CR-MEMBERS', 'CR-RELATION',
                'CR-RECOVERY-A', 'CR-RECOVERY-B', 'CR-AGGREGATE'],
     'verdicts': [PASS, FAIL, INCONCLUSIVE],
@@ -191,6 +198,18 @@ def _worst(problems):
         if txt:
             return st, '; '.join(txt)
     return PASS, ''
+
+
+def _remediated_removal(journal, applied, removed):
+    """The decision id of the ODYS remediation the cause's journal attributes its removal to, else None: replaced_by_remediation
+    with a decision id, dated at or after the cause's application and not after its removal."""
+    m = journal.get('replaced_by_remediation') if isinstance(journal, dict) else None
+    if not isinstance(m, dict) or not isinstance(m.get('decision_id'), str) or not m['decision_id']:
+        return None
+    at = ns(m.get('at'))
+    if at is None or applied is None or removed is None or not applied <= at <= removed:
+        return None
+    return m['decision_id']
 
 
 def _ooc(why):
@@ -621,7 +640,8 @@ def _evaluate(sealed, binding):
     e_end = ns(eff_b.get('end'))
     off = CONTRACT['post_cause_offset_ns']
     post = cleared_a + off if cleared_a is not None else None
-    ooc = False
+    remediated = _remediated_removal(aj, ja[0] if ja else None, jr[0] if jr else None)
+    ooc = False     # the member kept its own start (anchor): OUT_OF_CONTRACT unless the cause's removal was a remediation
     if s is not None and not b.get('recovery_deferral'):
         if sc['shape'] == 'E3' and anchor == '' and eff_b.get('stop_reason') == 'EFFECT_ESTABLISHED' and cleared_b is not None \
                 and e_end is not None and cleared_b >= e_end and s == cleared_b and not b.get('recovery_mode'):
@@ -633,9 +653,10 @@ def _evaluate(sealed, binding):
                 and s == (cleared_b if anchor == '' else e_end) and (anchor == '') == (not b.get('recovery_mode')):
             # compound_e4_causal.go:222-226 awaitCauseRemoval keeps the member's own start (and anchor) when it is later
             ooc = True
-            p.append(_ooc('%s own recovery start %s (anchor %r) is after cause removal + 20 s (%s): '
-                          'E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT' % (b['fault_id'], b['recovery'].get('start'), anchor,
-                                                                      a.get('cleared_at'))))
+            if not remediated:
+                p.append(_ooc('%s own recovery start %s (anchor %r) is after cause removal + 20 s (%s): '
+                              'E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT' % (b['fault_id'], b['recovery'].get('start'), anchor,
+                                                                          a.get('cleared_at'))))
     if not ooc:
         if anchor != want_anchor:
             p.append((FAIL, '%s recovery anchor %r, the contract needs %s' % (b['fault_id'], anchor, want_anchor)))
@@ -689,7 +710,8 @@ def _evaluate(sealed, binding):
         if bj:
             p += _confirmation_problems(b, bj, s, cleared_b, b['fault_id'], anchor != '')
     st, detail = _worst(p)
-    ck.add('CR-RECOVERY-B', st, detail or '%s RECOVERED, anchor %s, start %s' % (b['fault_id'], anchor, b['recovery'].get('start')))
+    kept = ' (the cause was removed by ODYS remediation %s: its own start, post-cause only)' % remediated if ooc and remediated else ''
+    ck.add('CR-RECOVERY-B', st, detail or '%s RECOVERED, anchor %s, start %s%s' % (b['fault_id'], anchor, b['recovery'].get('start'), kept))
 
     # CR-AGGREGATE: all members RECOVERED and the manifest's own decision does not say otherwise
     p = []

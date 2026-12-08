@@ -29,6 +29,7 @@ REFS = {'F-ERROR-RATE': 'target/svc-001', 'F-KAFKA-CONSUMER-SLOWDOWN': 'target/s
 E3_RENAME = {'F-REDIS-LATENCY': 'F-ERROR-RATE'}
 R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'   # r2, adopted; superseded by r3
 R3_CONTRACT_SHA = 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da'   # r3: + load-profile versions 13 / 14
+R4_CONTRACT_SHA = '00261aec32b6b92725e30bed9cdb2d239c714fbba9d87ada7f4be18cb5749234'   # r4: + an E4 cause removed by an attributed ODYS remediation
 
 
 def binding(sid, sealed=None, svc_a='svc-001', svc_b='svc-004', **kw):
@@ -150,9 +151,11 @@ class Contract(unittest.TestCase):
         # r3: each token's base version and its load-profile version (episodeharness compound_load_traffic.go 13 / 14)
         self.assertEqual({k: cr.scenario_versions(v) for k, v in cr.CONTRACT['scenarios'].items()},
                          {IC2: (10, 13), DC2: (11, 14), QW1: (11, 14)})
-        self.assertEqual(cr.CONTRACT['contract_revision'], 'r3')
-        self.assertEqual(cr.CONTRACT_SHA256, R3_CONTRACT_SHA)
-        self.assertEqual(cr.CONTRACT['supersedes'][-1], {'revision': 'r2', 'contract_sha256': R2_CONTRACT_SHA, 'adopted': True})
+        self.assertEqual(cr.CONTRACT['contract_revision'], 'r4')
+        self.assertEqual(cr.CONTRACT_SHA256, R4_CONTRACT_SHA)
+        self.assertEqual(cr.CONTRACT['supersedes'][-2], {'revision': 'r2', 'contract_sha256': R2_CONTRACT_SHA, 'adopted': True})
+        self.assertEqual(cr.CONTRACT['supersedes'][-1], {'revision': 'r3', 'contract_sha256': R3_CONTRACT_SHA, 'adopted': False})
+        self.assertEqual(cr.CONTRACT['e4_remediated_cause'], 'OWN_START_IN_CONTRACT')
         self.assertEqual(cr.CONTRACT['post_cause_offset_ns'], 20 * cr.SECOND, 'dc1.PostReadOffset')
         self.assertEqual(sorted(cr.KEYS), ['DC-2v2', 'IC-2v2', 'QW-1v2'])
 
@@ -805,6 +808,45 @@ class Review2(Base):
         store = os.path.join(self.root, 'store')
         st = self.e4(lambda man, j: self.kept_effect_end(man, j, False))[0]
         self.assertFalse(cr.credit(st, binding(DC2, st), store)['recovery_credited'], 'OUT_OF_CONTRACT is never credited')
+
+    # r4 (owner, 2026-12-09): a cause removed by an attributed ODYS remediation (the 2026-12-08 live rerun, DC-2v2
+    # ep-b43ce7a00dcd97d4420d: ODYS restarted svc-002 about 2 min before the planned removal)
+    @staticmethod
+    def remediated(j, **over):
+        cause = j['F-ERROR-RATE']
+        m = {'decision_id': 'gov:dec-fb8b8f4ca0b447ab4b44d094', 'pre_intervention_sha256': '4' * 64, 'at': cause['removed_at']}
+        m.update(over)
+        cause['replaced_by_remediation'] = m
+
+    def test_r4_a_cause_removed_by_odys_remediation_puts_the_kept_start_in_contract(self):
+        def m(man, j):
+            self.kept_effect_end(man, j, False)
+            self.remediated(j)
+        res = self.verdict(self.e4(m), DC2)
+        checks = {c['id']: c for c in res['checks']}
+        self.assertEqual(checks['CR-RECOVERY-B']['status'], 'PASS', checks['CR-RECOVERY-B'])
+        self.assertIn('removed by ODYS remediation gov:dec-fb8b8f4ca0b447ab4b44d094', checks['CR-RECOVERY-B']['detail'])
+        self.assertFalse(res['out_of_contract'])
+        self.assertEqual(res['verdict'], 'PASS', res)
+        st = self.e4(m)[0]
+        self.assertTrue(cr.credit(st, binding(DC2, st), os.path.join(self.root, 'store'))['recovery_credited'])
+
+    def test_r4_a_remediated_cause_exempts_none_of_the_effect_end_preconditions(self):
+        def m(man, j):
+            self.kept_effect_end(man, j, True)
+            self.remediated(j)
+        res = self.verdict(self.e4(m), DC2)
+        self.assertVerdict(res, 'FAIL', 'CR-RECOVERY-B', 'needs an established effect')
+
+    def test_r4_a_remediation_record_that_does_not_date_the_removal_stays_out_of_contract(self):
+        for over in ({'decision_id': ''}, {'decision_id': None}, {'at': None}, {'at': '2026-09-01T23:00:00Z'},
+                     {'at': '2026-09-01T00:00:00Z'}):
+            def m(man, j, over=over):
+                self.kept_effect_end(man, j, False)
+                self.remediated(j, **over)
+            res = self.verdict(self.e4(m), DC2)
+            self.assertVerdict(res, 'INCONCLUSIVE', 'CR-RECOVERY-B', 'E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT')
+            self.assertTrue(res['out_of_contract'], over)
 
     def test_n1_kept_effect_end_short_effect_fails(self):
         def m(man, j):
