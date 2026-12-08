@@ -143,7 +143,7 @@ jobs:
     name: kind end-to-end (Kubernetes v1.37)
     needs: [test, chart]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CLUSTER_NAME: guard
       GUARD_IMAGE: odys-guard:e2e
@@ -174,6 +174,13 @@ jobs:
           . tests/e2e/out/e2e.env
           set +a
           cargo test --locked -p guard-e2e --no-fail-fast -- --test-threads=1
+      - name: guard-kube against the real API server
+        # Each test works in its own namespace with its own ServiceAccounts (crates/guard-kube/tests/kind.rs).
+        if: always()
+        env:
+          GUARD_KIND_TESTS: "1"
+          GUARD_KIND_CONTEXT: kind-guard
+        run: cargo test --locked -p guard-kube --test kind -- --test-threads=4
       - name: Collect the audit log and logs
         if: always()
         run: tests/e2e/scripts/collect.sh
