@@ -443,7 +443,10 @@ impl E2e {
             if running == replicas as usize && items.len() == replicas as usize {
                 return Ok(());
             }
-            ensure!(Instant::now() < end, "pg-client: {running} running, want {replicas}");
+            ensure!(
+                Instant::now() < end,
+                "pg-client: {running} running, want {replicas}"
+            );
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }

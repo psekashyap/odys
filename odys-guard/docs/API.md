@@ -408,6 +408,15 @@ count Guard measures itself is above the policy threshold (`target_healthy` othe
 is not above `databases[].max_terminate` (`denied` with `param_out_of_bounds` otherwise). When more
 backends match than `max_connections`, Guard terminates at most that many, longest-running first. Guard's
 own connection, replication connections and superuser backends are never selected.
+Neither are the backends of Guard's own role or of `databases[].protected_users`. A backend's duration is
+the time since its last state change (`state_change`); ties go to the lower pid. Selection and termination
+are one statement, so the backends terminated are exactly those selected. Guard needs PostgreSQL 12 or
+later and will not act through a role that is a superuser. It measures the connection count (client
+backends other than its own) when the request is evaluated and again at commit; a measurement that fails
+is `blocked` with `precondition_unknown`, `detail.reason: db_unreadable` and `detail.db` naming the cause
+(`unreachable`, `timeout`, `credentials_unreadable`, `tls_refused`, `tls_verification_failed`,
+`tls_failed`, `password_method_refused`, `guard_role_superuser`, `rejected`). A dry run reports the count
+it would select in `detail.would_select`.
 
 `pg_read_all_stats` is needed because, with `pg_signal_backend`
 alone, the `state` and timing columns of other roles' sessions in `pg_stat_activity` are null, and the
@@ -610,6 +619,13 @@ again; the outcome watcher establishes what happened and reports it in `outcome`
 `terminate_db_connections` talks to PostgreSQL, not to the API server, and uses the same codes: an error
 the database returns is `execution_error` with `detail.reason: rejected`, no answer in time is
 `execution_timeout`, and a connection lost after a statement was sent is `execution_indeterminate`.
+`detail.status_reason` names the cause in place of a Status reason. Before any statement is sent:
+`unreachable` with `CredentialsUnreadable`, `ConnectFailed`, `ConnectTimeout`, `TlsRefused`,
+`TlsVerificationFailed`, `TlsFailed` or `PasswordMethodRefused`, and `conflict` with `PodChanged` when the
+pod's UID or IP is no longer the one pinned at commit. `rejected` carries the SQLSTATE, or
+`GuardRoleSuperuser`. After a restart, an interrupted execution is recorded with
+`observed: {"target": "database", "observable": false}`: a terminated session leaves no trace Guard can
+read, so it is never retried.
 
 A `failed` action has started, so its budget tokens and its cooldown stand and its approval, if it had
 one, is spent, whichever of these codes it carries (section 10).

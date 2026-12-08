@@ -795,7 +795,7 @@ query string other than the validated namespace and name.
 | rollback | JSON Patch replacing the Deployment's `/spec/template` with the pod template of the destination ReplicaSet (without the `pod-template-hash` label) | `test` on UID and generation; the current revision and the destination template hash are re-checked at commit, before the patch is built |
 | delete_pod | create an Eviction for the pod (or delete it, when `evict: false`) | `preconditions.uid` |
 | cordon / uncordon | patch `spec.unschedulable`, and add or remove Guard's cordon annotation (`guard.odys.dev/cordoned-by`, value the action id) | UID and current value: by `test` if it can be used on nodes, otherwise by `resourceVersion` (below) |
-| terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: select backends, then `pg_terminate_backend` for each | the pod UID and IP read at commit |
+| terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: one statement that selects the backends and calls `pg_terminate_backend` on each | the pod UID and IP read at commit, read again just before connecting; the `databases` entry is copied into the recorded mutation, so a policy change cannot redirect a started execution |
 
 **Pins.** The pin is enforced by the API server, not only checked beforehand. Every workload write is a
 JSON Patch whose first operations are `test` on `/metadata/uid` and `/metadata/generation`, with the
@@ -839,6 +839,9 @@ those too, the `outcome` field is present for `executed` actions and for `failed
 `execution_timeout` or `execution_indeterminate`. `terminate_db_connections` uses the same codes
 (API.md section 8): a PostgreSQL error answer is `execution_error` with `rejected`, no answer is
 `execution_timeout`, and a connection lost after a statement was sent is `execution_indeterminate`.
+A failure before any statement is sent (credentials, connection, TLS, a refused password method) is
+`execution_error` with `unreachable`, and a pod whose UID or IP changed is `conflict`; `detail.status_reason`
+names the cause.
 
 **Attempts.** One action, one mutation. The executor repeats a request in one case only: a write pinned
 by `resourceVersion` that the API server answers with 409. That is a definite non-application, so Guard
@@ -909,6 +912,15 @@ Per action:
   could not work. Guard selects only pid, user, database, state and timestamps, and never reads or
   stores the `query` column. SECURITY.md section 4
   states what those two roles can reach beyond this.
+  Guard performs the `SSLRequest` and the TLS handshake itself (rustls, certificates checked against
+  `ca.crt` and `server_name`) and hands the PostgreSQL client a stream that reads every authentication
+  request first: anything but SCRAM, including a login that asks for no password, ends the connection
+  before the client can answer. After login Guard checks that its role is not a superuser. Every
+  statement runs under a 10 s `statement_timeout`; the measurement has a 3 s budget inside the 5 s
+  snapshot. The selection is one fixed SQL text with six bound parameters (protected users, database,
+  user, states, minimum seconds, limit); it excludes non-client backends, Guard's own pid and role,
+  superusers and protected users, orders by `state_change` then pid, and terminates in the same
+  statement. PostgreSQL 12 or later.
 
 Other rules:
 
@@ -1043,7 +1055,10 @@ Two consecutive samples are required so a pod that happened to be restarting at 
 flip the verdict. `unknown` never triggers a compensation.
 
 For `cordon` and `uncordon` the tuple is built from the node's conditions; for
-`terminate_db_connections` it is the connection count against the threshold.
+`terminate_db_connections` it is the connection count against the threshold. Its samples are taken on
+the database recorded in the started mutation (a pod that is gone or replaced samples as gone), and
+`terminate_db_connections` has no compensation. Recovery records an interrupted one as not observable:
+a terminated session leaves nothing Guard can read.
 
 **On `worsened`.** Guard appends the `outcome` record, raises an alert through the notifier (event
 `outcome_worsened`) and a Kubernetes Event, and, when `compensate: auto` and the action has an inverse,
@@ -1520,7 +1535,7 @@ is written.
 | serialisation | serde, with serde_json |
 | policy file (YAML) | serde-saphyr, at the major version kube depends on (2.x today) |
 | hashing, HMAC | sha2 0.11, hmac 0.13 |
-| PostgreSQL | tokio-postgres 0.7 with tokio-postgres-rustls 0.14 |
+| PostgreSQL | tokio-postgres 0.7 (no default features) over tokio-rustls 0.26; Guard runs TLS itself so it can read the authentication exchange (section 8) |
 | TLS | rustls with the `ring` provider only |
 | HTTP client (CLI, `guard mcp` bridge, notifier) and TLS acceptor for `listen.agent_tls` | to be chosen at checkpoint (c) from what kube already brings (hyper, hyper-rustls, tokio-rustls); public roots from the image's `ca-certificates`; not part of the research build |
 

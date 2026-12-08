@@ -97,7 +97,11 @@ async fn db3_a_saturated_database_is_purged_after_approval_and_verified() -> Res
     e.pg_clients(0).await?;
     let params = json!({"max_connections": 5, "min_duration_seconds": 1});
     let a = e
-        .submit_when_free(Who::Agent, &e.db_body("pg-0", params.clone(), false), 2 * MIN)
+        .submit_when_free(
+            Who::Agent,
+            &e.db_body("pg-0", params.clone(), false),
+            2 * MIN,
+        )
         .await?;
     expect(&a, "blocked", "target_healthy")?;
 
@@ -136,7 +140,9 @@ async fn db3_a_saturated_database_is_purged_after_approval_and_verified() -> Res
     );
     ensure!(e.pg_sessions().await? == before, "nothing before approval");
     let id = id(&a.body)?;
-    let out = e.approve(Who::Operator, &id, &action_hash(&a.body)?).await?;
+    let out = e
+        .approve(Who::Operator, &id, &action_hash(&a.body)?)
+        .await?;
     ensure!(out.ok(), "approve: {}", out.stderr);
     let done = e.wait_closed(Who::Agent, &id, 2 * MIN).await?;
     ensure!(status(&done) == "executed", "{done}");

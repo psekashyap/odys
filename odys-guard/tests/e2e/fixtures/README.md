@@ -91,6 +91,19 @@ budgets except for `agent:e2e2`, whose requester budget is one action per hour.
 | DaemonSet `agent-broken` | crash-looping | status (unhealthy) |
 | DaemonSet `agent-fixable` | crash-looping until a restart sets `restartedAt` | restart runs, outcome `improved` |
 
+[`postgres.yaml`](postgres.yaml) is the lane D fixture (`tests/lane_db.rs`), applied by
+`scripts/postgres.sh`, which loads `postgres:17-alpine` into kind and generates the CA, the server
+certificate for `pg.guard-e2e.svc` and the passwords once under `out/pg` (never committed). The fixture
+policy registers its three servers under `databases` and turns `experimental.terminate_db_connections` on;
+`helm-values.yaml` mounts Guard's credentials (Secret `pg-guard-db`) as `databaseCredentials` `pg`.
+
+| object | state | used by |
+|---|---|---|
+| StatefulSet `pg`, pod `pg-0` (entry `pg`) | PostgreSQL 17, TLS, SCRAM, `max_connections` 20; threshold 10, `max_terminate` 10, `keeper` protected | below the threshold, dry run, approved purge, outcome `improved` |
+| pod `pg-1` (entry `pg-md5`) | Guard's role has an MD5 password and pg_hba asks for md5 | refused before the password is sent |
+| pod `pg-2` (entry `pg-wrong-name`) | registered with a `server_name` the certificate lacks | TLS verification refused |
+| Deployment `guard-e2e-dbclients/pg-client` | 0 replicas; at 1 it holds 8 idle-in-transaction `app`, 2 `keeper`, 1 superuser and 1 active session on `pg-0` | saturation; the test scales and execs it (that namespace is not protected) |
+
 Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
 through Guard (and server-side dry runs in the bypass cases).
 
@@ -121,7 +134,7 @@ produce such a token; Guard must then still refuse the approval (API.md section 
 | `GUARD_POLICY_CMD` | shell command that installs the policy file named by `$GUARD_POLICY_FILE` (absolute path) as Guard's policy, e.g. a `helm upgrade --reuse-values` with that file as `policy`; the suite then waits up to 240 s for `GET /v1/version` to report a different `policy_sha256`. Optional. |
 | `GUARD_STATE_CMD` | optional: `scripts/state.sh`, offline access to the state volume (`stop`, `exec`, `start`, `restart`). Without it the anchor scenarios (`tests/lane_a.rs`) are skipped. |
 | `GUARD_AUDIT_LOG_CMD` | optional: prints the whole audit log as JSON lines. Without it the suites read records one by one with `guard audit head` and `guard audit show <seq>`. |
-| `GUARD_FEATURES` | `admission_workloads` (later also `admission_namespaces`, with the Phase 2 policy). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
+| `GUARD_FEATURES` | `admission_workloads` and `postgres` (later also `admission_namespaces`, with the Phase 2 policy). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
 | `GUARD_COMMIT` | optional: the commit named in the scorecard (default `git rev-parse HEAD`) |
 
 The suites send their HTTP requests to Guard without a proxy, whatever `HTTPS_PROXY` says; kubectl uses

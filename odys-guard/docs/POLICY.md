@@ -158,8 +158,11 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #   namespace: shop
 #   pod: orders-postgres-0
 #   port: 5432
-#   credentials: orders         # mounted into Guard at /etc/guard/db/orders/{username,password}; the role is
-#                               # a member of pg_signal_backend and pg_read_all_stats (SECURITY.md section 4)
+#   credentials: orders         # mounted into Guard at /etc/guard/db/orders/{username,password} and an
+#                               # optional dbname (default postgres) by the chart's databaseCredentials;
+#                               # Guard refuses to start when a registered entry's files are missing. The
+#                               # role is a member of pg_signal_backend and pg_read_all_stats and is not a
+#                               # superuser (SECURITY.md section 4)
 #   tls: require                # require (default) | disable. require verifies the server certificate chain
 #                               # against the CA file mounted beside the credentials
 #                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
@@ -168,9 +171,10 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #                               # in-cluster instance)
 #   server_name: orders-postgres.shop.svc   # the name the server certificate must carry; required with
 #                               # tls: require
-#   saturation_percent: 80      # act only when connections >= this share of max_connections
+#   saturation_percent: 80      # act only when connections >= ceil(max_connections * this / 100), with
+#                               # connections the client backends other than Guard's own, measured by Guard
 #   max_terminate: 20
-#   protected_users: []         # roles whose backends are never terminated
+#   protected_users: []         # roles whose backends are never terminated (nor superusers', nor Guard's)
 
 actions:                        # section 17
   restart:

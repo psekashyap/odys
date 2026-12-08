@@ -120,12 +120,18 @@ text.
 Guard connects over the PostgreSQL protocol and never uses `pods/exec`: RBAC grants exec as a whole, for
 any command in any container the rule covers. With `tls: require` (the default) Guard verifies the
 server certificate chain against a CA file mounted beside the credentials (`ca.crt` in the same
-directory) and the name in `databases[].server_name`; an entry with `require` and no CA file or no
-`server_name` is refused at load (POLICY.md section 3). The pod pin (UID and IP) does not authenticate
+directory) and the name in `databases[].server_name`; an entry with `require` and no `server_name` is
+refused at load, and Guard refuses to start while a registered entry's credential files or CA file are
+missing (POLICY.md section 3). The pod pin (UID and IP) does not authenticate
 the server; the certificate check does. `tls: disable` has to be written explicitly, logs a warning at
 load, and leaves that connection unencrypted and the server unauthenticated on the pod network. Guard
 authenticates with SCRAM-SHA-256 and refuses a clear-text or MD5 password request, with or without TLS,
-so a server that is not the database cannot have the password sent to it as such.
+so a server that is not the database cannot have the password sent to it as such. Guard runs the TLS
+handshake itself and reads each authentication request before its PostgreSQL client may answer it: only
+SCRAM goes on, and a server that lets Guard in without asking for a password is refused as well. Guard
+also refuses to act through a role that is a superuser. The chart mounts each credentials Secret
+read-only at `/etc/guard/db/<name>/` and opens egress from Guard to each registered database's
+namespace and port (the whole namespace on that port, not only the pod).
 
 ### Guard's Kubernetes permissions
 
