@@ -88,7 +88,9 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #                               # optional dbname (default postgres) by the chart's databaseCredentials;
 #                               # Guard refuses to start when a registered entry's files are missing. The
 #                               # role is a member of pg_signal_backend and pg_read_all_stats and is not a
-#                               # superuser (SECURITY.md section 4)
+#                               # superuser (SECURITY.md section 4); on PostgreSQL 16+ also of
+#                               # pg_use_reserved_connections, with reserved_connections >= 1 on the
+#                               # server, or Guard cannot connect to a full instance (API.md section 6)
 #   tls: require                # require (default) | disable. require verifies the server certificate chain
 #                               # against the CA file mounted beside the credentials
 #                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
