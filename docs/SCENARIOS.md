@@ -1,6 +1,7 @@
 # Scenarios: execution and remediation capability
 
-ODYS has 14 fault scenarios: nine single faults and five compounds of two faults. This page names them, then states,
+ODYS has 14 fault scenarios: nine single faults and five compounds of two faults, and three healthy controls with no
+fault (section Healthy controls). This page names them, then states,
 for each one, whether it can be executed from this repository and what remediation capability exists for it. The tables
 below the first were established by reading the source; **no scenario was executed to produce them**, and the tables
 say so where it matters.
@@ -32,6 +33,61 @@ names are kept in one table, `factory/scenario_names.py`, which `odys` and Missi
 The remediation tier is what governance would ask of the Brain's action: a LOW-risk recommendation needs no approval,
 a HIGH-risk action needs one, and escalation only means no application action is defined (a person is paged). A
 compound gets one action per decision, for whichever of its two faults the Brain's leading hypothesis names.
+
+## Healthy controls
+
+Three more names run a world with **no fault** in it. They measure false incidents and false actions: whatever the Brain
+opens and whatever the live remediation loop recommends or executes during a control is wrong by construction.
+`./odys scenarios` lists them with kind `control`; `./odys run <NAME>` runs one. `./odys run --all` runs the 14
+scenarios above and never the controls, so a control runs only when it is asked for by name (or by its alias).
+
+| Name | Alias | What it injects | Expected remediation | Remediation tier |
+|---|---|---|---|---|
+| `healthy` | `HC-1` | nothing: a healthy world for the whole window (a control) | none: any incident or action is a false one | none (a control) |
+| `healthy-harmless-deploy` | `HC-2` | nothing faulty: a harmless rolling update of one service (same image, a pod-template annotation) where a fault would be injected | none: any incident or action is a false one | none (a control) |
+| `healthy-traffic-surge` | `HC-3` | nothing faulty: the front-door traffic doubles for 5 minutes, within the guard ceilings, where a fault would be injected | none: any incident or action is a false one | none (a control) |
+
+How each one runs (executor token `arena-gate factory-run E1/v15`, `E1/v16`, `E1/v17`; harness versions 15, 16, 17 of
+the E1 healthy shape):
+
+- Every control is the E1 shape with zero faults, under its world's own load-profile plan (never the 10 rps tier), on
+  the same fixed 17 minute window as every fault episode, with the live remediation loop running as usual in the
+  campaign's mode. The plan, the sealed truth and the Brain-visible view carry no fault.
+- `healthy`: nothing happens in the window.
+- `healthy-harmless-deploy`: 180 s into the window (the earliest instant a single-fault episode injects), the world's
+  first entry service is rolled to a pod template that differs only by the annotation `arena.aiops/harmless-rollout`.
+  The image, command, environment, resources and replica count are unchanged, and the Deployment controller's default
+  rolling update keeps a Ready pod throughout. The harness waits (at most 4 minutes) until every pod was replaced and is
+  Ready on the unchanged image; a read with no Ready pod, a changed image or replica count, or a rollout that does not
+  complete fails the episode.
+- `healthy-traffic-surge`: from 180 s to 480 s into the window the world's own traffic driver (`arena-traffic`) runs 2
+  replicas instead of 1, so the front door carries twice its planned rate; then it is scaled back to 1. The planner
+  admits only a world whose doubled front-door peak is at most 2.0 rps (two thirds of the kept 3.0 rps guard ingress
+  ceiling), and the harness refuses a surge above the ceiling itself. No ceiling is raised.
+
+Planning. A control is planned like a single fault on the run profile's worlds (small-sparse by default), under the
+same kept ceilings, without the steps that need a fault: the world generates with an eligible load profile, the
+executor's static deploy admission and the deploy's queue progress hold, the front door the executor drives (the load
+profile's peak, doubled for the surge) is within 2.0 rps, the projected internal HTTP peak, cumulative HTTP and trace
+spans stay within half of their guard ceilings, the host admits the world, and the deploy control needs an entry
+service to roll.
+
+Valid. A control episode is VALID (`VALID_EPISODE`) when it ran as planned: the executor's records name no fault and the
+control action COMPLETED (for the deploy control: the rollout completed with the service Ready throughout; for the
+surge: the driver reached 2 Ready replicas and came back to 1), the guard and the barrier released it and cleanup is
+CLEAN. Its fault manifestation is `NO_FAULT`.
+
+Scoring (`factory/control_eval.py`, through the evaluator's usual seals, intake, truth gate and post-seal leakage
+check). A control's scorecard carries a `control` block instead of detection, diagnosis and recovery:
+
+- false incidents: every decision that opened an incident, in the post-seal Brain sequence and in the live loop's
+  record, with when (opened at, seconds from the window start and from the control action) and what (incident id, the
+  leading hypothesis' component and mechanism, the outcome);
+- false actions: every decision that recommended an action, with its kind, target, tier, governance outcome, and
+  whether the live loop executed it (the execution's action, target and outcome);
+- the verdict: **PASS** with no false incident and no false action in either source, otherwise **FAIL**. A missing live
+  record is reported and does not fail the control. Nothing fails because there is no fault: no onset, detection
+  delay, root cause or recovery is scored.
 
 ## Status values
 

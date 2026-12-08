@@ -4,9 +4,10 @@ import { SCENARIO_NAMES, scenarioAlias, scenarioName, scenarioOf } from './scena
 // The table itself is pinned to factory/scenario_names.py by factory/tests/test_scenario_names.py (the JSON is its
 // generated copy); these tests hold the display helpers.
 describe('scenario names', () => {
-  it('cover exactly the 14 scenarios, with unique names and no version suffix', () => {
-    expect(SCENARIO_NAMES.map((s) => s.alias)).toEqual(['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2'])
-    expect(new Set(SCENARIO_NAMES.map((s) => s.name)).size).toBe(14)
+  it('cover exactly the 14 scenarios and the 3 healthy controls, with unique names and no version suffix', () => {
+    expect(SCENARIO_NAMES.map((s) => s.alias)).toEqual(['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2', 'HC-1', 'HC-2', 'HC-3'])
+    expect(new Set(SCENARIO_NAMES.map((s) => s.name)).size).toBe(17)
+    expect(SCENARIO_NAMES.filter((s) => s.kind === 'control').map((s) => s.name)).toEqual(['healthy', 'healthy-harmless-deploy', 'healthy-traffic-surge'])
     for (const s of SCENARIO_NAMES) expect(s.name).toMatch(/^[a-z][a-z0-9-]*$/)
     for (const s of SCENARIO_NAMES) expect(s.name).not.toMatch(/v[0-9]/)
   })

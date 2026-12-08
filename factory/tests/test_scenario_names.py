@@ -3,8 +3,9 @@ the documents that list it.
 
     python3 -I -B factory/tests/test_scenario_names.py
 
-The table covers exactly the 14 scenarios `odys run` offers (planner.OFFERED), in that order; a name and its code resolve
-to the same code both ways, anything else to nothing. The names are display and input only: the family registry's
+The table covers exactly the 14 scenarios `odys run --all` runs (planner.OFFERED), in that order, then the 3 healthy
+controls (planner.OFFERED_CONTROLS, kind control, run by name only); a name and its code resolve to the same code both
+ways, anything else to nothing. The names are display and input only: the family registry's
 pinned digest does not change, and the Mission Control copy is byte-identical to what the module generates.
 """
 import json
@@ -22,17 +23,20 @@ from factory import families, planner, scenario_names as sn  # noqa: E402
 EXPECTED = {'F01': 'pod-crash', 'F02': 'service-latency', 'F03': 'service-errors', 'F04': 'postgres-lock-contention',
             'F05': 'redis-latency', 'F06': 'bad-deploy', 'F07': 'kafka-consumer-lag', 'F08': 'rabbitmq-consumer-lag',
             'F09': 'object-store-latency', 'DC-1v2': 'chained-latency-pod-crash', 'DC-2v2': 'chained-errors-pod-crash',
-            'QW-1v2': 'chained-kafka-lag-pod-crash', 'IC-1': 'errors-plus-bad-deploy', 'IC-2v2': 'errors-plus-pod-crash'}
+            'QW-1v2': 'chained-kafka-lag-pod-crash', 'IC-1': 'errors-plus-bad-deploy', 'IC-2v2': 'errors-plus-pod-crash',
+            'HC-1': 'healthy', 'HC-2': 'healthy-harmless-deploy', 'HC-3': 'healthy-traffic-surge'}
 
 
 class Table(unittest.TestCase):
-    def test_covers_exactly_the_fourteen_offered_scenarios_in_order(self):
-        self.assertEqual(sn.CODES, tuple(planner.OFFERED))
-        self.assertEqual(len(sn.SCENARIOS), 14)
+    def test_covers_exactly_the_fourteen_offered_scenarios_then_the_controls_in_order(self):
+        self.assertEqual(sn.CODES, tuple(planner.OFFERED) + tuple(planner.OFFERED_CONTROLS))
+        self.assertEqual(sn.CODES, tuple(planner.RUNNABLE))
+        self.assertEqual(len(sn.SCENARIOS), 17)
         self.assertEqual(sn.NAME_OF, EXPECTED)
+        self.assertEqual(sn.CONTROL_CODES, ('HC-1', 'HC-2', 'HC-3'))
 
     def test_names_are_unique_plain_and_carry_no_version(self):
-        self.assertEqual(len(set(sn.NAMES)), 14)
+        self.assertEqual(len(set(sn.NAMES)), 17)
         self.assertFalse(set(sn.NAMES) & set(sn.CODES))
         for n in sn.NAMES:
             self.assertRegex(n, r'^[a-z][a-z0-9]*(-[a-z0-9]+)*$')
@@ -45,6 +49,10 @@ class Table(unittest.TestCase):
                 if code in planner.OFFERED_FAMILIES:
                     self.assertEqual((kind, members), ('family', (code,)))
                     self.assertIn(code, families.FAMILIES)
+                elif code in planner.OFFERED_CONTROLS:
+                    self.assertEqual((kind, members), ('control', ()))
+                    self.assertIn(code, planner.CONTROLS)
+                    self.assertNotIn(code, families.FAMILIES)
                 else:
                     self.assertEqual(kind, 'compound')
                     self.assertEqual(members, tuple(planner.COMPOUNDS[code]['members']))
@@ -79,7 +87,7 @@ class Table(unittest.TestCase):
     def test_the_names_are_outside_every_hashed_registry(self):
         """The names live in an unhashed table: the family registry and the planner's compound table hold no name."""
         blob = json.dumps({'families': families.FAMILIES, 'compound': families.COMPOUND_CLASSES,
-                           'planner': planner.COMPOUNDS}, sort_keys=True, default=str)
+                           'planner': planner.COMPOUNDS, 'controls': planner.CONTROLS}, sort_keys=True, default=str)
         for n in sn.NAMES:
             self.assertNotIn('"%s"' % n, blob)
 
@@ -90,7 +98,8 @@ class MissionControlCopy(unittest.TestCase):
             text = f.read()
         self.assertEqual(text, sn.mc_text(), 'regenerate: python3 -I -B factory/scenario_names.py --mc-json')
         copy = json.loads(text)
-        self.assertEqual([(e['alias'], e['name']) for e in copy['scenarios']], [(c, EXPECTED[c]) for c in planner.OFFERED])
+        self.assertEqual([(e['alias'], e['name']) for e in copy['scenarios']], [(c, EXPECTED[c]) for c in planner.RUNNABLE])
+        self.assertEqual([e['kind'] for e in copy['scenarios']][-3:], ['control'] * 3)
         self.assertEqual(copy['compound_ids'], sn.COMPOUND_IDS)
 
 

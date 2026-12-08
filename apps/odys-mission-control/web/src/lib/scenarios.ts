@@ -1,5 +1,5 @@
 // The plain names of the 14 scenarios (pod-crash, chained-errors-pod-crash,
-// ...), for display only. The table is src/data/scenario-names.json, a
+// ...) and the 3 healthy controls (healthy, ...), for display only. The table is src/data/scenario-names.json, a
 // generated copy of factory/scenario_names.py (the one source of truth;
 // factory/tests/test_scenario_names.py fails when the copy drifts). Records
 // keep their codes (F01, DC-1v2, V2-DC-1:F02>F01/v2): only what is shown
@@ -9,7 +9,7 @@ import table from '../data/scenario-names.json'
 export interface ScenarioName {
   name: string
   alias: string
-  kind: 'family' | 'compound' | string
+  kind: 'family' | 'compound' | 'control' | string
   members: string[]
   member_codes: string[]
   injects: string

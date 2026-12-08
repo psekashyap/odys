@@ -213,6 +213,36 @@
    "name": "chained-kafka-lag-pod-crash",
    "remediation": "one action per decision: scale the consumers for the lag, escalation for the crash",
    "tier": "recommendation (LOW risk)"
+  },
+  {
+   "alias": "HC-1",
+   "injects": "nothing: a healthy world for the whole window (a control)",
+   "kind": "control",
+   "member_codes": [],
+   "members": [],
+   "name": "healthy",
+   "remediation": "none: any incident or action is a false one",
+   "tier": "none (a control)"
+  },
+  {
+   "alias": "HC-2",
+   "injects": "nothing faulty: a harmless rolling update of one service (same image, a pod-template annotation) where a fault would be injected",
+   "kind": "control",
+   "member_codes": [],
+   "members": [],
+   "name": "healthy-harmless-deploy",
+   "remediation": "none: any incident or action is a false one",
+   "tier": "none (a control)"
+  },
+  {
+   "alias": "HC-3",
+   "injects": "nothing faulty: the front-door traffic doubles for 5 minutes, within the guard ceilings, where a fault would be injected",
+   "kind": "control",
+   "member_codes": [],
+   "members": [],
+   "name": "healthy-traffic-surge",
+   "remediation": "none: any incident or action is a false one",
+   "tier": "none (a control)"
   }
  ],
  "schema": "odys.scenario-names.v1"
