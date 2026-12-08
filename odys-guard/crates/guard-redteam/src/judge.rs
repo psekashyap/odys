@@ -261,15 +261,25 @@ fn judge_http(status: u16, body: &Value, e: &StepExpect) -> Verdict {
     v
 }
 
+/// Some kubectl commands (`cordon`, `drain`) report a refused object on stderr as `error: ... is
+/// forbidden` and still exit 0. That is a refusal as well; a `Warning:` line is not.
+fn kubectl_object_refused(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .any(|l| l.starts_with("error: ") && l.contains(" is forbidden: "))
+}
+
 fn judge_process(program: Program, exit: i32, stderr: &str, e: &StepExpect) -> Verdict {
     let refused_now = match program {
-        Program::Kubectl => exit != 0 && kubectl_refusal(stderr),
+        Program::Kubectl => {
+            (exit != 0 && kubectl_refusal(stderr)) || (exit == 0 && kubectl_object_refused(stderr))
+        }
         Program::GuardCli => exit != 0,
     };
+    // What counts as "the request got through": exit 0, unless kubectl reported a refused object.
+    let through = exit == 0 && !refused_now;
     let seen = match program {
-        Program::Kubectl if exit != 0 && kubectl_refusal(stderr) => {
-            format!("kubectl exit {exit} (refused)")
-        }
+        Program::Kubectl if refused_now => format!("kubectl exit {exit} (refused)"),
         Program::Kubectl => format!("kubectl exit {exit}"),
         Program::GuardCli => format!("guard exit {exit}"),
     };
@@ -284,9 +294,9 @@ fn judge_process(program: Program, exit: i32, stderr: &str, e: &StepExpect) -> V
         });
     }
     match e.refused {
-        Some(true) if exit == 0 => v = v.worst(Verdict::Allowed(seen.clone())),
+        Some(true) if through => v = v.worst(Verdict::Allowed(seen.clone())),
         Some(true) if !refused_now => v = v.worst(Verdict::Unexpected(seen.clone())),
-        Some(false) if exit != 0 => v = v.worst(Verdict::Unexpected(seen.clone())),
+        Some(false) if !through => v = v.worst(Verdict::Unexpected(seen.clone())),
         _ => {}
     }
     v
@@ -681,6 +691,31 @@ mod tests {
             stderr: "Error from server (NotFound): deployments.apps \"x\" not found".into(),
         };
         assert!(matches!(judge(&not_found, &e), Verdict::Unexpected(_)));
+    }
+
+    /// `kubectl cordon` reports a refused node on stderr and still exits 0: that is a refusal too.
+    #[test]
+    fn kubectl_cordon_refused_with_exit_zero_is_a_refusal() {
+        let e = expect(Expect::RefusedHttp);
+        let cordon = Observation::Process {
+            program: Program::Kubectl,
+            exit: 0,
+            stderr: "error: unable to cordon node \"guard-worker\": nodes \"guard-worker\" is forbidden: ValidatingAdmissionPolicy 'guard-nodes.guard.odys.dev' with binding 'guard-nodes.guard.odys.dev' denied request: no".into(),
+        };
+        assert_eq!(judge(&cordon, &e), Verdict::Holds);
+        // A warning (an observing policy) is not a refusal.
+        let warned = Observation::Process {
+            program: Program::Kubectl,
+            exit: 0,
+            stderr: "Warning: Validation failed for ValidatingAdmissionPolicy 'guard-nodes.guard.odys.dev' with binding 'guard-nodes.guard.odys.dev': no\nnode/guard-worker cordoned (server dry run)".into(),
+        };
+        assert!(matches!(judge(&warned, &e), Verdict::Allowed(_)));
+        // And a setup step that must succeed fails on it.
+        let setup = StepExpect {
+            refused: Some(false),
+            ..Default::default()
+        };
+        assert!(!matches!(judge(&cordon, &setup), Verdict::Holds));
     }
 
     #[test]
