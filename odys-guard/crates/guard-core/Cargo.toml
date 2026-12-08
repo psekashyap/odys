@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 guard-audit.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 serde-saphyr.workspace = true
 jiff.workspace = true
