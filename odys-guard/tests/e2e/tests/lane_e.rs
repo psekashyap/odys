@@ -6,9 +6,12 @@
 use anyhow::{Context, Result, ensure};
 use guard_e2e::*;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MIN: Duration = Duration::from_secs(60);
+/// The outcome window of the fixture policy (`outcome.window` and every per-action override in
+/// fixtures/helm-values.yaml).
+const WINDOW: Duration = Duration::from_secs(30);
 
 fn verdict(v: &Value) -> &str {
     v.pointer("/outcome/verdict")
@@ -266,8 +269,17 @@ async fn e08_guard_killed_during_the_window_never_acts_twice() -> Result<()> {
         return Ok(());
     };
     let head = e.audit_head().await?;
+    // Taken before the scale is sent, so the window (30 s in the fixture policy) starts after it.
+    let t0 = Instant::now();
     let id = scale_into_a_broken_image(&e, "e-kill").await?;
     e.kill_guard().await?;
+    // The scenario is a restart inside the window: had the new pod needed longer, this would test
+    // the "window passed while down" path instead.
+    let restarted = t0.elapsed();
+    ensure!(
+        restarted < WINDOW,
+        "Guard was back after {restarted:?}, not inside the {WINDOW:?} outcome window"
+    );
     let done = e.wait_outcome(Who::Agent, &id, 3 * MIN).await?;
     ensure!(
         matches!(verdict(&done), "worsened" | "unknown"),
