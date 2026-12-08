@@ -309,6 +309,9 @@ impl KubeCluster {
                     )))
                 }
             },
+            _ if req.targets_database() => {
+                self.read_db_pod_target(ns, &t.name, &req.gitops).await?
+            }
             _ => self.read_pod_target(ns, &t.name, &req.gitops).await?,
         };
         // terminate_db_connections: measure the registered database the pod runs.
@@ -351,6 +354,30 @@ impl KubeCluster {
             &around,
             req.with_history,
             &req.gitops,
+        )?)))
+    }
+
+    /// terminate_db_connections acts on sessions, not on the pod or its controller: the registered
+    /// database pod is read without resolving its owner (an operator's custom kind, or an owner that
+    /// cannot be read, does not block it) and without its budgets.
+    async fn read_db_pod_target(
+        &self,
+        ns: &str,
+        name: &str,
+        gitops: &GitopsDetect,
+    ) -> Result<TargetState, String> {
+        let path = format!("{}/{name}", wire::collection("v1", Some(ns), "pods"));
+        let pod = match self.get::<Pod>(&path, "pods").await {
+            Ok(None) => return Ok(TargetState::Missing),
+            Ok(Some(p)) => crate::convert::pod(&p, now())?,
+            Err(f) => return Err(format!("get pod {ns}/{name}: {}", f.describe())),
+        };
+        Ok(TargetState::Pod(Box::new(model::pod_facts(
+            &pod,
+            &ResolvedOwner::Unmanaged,
+            None,
+            &[],
+            gitops,
         )?)))
     }
 

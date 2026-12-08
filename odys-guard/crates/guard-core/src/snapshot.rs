@@ -21,6 +21,18 @@ pub struct SnapshotRequest {
     pub database: Option<crate::policy::Database>,
 }
 
+impl SnapshotRequest {
+    /// Whether the target is the pod of the registered database to measure: that pod is read without
+    /// resolving its owner (terminate_db_connections acts on sessions, not on the controller).
+    pub fn targets_database(&self) -> bool {
+        let t = &self.target;
+        t.kind == crate::action::TargetKind::Pod
+            && self.database.as_ref().is_some_and(|d| {
+                Some(d.namespace.as_str()) == t.namespace.as_deref() && d.pod == t.name
+            })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct GitopsDetect {
     pub argocd: bool,

@@ -988,6 +988,10 @@ does not support.
 | cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
 | terminate_db_connections | connections measured by Guard are below the saturation threshold | `target_healthy` |
 
+The snapshot of a `terminate_db_connections` target reads the registered pod (UID, IP) without resolving
+its owner and without its budgets: the action ends sessions, not the pod, so a database run by an
+operator's custom kind, or one whose owner cannot be read, is measured and acted on like any other.
+
 The `rollout_in_progress` rows apply while `rollout.suppress` is on, the default (POLICY.md section 13),
 and `control_plane_node` while `nodes.allow_control_plane` is `false`, the default.
 

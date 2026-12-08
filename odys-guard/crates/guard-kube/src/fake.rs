@@ -871,6 +871,7 @@ impl FakeState {
                         },
                     };
                 }
+                Some(_) if req.targets_database() => self.db_pod_state(ns, &t.name, &req.gitops),
                 Some(_) => self.target_state(ns, t, req.with_history, &req.gitops),
             },
             other => Err(format!("{other} targets are not supported yet")),
@@ -897,6 +898,29 @@ impl FakeState {
             },
             Err(what) => SnapshotResult::Incomplete { what },
         }
+    }
+
+    /// The registered database pod as the real reader reads it: no owner resolution.
+    fn db_pod_state(
+        &self,
+        ns: &str,
+        name: &str,
+        gitops: &GitopsDetect,
+    ) -> Result<TargetState, String> {
+        let Some(pod) = self
+            .pods
+            .iter()
+            .find(|p| p.namespace == ns && p.name == name)
+        else {
+            return Ok(TargetState::Missing);
+        };
+        Ok(TargetState::Pod(Box::new(model::pod_facts(
+            pod,
+            &ResolvedOwner::Unmanaged,
+            None,
+            &[],
+            gitops,
+        )?)))
     }
 
     fn target_state(

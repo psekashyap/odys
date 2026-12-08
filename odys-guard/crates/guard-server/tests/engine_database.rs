@@ -355,3 +355,20 @@ async fn stop_holds_an_approved_purge() {
     assert_eq!(pids(&h).len(), 9);
     assert_eq!(h.executed(), 0);
 }
+
+#[tokio::test]
+async fn the_database_pod_is_read_without_its_owner() {
+    // terminate_db_connections acts on sessions, not on the pod's controller: a pod whose owner
+    // cannot be read (an operator's custom kind, or an owner gone) is still measured and acted on.
+    let c = cluster();
+    c.st()
+        .statefulsets
+        .retain(|s| s.meta.name != "orders-postgres");
+    let h = H::on(c, &on()).await;
+    let r = submit(&h, three()).await;
+    assert_status(&r, Status::PendingApproval);
+    let done = h.approve(&r.id).await.expect("approve");
+    assert_status(&done, Status::Executed);
+    assert_eq!(pids(&h), vec![104, 105, 106, 107, 108, 109]);
+    h.verify().await;
+}
