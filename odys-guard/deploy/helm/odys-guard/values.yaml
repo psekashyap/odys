@@ -29,8 +29,8 @@ policy:
     allow: []
   requesters: []
   actions:
-    # Node actions are not part of v0.1's Phase 1. Leaving them `deny` keeps `patch` on nodes out of the
-    # ClusterRole.
+    # Node actions are experimental (`experimental.cordon`, POLICY.md section 21) and off by default.
+    # Leaving them `deny` keeps `patch` on nodes out of the ClusterRole.
     cordon:
       tier: deny
     uncordon:

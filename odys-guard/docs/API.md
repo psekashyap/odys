@@ -393,7 +393,8 @@ control-plane node (unless the policy sets `nodes.allow_control_plane`), is not 
 cordoning it keeps the cluster inside the node blast radius (maximum cordoned nodes, minimum schedulable
 nodes). Guard annotates nodes it cordons; uncordon of a node someone else cordoned needs approval.
 Uncordon of a node Guard cordoned is automatic by default and, like a scale up, has no health
-precondition.
+precondition. Both act only while `experimental.cordon` is on (POLICY.md section 21); otherwise the
+request is `denied` with `action_not_permitted` and `detail.reason: not_implemented`.
 
 **terminate_db_connections.** Guard connects to the registered PostgreSQL instance over the PostgreSQL
 protocol, over TLS unless the database entry sets `tls: disable`, as a dedicated role that is a member of
@@ -931,7 +932,9 @@ Optional. Guard can POST a JSON event to a webhook or a Slack incoming-webhook U
 | `alert` | something needs a human; `kind` is `anchor_write_failing`, `policy_rejected`, `execution_indeterminate`, `compensation_blocked` or `disk_low` |
 
 An event about Guard itself (STOP, a freeze, recovery mode, an accepted loss, a published anchor, most
-alerts) carries no `action`.
+alerts) carries no `action`. Whatever the notifier, `outcome_worsened` and `alert` with
+`compensation_blocked` are also Kubernetes Events in Guard's namespace (reasons `OutcomeWorsened` and
+`CompensationBlocked`), as `anchor_published` is (`AuditHeadPublished`).
 
 ```json
 {

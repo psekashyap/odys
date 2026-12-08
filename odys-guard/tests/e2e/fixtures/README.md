@@ -91,8 +91,27 @@ budgets except for `agent:e2e2`, whose requester budget is one action per hour.
 | DaemonSet `agent-broken` | crash-looping | status (unhealthy) |
 | DaemonSet `agent-fixable` | crash-looping until a restart sets `restartedAt` | restart runs, outcome `improved` |
 
-Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
-through Guard (and server-side dry runs in the bypass cases).
+[`workloads-lane-e.yaml`](workloads-lane-e.yaml) adds the Deployments of the lane E suite
+(`tests/lane_e.rs`, the failure cases of DESIGN.md section 12.3), applied with `workloads.yaml`; `e-roll`
+then gets its second revision (`set env REVISION=2`). Every one has `progressDeadlineSeconds: 15`.
+
+| workload | state | used by |
+|---|---|---|
+| `e-fixable` | crash-looping until a restart sets `restartedAt`, 2 replicas | a restart is `improved` |
+| `e-stuck` | always crash-looping, 1 replica, Recreate | a restart is `no_change` |
+| `e-roll` | revision 1 crash-loops, revision 2 runs | an approved rollback is `worsened` and rolled forward |
+| `e-grow`, `e-stop`, `e-third`, `e-gone`, `e-kill` | healthy at 2 replicas; pods started while their key in the ConfigMap `e-switches` is `yes` crash-loop | scale up `worsened` and scaled back; STOP blocks the scale-back; a third-party change blocks it (`target_changed`); a deleted target is `unknown`; Guard killed in the window acts once |
+
+The lane D suite (`tests/lane_d.rs`) cordons and uncordons the kind workers; the fixture policy turns
+`experimental.cordon` on, with `nodes.max_cordoned: 1` and `nodes.min_schedulable: 1`. It resets both
+workers (uncordoned, no Guard annotation) before and after each scenario.
+
+Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads
+exist, the suites write to them only through Guard (and server-side dry runs in the bypass cases), with
+these exceptions in lanes D and E: the crash switches in `e-switches`; `kubectl cordon`, `uncordon` and
+`annotate` on worker nodes; and, as an identity the admission policy exempts
+(`system:serviceaccount:kube-system:generic-garbage-collector`), the third-party scale of `e-third` and
+the deletion of `e-gone`.
 
 ## Principals and tokens
 
