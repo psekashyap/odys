@@ -247,3 +247,19 @@ async fn a_client_that_disconnects_mid_execution_does_not_strand_the_action() {
     assert_eq!(h.executed(), 1);
     h.verify().await;
 }
+
+#[tokio::test]
+async fn the_audit_head_is_published_and_the_publication_recorded() {
+    let h = H::new().await;
+    let rec = wait_record(&h, RecordType::Anchor).await;
+    let head = &rec.data["head"];
+    let seq = head["seq"].as_u64().unwrap();
+    assert!(seq < rec.seq, "the anchor record notes an earlier head");
+    let noted = h.records().into_iter().find(|r| r.seq == seq).unwrap();
+    assert_eq!(head["hash"].as_str(), Some(noted.hash.as_str()));
+    h.until("anchor_published", Duration::from_secs(3), |h| {
+        h.notes.kinds().contains(&"anchor_published".to_string())
+    })
+    .await;
+    h.verify().await;
+}

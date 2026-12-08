@@ -78,6 +78,8 @@ pub struct EngineOptions {
     /// Where the policy came from (`file:<path>`, `builtin`), recorded in `policy_loaded`.
     pub policy_source: String,
     pub max_file_bytes: u64,
+    /// How often the audit head is published outside the log (DESIGN.md section 7); `None` never.
+    pub publish_every: Option<Duration>,
 }
 
 impl EngineOptions {
@@ -92,6 +94,7 @@ impl EngineOptions {
             admission_validation_actions: Vec::new(),
             policy_source: "builtin".into(),
             max_file_bytes: guard_audit::writer::DEFAULT_MAX_FILE_BYTES,
+            publish_every: Some(Duration::from_secs(300)),
         }
     }
 }
@@ -146,6 +149,8 @@ struct Shell {
     /// steps aside, so the operator's record goes in right after the mutation in flight.
     operator_waiting: AtomicU64,
     operator_done: tokio::sync::Notify,
+    /// When the head was last published, and the seq of the `anchor` record that noted it.
+    published: std::sync::Mutex<Option<(tokio::time::Instant, u64)>>,
 }
 
 /// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
@@ -194,6 +199,7 @@ impl Engine {
             anchor_behind: std::sync::Mutex::new(None),
             operator_waiting: AtomicU64::new(0),
             operator_done: tokio::sync::Notify::new(),
+            published: std::sync::Mutex::new(None),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -1192,6 +1198,7 @@ impl Engine {
                     continue;
                 }
                 e.repeat_anchor().await;
+                e.publish_head().await;
                 let now = e.now();
                 match e.step(|k| k.tick(now)).await {
                     Ok(wrote) => {
@@ -1207,6 +1214,71 @@ impl Engine {
                 }
             }
         });
+    }
+
+    /// Publish the audit head outside the log when it is due and has moved (DESIGN.md section 7):
+    /// a JSON line on standard output, the notifier (`anchor_published`) and a Kubernetes Event in
+    /// Guard's namespace; then an `anchor` record notes the publication.
+    async fn publish_head(&self) {
+        let Some(every) = self.shell.opts.publish_every else {
+            return;
+        };
+        let last = *self
+            .shell
+            .published
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|(at, _)| at.elapsed() < every) {
+            return;
+        }
+        let Ok(Some(head)) = self.with_kernel(|k| k.state().head.clone()) else {
+            return;
+        };
+        // Nothing new since the last publication (the head is the anchor record that noted it).
+        if last.is_some_and(|(_, seq)| seq == head.seq) {
+            return;
+        }
+        let published_to = vec![
+            "stdout".to_string(),
+            "notifier".to_string(),
+            "kubernetes_event".to_string(),
+        ];
+        println!(
+            "{}",
+            json!({"anchor_published": {"seq": head.seq, "hash": head.hash}})
+        );
+        let now = self.now();
+        let mut ev = NotificationEvent::about_guard(EventKind::AnchorPublished, now);
+        ev.anchor = Some(head.clone());
+        self.shell.notify.notify(ev);
+        self.shell
+            .cluster
+            .publish_event(
+                &self.shell.opts.guard_namespace,
+                "AuditHeadPublished",
+                &format!("audit head {}:{}", head.seq, head.hash),
+            )
+            .await;
+        let data = serde_json::to_value(payload::AnchorPublished {
+            head: head.clone(),
+            published_to,
+        })
+        .unwrap_or(Value::Null);
+        let rec = |k: &Kernel| {
+            let t = self.now().max(k.state().high_ts);
+            vec![RecordBody::new(RecordType::Anchor, t, data)]
+        };
+        match self.step(rec).await {
+            Ok(wrote) => {
+                let seq = wrote.records.last().map_or(head.seq, |r| r.seq);
+                *self
+                    .shell
+                    .published
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some((tokio::time::Instant::now(), seq));
+            }
+            Err(err) => tracing::error!(error = %err, "cannot record the published head"),
+        }
     }
 
     /// Wait until `id` changes from `pending` (or `deadline`), for tests and long-poll.
