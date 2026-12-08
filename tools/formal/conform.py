@@ -28,7 +28,8 @@ state, and sources.scope.other_episode_verdicts_adopted names it. The other opti
 connector state: its AUDIT.jsonl and its interventions/). --write writes the odys.conformance.v1 record.
 
 Re-scoring a recorded post-seal directory: --post-seal names the recorded directory (read only) and --write a path in a NEW
-directory, e.g. --write NEW/<campaign>/run/<episode>/CONFORMANCE.json. An episode whose own verdicts were made under an earlier policy needs that policy (--policy).
+directory, e.g. --write NEW/<campaign>/run/<episode>/CONFORMANCE.json; apps/odys-cli/replay_regression.py conformance does
+this for every sealed episode. An episode whose own verdicts were made under an earlier policy needs that policy (--policy).
 
 Exit: 0 PASS or UNAVAILABLE | 1 VIOLATION | 2 usage.
 """
