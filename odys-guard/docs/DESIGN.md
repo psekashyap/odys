@@ -1787,11 +1787,14 @@ with its bounded retry, interrupted-patch observation and node outcome samples a
 suites switch it on (`tests/e2e/tests/lane_d.rs`). Lane E status: the uncordon that compensates a
 worsened cordon, the checks at a compensation's commit, the `CompensationBlocked` Event, and the
 failure cases of section 12.3 as engine tests (`crates/guard-server/tests/engine_failure_cases.rs`) and
-kind tests (`tests/e2e/tests/lane_e.rs`). A worsened cordon is not reproduced on kind (it needs a
-worker to fail); it is tested on the fake cluster only. On the shared kind cluster the lane D suite
-(5 tests), the lane E suite (8 tests) and the live node patch test pass. `experimental.cordon` stays
-off by default until those suites run in CI, a worsened cordon is seen on a real cluster, and the
-optional `guard-nodes` policy (lane B) is tested together with Guard's own node patches.
+kind tests (`tests/e2e/tests/lane_e.rs`). On kind a worsened cordon is reproduced by reporting
+`MemoryPressure` on the cordoned worker through its status subresource for the whole window (d07); no
+worker actually fails. A cordon counts as Guard's only while Guard's field manager alone owns
+`spec.unschedulable` (d06 and the live node patch test cover `kubectl uncordon` and `cordon` over an
+old annotation). On the shared kind cluster the lane D suite (7 tests), the lane E suite (8 tests) and
+the live node patch test pass. `experimental.cordon` stays off by default until those suites run in CI,
+a worsened cordon is seen with a worker that really fails, and the optional `guard-nodes` policy (lane B)
+is tested together with Guard's own node patches.
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
