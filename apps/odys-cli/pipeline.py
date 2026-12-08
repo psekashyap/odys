@@ -258,6 +258,13 @@ AGREEMENT = 'apps/odys-cli/model_detection.py'      # --agreement-episode: <ep>/
 LIVE_RECORD = 'LIVE-LOOP.json'      # <live root>/<ep>/LIVE-LOOP.json: the live loop's record of the episode (odys.live-loop.v1)
 
 
+def sealed_sequence(row):
+    """A VALID sealed Brain sequence (no contract problem), whatever its number of decisions: the evaluator scores every
+    one. A sequence with no decision (NO_INCIDENT) is a scored episode too: its fault is a miss (DETECTION_MISSED), or a true
+    negative when the fault never manifested; there is nothing to govern (seq_govern)."""
+    return not row['contract_problems'] and row.get('n_decisions') is not None
+
+
 def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_root=None):
     """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run. A
     BLIND_CANDIDATE request is passed to the evaluator (--request-blind), which grants it only under its own rule (requested,
@@ -265,6 +272,7 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_ro
     of this run's episodes when it is not <run>/_governance (an --append run). live_root: where the live loop wrote its
     per-episode records (<post-seal dir>/live): each episode's <live_root>/<ep>/LIVE-LOOP.json is handed to the evaluator as
     a separate input (--live-record; one that does not exist is recorded NO_LIVE_RECORD there), never to stages 1-3.
+    Every VALID sealed sequence is evaluated, one with no decision included (sealed_sequence).
     After an episode's scorecard exists (the sequence was sealed, then truth read), model_detection.py --agreement-episode
     writes its per-stream agreement with the evaluator's truth (<ep>/eval-seq/MODEL-AGREEMENT.json); a failure there is
     recorded (model_agreement_failed) and never fails the evaluation.
@@ -278,7 +286,7 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_ro
     done, failed, agree_failed = [], [], []
     for r in rows:
         ep = r['episode_id']
-        if r['contract_problems'] or not r.get('n_decisions'):
+        if not sealed_sequence(r):
             continue
         rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence]
                       + (['--governance-ledger', ledger] if ledger else [])
@@ -316,7 +324,7 @@ def _live_summaries(out, rows, live_root):
     res = {}
     for r in rows:
         ep = r['episode_id']
-        if r['contract_problems'] or not r.get('n_decisions'):
+        if not sealed_sequence(r):
             continue
         live = None
         try:
