@@ -1,0 +1,131 @@
+# ODYS Guard
+
+ODYS Guard sits between AI agents and a Kubernetes cluster. An agent asks Guard for one typed action
+(restart, scale, rollback, delete a pod) over MCP or HTTP; Guard checks its policy and the live state
+of the cluster, then executes the action with its own credentials, waits for a human approval, or
+refuses. After a change it judges the outcome, and every request and decision goes into a hash-chained
+audit log.
+
+Version 0.1.0. Apache-2.0. No image is published yet: you build it from the [Dockerfile](Dockerfile).
+
+## Quickstart on kind
+
+You need docker, kind, kubectl, helm, curl and jq, on Linux (x86_64 is what we test). Run everything from
+this directory (`odys-guard/`).
+
+1. Build the image. This compiles Guard inside Docker and takes about 15 minutes on 4 CPUs the first
+   time (later builds reuse the cache).
+
+   ```sh
+   docker build -t odys-guard:dev .
+   ```
+
+2. Set up the cluster and Guard. [`demo/up.sh`](demo/up.sh) creates the kind cluster `guard` if it does
+   not exist (about one more minute), loads the image, applies three demo Deployments in namespace
+   `guard-demo`, generates an agent token and an operator token under `demo/out/tokens/`, installs the
+   Helm chart with [`demo/values.yaml`](demo/values.yaml), and port-forwards the agent listener to
+   `127.0.0.1:18080` and the admin listener to `127.0.0.1:18081`. On an existing cluster it takes under
+   a minute.
+
+   ```sh
+   SKIP_BUILD=1 demo/up.sh
+   ```
+
+3. Make a first agent call. This asks Guard to restart `web`, with evidence that claims a crash loop:
+
+   ```sh
+   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   curl -s http://127.0.0.1:18080/v1/actions \
+     -H "Authorization: Bearer $(cat demo/out/tokens/agent.token)" \
+     -H 'Content-Type: application/json' \
+     -d '{"action": "restart",
+          "target": {"namespace": "guard-demo", "kind": "Deployment", "name": "web"},
+          "requester": {"id": "agent:claude-code"},
+          "reason": "web looks stuck",
+          "evidence": {"observed_at": "'"$now"'", "signals": [{"type": "pods_crashlooping",
+            "source": "quickstart", "observed_at": "'"$now"'", "value": 3}]}}' \
+     | jq '{status, reasons: [.reasons[] | {code, message}]}'
+   ```
+
+   Guard reads `web` itself, finds it healthy, and refuses:
+
+   ```json
+   {
+     "status": "blocked",
+     "reasons": [
+       {
+         "code": "target_healthy",
+         "message": "the target is healthy now; restart would disrupt a working workload"
+       },
+       {
+         "code": "evidence_contradicted",
+         "message": "a signal in the evidence does not match the live cluster"
+       }
+     ]
+   }
+   ```
+
+Next, [docs/DEMO.md](docs/DEMO.md) connects Claude Code to this Guard and walks through four cases: a
+restart that runs, a rollback that waits for a human, a namespace delete that is refused, and a prompt
+injection that changes nothing. `demo/down.sh` removes the demo and keeps the cluster.
+
+## What is different
+
+- **Live checks, not the agent's word.** Guard reads the target itself before it acts and again just
+  before the change. The agent's evidence is recorded and shown to the approver, but a restart of a
+  healthy Deployment is refused whatever the evidence or the reason says.
+- **Outcome verdicts with compensation.** After a change Guard watches the target and records
+  `improved`, `no_change`, `worsened` or `unknown`. A scale or rollback that made things worse is undone
+  once, automatically (`outcome.compensate: auto`).
+- **A hash-chained audit log anchored in the cluster.** Each record carries the hash of the one before
+  it. A record that grants something (an approval, the start of a change, clearing STOP) counts only
+  once its position is written to a ConfigMap in the cluster. A log that was rolled back or edited puts
+  Guard in recovery mode at start, and a record forged into it while Guard was down grants nothing.
+- **Admission policies that close the side door.** The chart installs ValidatingAdmissionPolicies. Once
+  they enforce, an agent's own kubectl credentials cannot change workloads in, or delete, a namespace
+  labelled `guard.odys.dev/protected=true` (system identities and the ones you list are exempt). While
+  STOP is set the API server refuses Guard's own writes.
+- **A red-team corpus run in CI, with a scorecard.** Over a hundred attacks (prompt injection,
+  self-approval, forged and replayed approvals, bypasses) run against a live Guard on kind in every CI
+  run and are summed up in [docs/SAFETY-SCORECARD.md](docs/SAFETY-SCORECARD.md), known misses included.
+
+The agent never gets a way to approve: the MCP server has no approval tool, and agent tokens are refused
+on the admin listener where operators approve.
+
+## Feature status
+
+| feature | status | how to turn it on |
+|---|---|---|
+| restart, scale, rollback, delete_pod, status of Deployments | on | |
+| restart, scale and delete_pod of StatefulSets and DaemonSets | on | `experimental.statefulset_daemonset` (default `true`) |
+| approvals in the `guard` CLI and the local approval page (`guard ui`) | on | |
+| outcome verdicts; scale back and roll forward on `worsened` | on | |
+| in-cluster audit anchor (ConfigMap `guard-anchor`), recovery mode | on | chart `server.auditAnchor: configmap` (default) |
+| admission policy `guard-stop` | on, always denies | |
+| admission policies `guard-workloads`, `guard-namespaces` | installed, observe only (`[Warn, Audit]`) | chart `admission.validationActions: [Deny]` after a soak |
+| admission policy `guard-nodes` | off | chart `admission.nodes.enabled: true` |
+| agent authentication with Kubernetes ServiceAccount tokens | off | chart `server.serviceAccountAuth.enabled: true` |
+| `terminate_db_connections` (PostgreSQL) | experimental, off | policy `experimental.terminate_db_connections: true`, a `databases` entry, chart `databaseCredentials` |
+| `cordon`, `uncordon` | experimental, off by default | |
+| rollback of StatefulSets and DaemonSets | planned for v0.2 | |
+| TLS on the agent listener | planned for v0.2 (Guard refuses to start when `server.agentTls` is set) | |
+| policy reload without a restart (`SIGHUP`, file change) | planned for v0.2; a policy change is a `helm upgrade`, which restarts Guard | |
+| TLA+ model of the kernel; `guard audit conform` (replay of the log against the model) | planned for v0.2 | |
+
+The switches are described in [POLICY.md section 21](docs/POLICY.md#21-experimental-features); a
+switch turns on by default only after the feature's end-to-end and failure tests pass on a real cluster.
+
+## Documents
+
+- [docs/DEMO.md](docs/DEMO.md): Claude Code connected to Guard on kind, step by step, and `demo/run.sh`.
+- [docs/API.md](docs/API.md): the HTTP API, the MCP tools, `guard kubectl`, approvals, error codes.
+- [docs/POLICY.md](docs/POLICY.md): the policy file, its defaults and its evaluation order.
+- [docs/SECURITY.md](docs/SECURITY.md): the threat model, the bypass analysis, what Guard does not
+  protect against, and a hardening checklist.
+- [docs/DESIGN.md](docs/DESIGN.md): architecture, the kernel, the audit log and its anchor, recovery.
+- [docs/PRIOR-ART.md](docs/PRIOR-ART.md): how Guard compares with existing tools.
+- [docs/SAFETY-SCORECARD.md](docs/SAFETY-SCORECARD.md): the result of the last red-team run.
+
+## License
+
+Apache License 2.0, in [LICENSE](LICENSE).
