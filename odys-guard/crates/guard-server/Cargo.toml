@@ -38,3 +38,4 @@ futures.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 proptest.workspace = true
+rmcp = { workspace = true, features = ["client"] }
