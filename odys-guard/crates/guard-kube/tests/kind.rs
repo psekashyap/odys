@@ -795,7 +795,7 @@ async fn configmap_anchor_with_least_privilege() {
     );
     assert_eq!(a.read().await, Ok(Some(h(9, 'd'))));
     *racing.before_put.lock().unwrap() = Some(Box::new(|| {
-        patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'x').hash));
+        patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'c').hash));
     }));
     racing.puts.lock().unwrap().clear();
     write_forward(&racing, &h(10, 'f'))
@@ -1039,18 +1039,32 @@ async fn a_crash_looping_updated_pod_stalls_the_update() {
         return;
     }
     let ns = Ns::new("stall");
-    apply(&template_workload_yaml("StatefulSet", &ns.0, "db", 2, RUN));
+    // OrderedReady: that controller updates one pod and waits for it. A Parallel StatefulSet on
+    // Kubernetes 1.37 replaced both pods at once, which is a complete rollout of crashing pods.
+    let ordered = |y: String| {
+        y.replace(
+            "podManagementPolicy: Parallel",
+            "podManagementPolicy: OrderedReady",
+        )
+    };
+    apply(&ordered(template_workload_yaml(
+        "StatefulSet",
+        &ns.0,
+        "db",
+        2,
+        RUN,
+    )));
     apply(&template_workload_yaml("DaemonSet", &ns.0, "agent", 0, RUN));
     wait_rollout_of(&ns.0, "statefulset", "db");
     wait_rollout_of(&ns.0, "daemonset", "agent");
     let c = admin().await;
-    apply(&template_workload_yaml(
+    apply(&ordered(template_workload_yaml(
         "StatefulSet",
         &ns.0,
         "db",
         2,
         CRASH,
-    ));
+    )));
     apply(&template_workload_yaml(
         "DaemonSet",
         &ns.0,
