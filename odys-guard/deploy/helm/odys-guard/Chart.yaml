@@ -1,0 +1,16 @@
+apiVersion: v2
+name: odys-guard
+description: ODYS Guard, the one path by which an AI agent can change a Kubernetes cluster
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# Supported: 1.33 and later; CI tests 1.37 only (DESIGN.md section 14).
+kubeVersion: ">=1.33.0-0"
+home: https://github.com/odys-dev/odys-guard
+sources:
+  - https://github.com/odys-dev/odys-guard
+keywords:
+  - kubernetes
+  - ai-agents
+  - admission
+  - safety

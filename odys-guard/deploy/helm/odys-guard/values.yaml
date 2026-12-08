@@ -1,0 +1,149 @@
+# ODYS Guard chart values. Every default is the safe one: a fresh install lets no agent do anything
+# (no namespace allowed, no requester listed) and the admission policy only observes.
+# values.schema.json is closed: an unknown key is an error, so a typo cannot turn a setting off.
+
+image:
+  repository: ghcr.io/odys-dev/odys-guard
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # When set, the image is pulled by digest ("sha256:..."), and the tag is ignored.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Name of the ServiceAccount, the Roles and the workload. Defaults to the release name.
+nameOverride: ""
+fullnameOverride: ""
+
+# The policy file (POLICY.md), rendered into a ConfigMap that Guard reads and cannot write.
+# The chart also reads it: one Role and RoleBinding is generated per entry of `namespaces.allow`,
+# `actions.delete_pod.evict: false` adds `delete` on pods, and node `patch` is granted only when cordon or
+# uncordon is not `deny`. `stop.configmap` is set by the chart from `stop.configmap` below.
+policy:
+  apiVersion: guard.odys.dev/v1alpha1
+  kind: Policy
+  metadata:
+    name: default
+  namespaces:
+    allow: []
+  requesters: []
+  actions:
+    # Node actions are not part of v0.1's Phase 1. Leaving them `deny` keeps `patch` on nodes out of the
+    # ClusterRole.
+    cordon:
+      tier: deny
+    uncordon:
+      tier: deny
+
+# The STOP ConfigMap in Guard's namespace (POLICY.md section 15). Its existence engages STOP; a human
+# creates it: kubectl -n <namespace> create configmap guard-stop
+stop:
+  configmap: guard-stop
+
+# Agent and operator tokens. Guard keeps only the SHA-256 of each token; the token files hold lines
+# `<principal> sha256:<hex>` (`guard token new agent:<name>` prints one). They come from a Secret you
+# create; the chart never generates or stores tokens. Empty: no principal can authenticate.
+tokens:
+  existingSecret: ""
+  agentsKey: agents
+  operatorsKey: operators
+
+# Server configuration (DESIGN.md section 14).
+server:
+  # The agent listener (HTTP API and MCP). The Service exposes this port only.
+  agentPort: 8080
+  # The admin listener stays on loopback; an operator reaches it with `kubectl port-forward`, which RBAC
+  # gates. The chart has no way to expose it.
+  adminPort: 8081
+  # Phase 1 runs without the in-cluster anchor (DESIGN.md section 16.1); `configmap` is the cluster design
+  # default and arrives with the anchor work.
+  auditAnchor: none
+  # Accept Kubernetes ServiceAccount tokens for agents (TokenReview). Adds `create` on tokenreviews.
+  serviceAccountAuth:
+    enabled: false
+    audience: odys-guard
+  # More Host names for the MCP endpoint, besides the Service DNS names the chart sets.
+  extraMcpAllowedHosts: []
+  # Refuse to start when Guard holds more permissions than this chart grants (SECURITY.md section 4).
+  strictRbac: true
+  # Only stricter than the policy's mode: "", "shadow" or "dry_run".
+  modeOverride: ""
+  # TLS on the agent listener from a kubernetes.io/tls Secret (keys tls.crt and tls.key).
+  agentTls:
+    existingSecret: ""
+  # Outbound notifications. The signing secret comes from an existing Secret.
+  notifier:
+    url: ""
+    kind: webhook
+    clusterName: ""
+    signingSecret:
+      existingSecret: ""
+      key: signing-secret
+  logLevel: info
+
+# The audit log volume. Size rule (DESIGN.md section 7): the request rate limit (60 per minute) times the
+# largest request body (64 KiB) times the number of agent principals, for the days between an operator's
+# checks. Set `size` to override the rule.
+persistence:
+  size: ""
+  storageClassName: ""
+  sizing:
+    agents: 1
+    days: 7
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+# Ingress to the agent listener. By default only pods labelled `guard.odys.dev/agent: "true"` (in any
+# namespace) can reach it. Egress: DNS and the API server.
+networkPolicy:
+  enabled: true
+  agentFrom:
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          guard.odys.dev/agent: "true"
+  # Where the API server is; the default allows any address on these ports.
+  apiServer:
+    cidrs:
+      - 0.0.0.0/0
+    ports:
+      - 443
+      - 6443
+  # More egress rules, for example to a notifier.
+  extraEgress: []
+
+# The admission policy `guard-workloads.guard.odys.dev` (DESIGN.md section 12.5, SECURITY.md section 6.2).
+# It applies in namespaces labelled guard.odys.dev/protected: "true".
+admission:
+  enabled: true
+  # [Warn, Audit] observes and rejects nothing. Switch to [Deny] after a soak (SECURITY.md section 9).
+  validationActions:
+    - Warn
+    - Audit
+  # Match exec, attach, port-forward and ephemeral containers.
+  matchExec: true
+  # Match CREATE on pods/eviction. Off by default: drains and autoscalers evict under platform identities.
+  matchEvictions: false
+  # More resources to match, as admissionregistration resourceRules (scope Namespaced is forced).
+  extraResources: []
+  # Your exemptions, added to the built-in list: GitOps controllers, CI deployers, operators, break-glass.
+  exempt:
+    users: []
+    groups: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
