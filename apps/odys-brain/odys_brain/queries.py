@@ -83,8 +83,10 @@ def metric_range(view, ctx, target):
         res.result[label] = dict(st, grade=g)
         if g == 'NODATA':
             return g, None
-        k = res.ev('METRIC', view.sample_ptr(s.primary, ctx['t']), '%s: baseline %s -> post-onset mean %s, max %s (%s)' % (
-            s.describe(), _fmt(st['baseline_mean']), _fmt(st['post_mean']), _fmt(st['post_max']), g))
+        k = res.ev('METRIC', view.sample_ptr(s.primary, ctx['t']), '%s: baseline %s -> post-onset median %s (mean %s), '
+                   '%d of %d points outside the baseline band (%s)' % (
+                       s.describe(), _fmt(st['baseline_mean']), _fmt(st['post_median']), _fmt(st['post_mean']),
+                       st['post_anomalous_points'], st['post_points'], g))
         return g, k
     if scope == 'service':
         s = rest
@@ -94,11 +96,15 @@ def metric_range(view, ctx, target):
         g_inf, e_inf = one(('inflight', s), 'inflight')
         dn_lat = [k for k in sorted(sig, key=str) if k[0] == 'dn_lat' and k[1] == s and sig[k].grade(lo, hi) == 'STRONG']
         e_dn = one(dn_lat[0], 'dn_lat')[1] if dn_lat else None
+        dn_err = [k for k in sorted(sig, key=str) if k[0] == 'dn_err' and k[1] == s and sig[k].grade(lo, hi) == 'STRONG']
+        e_dne = one(dn_err[0], 'dn_err')[1] if dn_err else None
         for h in _hyps(ctx, 'service', s):
             m = h['mechanism']
             if m == 'ERROR_RATE':
                 f = {'STRONG': 3.0, 'WEAK': 1.5, 'NONE': 0.3}.get(g_err, 1.0)
                 res.effect(h, f, 'own HTTP 5xx ratio %s relative to baseline' % g_err, [e_err])
+                if e_dne:
+                    res.effect(h, 0.6, 'its downstream calls fail too (errors may be inherited)', [e_dne])
             elif m == 'LATENCY':
                 f = {'STRONG': 3.0, 'WEAK': 1.5, 'NONE': 0.3}.get(g_lat, 1.0)
                 res.effect(h, f, 'own HTTP latency %s relative to baseline' % g_lat, [e_lat])
@@ -133,9 +139,17 @@ def metric_range(view, ctx, target):
         best = 'STRONG' if 'STRONG' in (g1, g2) else 'WEAK' if 'WEAK' in (g1, g2) else 'NONE' \
             if 'NONE' in (g1, g2) else 'NODATA'
         keys = [e1 if g1 == best else None, e2 if g2 == best else None] if best in ('STRONG', 'WEAK') else [e1, e2]
+        sig_ = lock_signature(view, ctx, svc, slot, kind)
+        if sig_ is not None:
+            res.result['ops_by_op'] = sig_['ops']
+        e_lock = res.ev('METRIC', sig_['pointer'], '%s: %d of %d operations on datastore %s failed after onset, %d of them '
+                        'writes (op-labelled operation counters)' % (svc, sig_['bad'], sig_['n'], slot, sig_['bad_writes'])) \
+            if sig_ and sig_['signature'] else None
         for h in _hyps(ctx, 'datastore', svc, slot, kind):
             f = {'STRONG': 4.0, 'WEAK': 1.5, 'NONE': 0.2}.get(best, 1.0)
             res.effect(h, f, 'datastore latency/failures %s relative to baseline' % best, keys)
+            if e_lock and h['mechanism'] == 'DB_LOCK_CONTENTION':
+                res.effect(h, 1.5, LOCK_SIGNATURE, [e_lock])
         if best == 'STRONG':
             for h in _hyps(ctx, 'service', svc):
                 if h['mechanism'] in ('ERROR_RATE', 'LATENCY'):
@@ -152,8 +166,57 @@ def metric_range(view, ctx, target):
             f = {'STRONG': 4.0, 'WEAK': 1.5, 'NONE': 0.2}.get(best, 1.0)
             res.effect(h, f, 'queue depth/consume duration %s relative to baseline' % best, keys)
         res.nodata = best == 'NODATA'
-    res.summary = '; '.join('%s %s' % (k, v['grade']) for k, v in sorted(res.result.items())) or 'no series'
+    res.summary = '; '.join('%s %s' % (k, v['grade']) for k, v in sorted(res.result.items()) if 'grade' in v) or 'no series'
     return res
+
+
+def _increase(view, i, lo, hi):
+    """Counter increase of metric series i over (lo, hi], from samples at or before hi only (a series first observed after
+    lo started from zero, as in View.signals; a decrease is a counter reset)."""
+    pts = [(a, v) for a, v in view.series[i][3] if a <= hi + 1e-9]
+    before = [v for a, v in pts if a <= lo + 1e-9]
+    prev, tot = (before[-1] if before else 0.0), 0.0
+    for a, v in pts:
+        if a > lo + 1e-9:
+            tot += v - prev if v >= prev else v
+            prev = v
+    return tot
+
+
+def lock_signature(view, ctx, svc, slot, kind):
+    """The lock-contention signature of a datastore slot from its op-labelled datastore_ops_total counters (metrics are in
+    every view, live ones included; logs may be missing): {'ops': {op: [ops, failed]}, 'n', 'bad', 'bad_writes',
+    'signature', 'pointer'} over (onset, cutoff], or None when the slot has no op-labelled counter. The signature holds
+    under the same rule as LOG_SEARCH: at least 3 failed operations, a failure fraction >= 5 % and more than 5 points
+    above the baseline window's, and >= 70 % of the failures on write operations (WRITE_OPS)."""
+    s = (ctx.get('signals') or {}).get(('ds_err', svc, slot, kind))
+    series = [i for i in (s.pointers if s is not None else ()) if view.series[i][1] == 'datastore_ops_total'
+              and view.series[i][2].get('op')]
+    if not series:
+        return None
+    t, t0 = ctx['t'], view.t0
+
+    def count(lo, hi):
+        ops, worst = {}, None
+        for i in series:
+            lab = view.series[i][2]
+            n = _increase(view, i, lo, hi)
+            x = ops.setdefault(lab['op'], [0.0, 0.0])
+            x[0] += n
+            if lab.get('outcome') not in ('ok', 'success'):
+                x[1] += n
+                if n > 0 and lab['op'] in WRITE_OPS and (worst is None or n > worst[0]):
+                    worst = (n, i)
+        return ops, worst
+    ops, worst = count(ctx['onset'], t)
+    base, _ = count(t0, t0 + BASELINE_S)
+    n, bad = sum(v[0] for v in ops.values()), sum(v[1] for v in ops.values())
+    badw = sum(v[1] for op, v in ops.items() if op in WRITE_OPS)
+    bn, bbad = sum(v[0] for v in base.values()), sum(v[1] for v in base.values())
+    ok = bad >= 3 and n > 0 and bad / n >= 0.05 and bad / n > (bbad / bn if bn else 0.0) + 0.05 and badw >= 0.7 * bad
+    return {'ops': {op: [r6(v[0]), r6(v[1])] for op, v in sorted(ops.items())}, 'n': int(round(n)), 'bad': int(round(bad)),
+            'bad_writes': int(round(badw)), 'signature': ok and worst is not None,
+            'pointer': view.sample_ptr(worst[1], t) if worst else None}
 
 
 # --------------------------------------------------------------------------------------------- TRACE_LOOKUP
@@ -416,7 +479,9 @@ def log_search(view, ctx, target):
             if bad >= 3 and bad / n >= 0.05 and bad / n > (bbad / bn if bn else 0.0) + 0.05:
                 res.effect(h, 2.5, '%d of %d %s datastore ops failed after onset' % (bad, n, c[2]), [e_ds.get(c[2])],
                            basis='PRESENCE')
-                if m == 'DB_LOCK_CONTENTION' and badw >= 0.7 * bad:
+                if m == 'DB_LOCK_CONTENTION' and badw >= 0.7 * bad and lock_signature(view, ctx, svc, c[2], c[3]) is None:
+                    # only when the metrics carry no op-labelled operation counters: the signature is one fact, weighed
+                    # once (METRIC_RANGE reads it from the counters whenever they exist)
                     res.effect(h, 1.5, LOCK_SIGNATURE,
                                [e_ds.get(c[2])], basis='PRESENCE')
             elif n >= 10 and bad == 0 and m not in LATENCY_ONLY_DS:
@@ -522,6 +587,13 @@ def topology(view, ctx, target):
     res.result = {'edges': sorted([a, b] for a in edges for b in edges[a]), 'anomalous_services': sorted(anom),
                   'anomalous_dependencies': sorted('/'.join(map(str, d)) for d in dep_anom)}
     res.nodata = not edges and not anom
+    # a service whose own downstream calls are confirmed failing or slow (dn_err / dn_lat, metrics) is never the deepest
+    # anomalous service, whether or not the callee shows a signal of its own (a low-rate callee may have none)
+    dn = {}
+    for key in sorted(ctx['signals'], key=str):
+        x = ctx['signals'][key]
+        if key[0] in ('dn_err', 'dn_lat') and x.confirmed and x.confirm_time <= ctx['t'] and key[1] not in dn:
+            dn[key[1]] = x
     deepest = {}
     for s in sorted({h['component'][1] for h in ctx['hyps'] if h['component'][0] == 'service'}):
         down = sorted(set(edges.get(s, {})) & anom)
@@ -533,6 +605,13 @@ def topology(view, ctx, target):
                 k = res.ev('TOPOLOGY', ctx['dep_ptr'][next(d for d in sorted(dep_anom, key=str) if d[1] == s)],
                            '%s depends on anomalous %s' % (s, ', '.join(own_dep)))
             deepest[s] = (False, k, down + own_dep)
+        elif s in dn:
+            x = dn[s]
+            k = res.ev('TOPOLOGY', view.sample_ptr(x.primary, ctx['t']), '%s: its own downstream calls (%s) are anomalous: '
+                       'not the deepest anomalous service' % (s, x.describe()))
+            deepest[s] = (False, k, ['its downstream calls (%s)' % '/'.join(x.dep)])
+        elif s in anom and not edges:
+            continue    # no call edge observed (no spans in the view): whether s is the deepest is unobserved
         elif s in anom:
             k = res.ev('TOPOLOGY', ctx['svc_ptr'][s], '%s is the deepest anomalous service: none of its '
                        'callees (%s) or dependencies is anomalous' % (s, ', '.join(sorted(edges.get(s, {}))) or 'none'))

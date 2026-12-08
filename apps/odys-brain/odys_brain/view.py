@@ -25,7 +25,19 @@ FORBIDDEN_KEYS = frozenset(('fault_id', 'fault', 'faults', 'actuator_id', 'actua
 BUCKET_S = 15.0           # the arena scrape interval of the sealed views
 BASELINE_S = 120.0        # the view's own first 120 s are its healthy reference
 CONFIRM = 2               # consecutive anomalous buckets confirm a metric signal
+# evidence grading (Signal.grade): a sustained-exceedance rule over the post-onset points, never the most extreme one
+SUSTAIN_FRACTION = 0.5    # STRONG: at least half of the signal's points since its onset are outside the band
+SUSTAIN_K = 2             # WEAK: at least 2 anomalous points in the range (one isolated point is not evidence)
 MIN_BASELINE_POINTS = 3
+# latency: a point is anomalous at >= LAT_RATIO x its baseline mean, above the 3-sigma band and >= LAT_MIN_RISE_S above the
+# mean (CONFIRM = 2 consecutive confirm). A moderate shift (>= LAT_MOD_RATIO x the mean, same band and floor) confirms only
+# when SUSTAIN_CONFIRM consecutive points exceed it: a sustained +50 % mean latency is an operator-visible degradation (the
+# 2x rule alone missed a +100 ms fault seen as +80 % by the callers of a low-rate service in the live cycle), and requiring it
+# to persist 60 s keeps a bimodal series' short excursions (seen at 1.5-1.9x in healthy windows) from confirming
+LAT_RATIO = 2.0
+LAT_MIN_RISE_S = 0.010
+LAT_MOD_RATIO = 1.5
+SUSTAIN_CONFIRM = 4
 MIN_HTTP = 5              # requests per bucket for an HTTP ratio/latency point
 MIN_DEP = 3               # operations per bucket for a datastore/downstream/queue point
 CHANGE_LOOKBACK_S = 180.0
@@ -611,30 +623,54 @@ class Signal:
         if k in RATE_KINDS:
             return v >= mu + max(0.05, 3 * sd)
         if k in LAT_KINDS:
-            return v >= max(2.0 * mu, mu + 3 * sd) and v - mu >= 0.010
+            return v >= max(LAT_RATIO * mu, mu + 3 * sd) and v - mu >= LAT_MIN_RISE_S
         if k == 'q_depth':
             return v >= mu + max(10.0, 3 * sd)
         if k == 'inflight':
             return v >= mu + max(5.0, 3 * sd)
         if k == 'http_rate':
-            return mu >= 1.0 and v <= 0.5 * mu
+            # a collapse: below half the baseline AND below the same 3-sigma band as every other kind (a bursty low-rate
+            # baseline that already holds quiet buckets does not make a quiet bucket an anomaly)
+            return mu >= 1.0 and v <= min(0.5 * mu, mu - 3 * sd)
         return False
 
+    def is_moderate(self, v):
+        """A moderate latency exceedance (LAT_KINDS only): >= LAT_MOD_RATIO x the baseline mean, above the 3-sigma band and
+        >= LAT_MIN_RISE_S above the mean, but under the detector band (is_anomalous). It counts as anomalous only inside a
+        run of SUSTAIN_CONFIRM consecutive exceedances (assess)."""
+        mu, sd = self.mu, self.sd
+        return self.kind in LAT_KINDS and v >= max(LAT_MOD_RATIO * mu, mu + 3 * sd) and v - mu >= LAT_MIN_RISE_S
+
     def assess(self, base_last, last_bucket):
+        """Baseline, anomalous points and the first confirmation. A point outside the detector band (is_anomalous) is
+        anomalous; CONFIRM consecutive ones confirm the signal. A moderate latency exceedance (is_moderate) is anomalous
+        only within a run of SUSTAIN_CONFIRM consecutive exceedances (either kind), which then confirms the signal: a
+        smaller shift must persist longer (60 s instead of 30 s). A missing or stale point ends every run."""
         base = [v for b, v in self.points.items() if 0 <= b <= base_last]
         if len(base) < MIN_BASELINE_POINTS:
             return
         self.mu, self.sd = statistics.fmean(base), statistics.pstdev(base)
-        run = []
+        run, run_any = [], []
         for b in range(base_last + 1, last_bucket + 1):
             v = self.points.get(b)
-            if v is not None and b not in self.stale and self.is_anomalous(v):
+            high = v is not None and b not in self.stale and self.is_anomalous(v)
+            mod = not high and v is not None and b not in self.stale and self.is_moderate(v)
+            if high:
                 self.anomalous[b] = v
                 run.append(b)
                 if len(run) == CONFIRM and self.confirm_bucket is None:
                     self.onset_bucket, self.confirm_bucket = run[0], run[-1]
             else:
                 run = []
+            if high or mod:
+                run_any.append(b)
+                if len(run_any) >= SUSTAIN_CONFIRM:
+                    for x in run_any:
+                        self.anomalous[x] = self.points[x]
+                    if self.confirm_bucket is None:
+                        self.onset_bucket, self.confirm_bucket = run_any[0], b
+            else:
+                run_any = []
 
     @property
     def confirmed(self):
@@ -651,22 +687,34 @@ class Signal:
         return self.times[self.onset_bucket] - BUCKET_S
 
     def grade(self, lo_bucket, hi_bucket):
-        """STRONG (confirmed run inside the range), WEAK (an anomalous point), NONE (data, no anomaly), NODATA."""
+        """Sustained-exceedance grade over the range (never the single most extreme point):
+        STRONG  a confirmed run (CONFIRM consecutive anomalous points) inside the range, and the anomaly is sustained:
+                at least SUSTAIN_FRACTION of the signal's points from its own onset to the end of the range are outside
+                the band;
+        WEAK    a confirmed run that is not sustained, or at least SUSTAIN_K anomalous points in the range, or an anomalous
+                point among the last CONFIRM points of the range (an anomaly that may be starting);
+        NONE    data, and at most one isolated anomalous point that did not recur;  NODATA  no baseline or no point."""
         if self.mu is None:
             return 'NODATA'
-        if self.confirmed and lo_bucket <= self.confirm_bucket <= hi_bucket:
-            return 'STRONG'
         pts = [b for b in self.points if lo_bucket <= b <= hi_bucket]
+        if self.confirmed and lo_bucket <= self.confirm_bucket <= hi_bucket:
+            since = [b for b in self.points if self.onset_bucket <= b <= hi_bucket]
+            k = sum(1 for b in since if b in self.anomalous)
+            return 'STRONG' if k >= SUSTAIN_FRACTION * len(since) else 'WEAK'
         if not pts:
             return 'NODATA'
-        return 'WEAK' if any(b in self.anomalous for b in pts) else 'NONE'
+        anom = [b for b in pts if b in self.anomalous]
+        recent = sorted(pts)[-CONFIRM:]
+        return 'WEAK' if len(anom) >= SUSTAIN_K or any(b in self.anomalous for b in recent) else 'NONE'
 
     def stats(self, lo_bucket, hi_bucket):
         post = [self.points[b] for b in sorted(self.points) if lo_bucket <= b <= hi_bucket]
         return {'baseline_mean': None if self.mu is None else round(self.mu, 6),
                 'baseline_stdev': None if self.sd is None else round(self.sd, 6),
                 'post_mean': round(statistics.fmean(post), 6) if post else None,
-                'post_max': round(max(post), 6) if post else None, 'post_points': len(post)}
+                'post_median': round(statistics.median(post), 6) if post else None,
+                'post_max': round(max(post), 6) if post else None, 'post_points': len(post),
+                'post_anomalous_points': sum(1 for b in self.points if lo_bucket <= b <= hi_bucket and b in self.anomalous)}
 
     def describe(self):
         return '%s %s%s' % (SIGNAL_TEXT.get(self.kind, self.kind), self.service,

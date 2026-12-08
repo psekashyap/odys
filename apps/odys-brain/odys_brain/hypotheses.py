@@ -2,7 +2,10 @@
 
 Components: services (svc-NNN), datastore slots (<svc>/datastore:<slot>:<kind>), queue slots (<svc>/queue:<slot>),
 other world workloads with crash events (workload:<name>). Callees of a service whose downstream calls are anomalous are
-indirect service components. Priors are fixed design weights (never fitted, never tuned per episode):
+indirect service components. A service is DIRECT (localized by its own signal) only through a confirmed HTTP 5xx ratio,
+HTTP latency or in-flight signal while none of its own downstream calls is confirmed failing or slow, or through a crash
+event: a traffic drop and the symptoms of a service whose downstream calls are anomalous can be inherited from a neighbour
+(NON_LOCALIZING), so they implicate the service INDIRECTLY. Priors are fixed design weights (never fitted, never tuned per episode):
 
     prior(h) proportional to MECHANISM_WEIGHT[mechanism] x (DIRECT if the component has its own confirmed signal else INDIRECT)
     UNKNOWN gets PRIOR_UNKNOWN; the rest share 1 - PRIOR_UNKNOWN.
@@ -15,6 +18,7 @@ MECHANISM_WEIGHT = {'ERROR_RATE': 1.0, 'LATENCY': 1.0, 'POD_CRASH': 0.7, 'BAD_DE
                     'DB_LOCK_CONTENTION': 1.0, 'CACHE_LATENCY': 1.0, 'OBJECT_STORE_LATENCY': 1.0,
                     'QUEUE_CONSUMER_SLOWDOWN': 1.0}
 DIRECT, INDIRECT = 1.0, 0.4
+NON_LOCALIZING = ('http_rate', 'dn_err', 'dn_lat')   # confirmed kinds that implicate a service without localizing it
 PRIOR_UNKNOWN = 0.05
 MAX_INDIRECT = 10     # every component with its own confirmed signal is kept; indirect ones are capped
 DATASTORE_MECHANISM = {'postgres': 'DB_LOCK_CONTENTION', 'redis': 'CACHE_LATENCY', 'minio': 'OBJECT_STORE_LATENCY'}
@@ -76,6 +80,9 @@ def generate(view, det, edges):
             x['symptoms'].add(kind)
         if caller:
             x['callers'].add(caller)
+    # services whose own downstream calls fail or slow down (a confirmed dn_err / dn_lat signal): their HTTP symptoms can
+    # be inherited from a callee, so they are implicated through a neighbour, not localized
+    inherits = {s.service for s in confirmed if s.kind in ('dn_err', 'dn_lat')}
     for s in confirmed:
         onset = s.onset_time
         k, svc = s.kind, s.service
@@ -87,7 +94,9 @@ def generate(view, det, edges):
             add(('queue', svc, s.key[2]), True, onset, k)
             add(('service', svc), False, onset, k)
         else:
-            add(('service', svc), True, onset, k)
+            # a traffic drop (http_rate) is not a localizing anomaly (an upstream fault causes it downstream; see
+            # queries.anomaly_context); nor are the HTTP symptoms of a service whose own downstream calls are anomalous
+            add(('service', svc), k not in NON_LOCALIZING and svc not in inherits, onset, k)
             if k in ('dn_err', 'dn_lat'):
                 for callee in sorted(edges.get(svc, {})):
                     add(('service', callee), False, onset, 'callee_of_' + k, caller=svc)

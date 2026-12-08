@@ -7,8 +7,10 @@ contradicts every modelled cause). Termination:
   CONFIDENT             top posterior >= CONFIDENT_P and >= CONFIDENT_RATIO x the runner-up
   BUDGET_EXHAUSTED      the round or query budget is used up
   NO_FURTHER_QUERIES    no unrun query bears on the leaders
-  INSUFFICIENT_EVIDENCE every query of a round returned no data, no hypothesis gained support, or the real wall-clock
-                        budget ran out (that last case is reported in the non-sealed sidecar)
+  INSUFFICIENT_EVIDENCE every query run so far returned no data, no hypothesis gained support, or the real wall-clock
+                        budget ran out (that last case is reported in the non-sealed sidecar). A round whose queries all
+                        return no data after informative rounds (streams absent from the view, e.g. a live view without
+                        traces or logs) does not void the evidence already gathered: the investigation goes on.
 The nominal clock (data cutoff + NOMINAL_COST_S per query) gives deterministic trace timestamps.
 """
 import collections
@@ -67,6 +69,7 @@ def investigate(view, ctx, hyps, evidence, budget=None, clock=time.monotonic):
     start = clock()
     wall_exceeded = False
     termination = None
+    all_nodata = True       # every query run so far returned no data
     for rnum in range(1, budget['max_rounds'] + 1):
         if n_q >= budget['max_queries']:
             termination = 'BUDGET_EXHAUSTED'
@@ -134,7 +137,10 @@ def investigate(view, ctx, hyps, evidence, budget=None, clock=time.monotonic):
         if wall_exceeded:
             termination = 'INSUFFICIENT_EVIDENCE'
             break
-        if all(nodata):
+        all_nodata = all_nodata and all(nodata)
+        if all_nodata:
+            # every query so far returned no data: nothing is known (an all-NODATA round after informative ones only
+            # means its streams are not in the view, e.g. a live view without traces or logs: it voids nothing)
             termination = 'INSUFFICIENT_EVIDENCE'
             break
         top = sorted(state.values(), reverse=True)
