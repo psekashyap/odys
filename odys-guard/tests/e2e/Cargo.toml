@@ -18,3 +18,5 @@ serde-saphyr.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 guard-redteam.workspace = true
+# Forged records for the anchor scenarios (src/state.rs): sealed so their hash chain verifies.
+guard-audit.workspace = true

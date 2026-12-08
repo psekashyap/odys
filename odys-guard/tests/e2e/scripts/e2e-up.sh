@@ -35,5 +35,6 @@ GUARD_FEATURES=admission_workloads
 GUARD_RESTART_CMD=${here}/restart.sh
 GUARD_POLICY_CMD=${here}/set-policy.sh
 GUARD_BIN=${GUARD_BIN:-${GUARD_ROOT}/target/debug/guard}
+GUARD_STATE_CMD=${here}/state.sh
 ENV
 log "ready; run: set -a; . ${E2E_OUT}/e2e.env; set +a; cargo test -p guard-e2e -- --test-threads=1"

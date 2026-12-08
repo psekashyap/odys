@@ -18,9 +18,17 @@ if [[ -s "${pidfile}" ]]; then
   rm -f "${pidfile}"
 fi
 
-kc -n "${GUARD_NAMESPACE}" rollout status "deploy/${GUARD_RELEASE}" --timeout=180s >/dev/null
-# Without a proxy: kubectl talks to the local kind API server.
+# WAIT_READY=0: the caller has waited for a running pod (state.sh); Guard in recovery mode is not ready.
+if [[ "${WAIT_READY:-1}" == "1" ]]; then
+  kc -n "${GUARD_NAMESPACE}" rollout status "deploy/${GUARD_RELEASE}" --timeout=180s >/dev/null
+fi
+# Without a proxy: kubectl talks to the local kind API server. The loop outlives this script, so it
+# closes every descriptor it inherited beyond stdio (a caller's lock file must not stay held by it).
 setsid env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy bash -c '
+  for fd in /proc/$$/fd/*; do
+    fd="${fd##*/}"
+    if [ "${fd}" -gt 2 ]; then eval "exec ${fd}>&-"; fi
+  done 2>/dev/null
   while true; do
     kubectl --context "$0" -n "$1" port-forward "deploy/$2" "$3:8080" "$4:8081"
     sleep 1

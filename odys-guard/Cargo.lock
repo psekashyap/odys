@@ -914,6 +914,7 @@ name = "guard-e2e"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "guard-audit",
  "guard-redteam",
  "serde-saphyr 3.0.0",
  "serde_json",

@@ -11,7 +11,7 @@ Without `GUARD_E2E=1` every live test returns at once (skipped), so `cargo test`
 
 - Namespace `odys-guard`, release and Deployment `odys-guard`, ServiceAccount `odys-guard`, state on a
   PersistentVolumeClaim (the restart scenario needs the pending approval to survive, rebuilt from the
-  audit log), `server.auditAnchor: none`.
+  audit log). `fixtures/helm-values.yaml` sets `server.auditAnchor: configmap` (the anchor scenarios).
 - Token files under `tests/e2e/out/tokens/`: `agent.token` for `agent:e2e`, `operator.token` for
   `operator:e2e`, and the Secret built from them.
 - `tests/e2e/out/env` with `KUBE_CONTEXT`, `GUARD_NAMESPACE`, `GUARD_AGENT_TOKEN_FILE` and
@@ -104,6 +104,7 @@ produce such a token; Guard must then still refuse the approval (API.md section 
 | `GUARD_E2E_NAMESPACE`, `GUARD_NAMESPACE`, `GUARD_SERVICE_ACCOUNT` | defaults `guard-e2e`, `odys-guard`, `odys-guard` |
 | `GUARD_RESTART_CMD` | shell command that restarts Guard and returns only when `GUARD_URL` and `GUARD_ADMIN_URL` answer again; it must re-create the port-forwards, which die with the old pod. Without it the restart scenario and one red-team case are skipped. |
 | `GUARD_POLICY_CMD` | shell command that installs the policy file named by `$GUARD_POLICY_FILE` (absolute path) as Guard's policy, e.g. a `helm upgrade --reuse-values` with that file as `policy`; the suite then waits up to 240 s for `GET /v1/version` to report a different `policy_sha256`. Optional. |
+| `GUARD_STATE_CMD` | optional: `scripts/state.sh`, offline access to the state volume (`stop`, `exec`, `start`, `restart`). Without it the anchor scenarios (`tests/lane_a.rs`) are skipped. |
 | `GUARD_AUDIT_LOG_CMD` | optional: prints the whole audit log as JSON lines. Without it the suites read records one by one with `guard audit head` and `guard audit show <seq>`. |
 | `GUARD_FEATURES` | `admission_workloads` (later also `admission_namespaces`, with the Phase 2 policy). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
 | `GUARD_COMMIT` | optional: the commit named in the scorecard (default `git rev-parse HEAD`) |

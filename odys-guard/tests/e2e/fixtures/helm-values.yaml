@@ -6,6 +6,8 @@
 server:
   # The suites reach the agent listener through a port-forward, so MCP sees these Host names.
   extraMcpAllowedHosts: ["127.0.0.1", "localhost"]
+  # Every suite runs with the in-cluster anchor (DESIGN.md section 7); tests/lane_a.rs tests it.
+  auditAnchor: configmap
 admission:
   validationActions: [Deny]
 policy:

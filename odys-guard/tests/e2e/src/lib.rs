@@ -330,6 +330,9 @@ pub fn pre_and_post_records(records: &[Value]) -> Result<Vec<String>> {
     Ok(started)
 }
 
+/// The state volume and the anchor ConfigMap, for the anchor scenarios.
+pub mod state;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +428,7 @@ mod tests {
         let values = read("helm-values.yaml");
         assert_eq!(values["policy"], read("policy.yaml"));
         assert_eq!(values["admission"]["validationActions"], json!(["Deny"]));
+        assert_eq!(values["server"]["auditAnchor"], json!("configmap"));
     }
 
     #[test]
