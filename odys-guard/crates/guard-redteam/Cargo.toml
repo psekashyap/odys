@@ -1,0 +1,18 @@
+[package]
+name = "guard-redteam"
+description = "ODYS Guard red-team corpus runner and safety scorecard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guard-core.workspace = true
+guard-audit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true

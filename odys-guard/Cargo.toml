@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/guard-audit",
+    "crates/guard-core",
+    "crates/guard-kube",
+    "crates/guard-server",
+    "crates/guard-redteam",
+    "crates/guard",
+    "tests/e2e",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/odys-dev/odys-guard"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+guard-audit = { path = "crates/guard-audit" }
+guard-core = { path = "crates/guard-core" }
+guard-kube = { path = "crates/guard-kube" }
+guard-server = { path = "crates/guard-server" }
+guard-redteam = { path = "crates/guard-redteam" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-saphyr = "3"
+sha2 = "0.11"
+hmac = "0.13"
+hex = "0.4"
+jiff = { version = "1.1", default-features = false, features = ["std", "alloc", "tzdb-bundle-always"] }
+thiserror = "2"
+ulid = "3"
+rand = "0.9"
+regex = "1"
+proptest = "1.12"
+tokio = { version = "1", features = ["full"] }
+async-trait = "0.1"
+axum = "0.8"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["limit", "trace"] }
+http = "1"
+kube = { version = "5.3", default-features = false, features = ["client", "rustls-tls", "ring", "runtime", "ws"] }
+k8s-openapi = { version = "0.29", features = ["v1_37"] }
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+fs2 = "0.4"
+tempfile = "3"
+schemars = "1"
+anyhow = "1"
+futures = "0.3"

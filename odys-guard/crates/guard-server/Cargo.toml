@@ -1,0 +1,39 @@
+[package]
+name = "guard-server"
+description = "ODYS Guard server: engine (the shell around the kernel), HTTP API, admin API and approval page, MCP server, authentication, notifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guard-core.workspace = true
+guard-audit.workspace = true
+guard-kube.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http.workspace = true
+rmcp.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+rand.workspace = true
+ulid.workspace = true
+tracing.workspace = true
+schemars.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true

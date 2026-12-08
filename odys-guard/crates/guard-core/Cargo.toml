@@ -1,0 +1,22 @@
+[package]
+name = "guard-core"
+description = "ODYS Guard kernel: policy, requests, preconditions, verdicts and the pure decision state machine. No I/O, no async, no clock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guard-audit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

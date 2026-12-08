@@ -1,0 +1,26 @@
+[package]
+name = "guard-kube"
+description = "ODYS Guard cluster access: snapshot reader, executor, STOP and anchor ConfigMaps, outcome sampling, self-check; a fake cluster for tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guard-core.workspace = true
+guard-audit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+kube.workspace = true
+k8s-openapi.workspace = true
+tracing.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

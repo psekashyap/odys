@@ -1,0 +1,25 @@
+[package]
+name = "guard-audit"
+description = "ODYS Guard audit log: record types, RFC 8785 canonical JSON, hash chain, append, verify, redaction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+fs2.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
