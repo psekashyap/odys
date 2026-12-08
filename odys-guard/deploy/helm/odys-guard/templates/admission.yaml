@@ -23,7 +23,7 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-      {{- include "odys-guard.workloadRules" (dict "root" . "evictions" .Values.admission.matchEvictions) | nindent 6 }}
+      {{- include "odys-guard.workloadRules" (dict "root" . "evictions" .Values.admission.matchEvictions "extra" true) | nindent 6 }}
   matchConditions:
     # The policy applies only to callers that are not exempt. Usernames are compared exactly.
     - name: caller-not-exempt

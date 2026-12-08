@@ -1377,15 +1377,15 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
 | `admission.matchExec` | `true` | `guard-workloads` matches exec, attach, portforward and ephemeralcontainers. |
 | `admission.matchEvictions` | `false` | `guard-workloads` matches CREATE on `pods/eviction`. |
 | `admission.nodes.enabled` | `false` | Installs `guard-nodes` (policy 3). |
-| `admission.extraResources` | `[]` | More resources for `guard-workloads` to match (SECURITY.md section 6.3). |
+| `admission.extraResources` | `[]` | More resources for `guard-workloads` to match (SECURITY.md section 6.3). `guard-stop` never takes them: it has no namespace selector, and an extra ConfigMap or Event rule would stop Guard's anchor writes during STOP. |
 | `admission.exempt.users`, `admission.exempt.groups` | empty | The operator's exemptions, added to the built-in lists. |
 
 | policy | where it applies | what it rejects |
 |---|---|---|
 | `guard-workloads.guard.odys.dev` | Namespaces labelled `guard.odys.dev/protected: "true"`, selected by the binding's `namespaceSelector`; `scope: Namespaced`. | For non-exempt callers. In `apps`: CREATE, UPDATE and DELETE on `deployments`, `statefulsets`, `daemonsets`, `replicasets`, `deployments/scale`, `statefulsets/scale`, `replicasets/scale`. In core: DELETE on `pods`; with `admission.matchExec`, CONNECT on `pods/exec`, `pods/attach`, `pods/portforward` and UPDATE on `pods/ephemeralcontainers`; with `admission.matchEvictions`, CREATE on `pods/eviction`. |
-| `guard-namespaces.guard.odys.dev` | `namespaces` UPDATE and DELETE; `scope: Cluster`; no selector. | For non-exempt callers: deleting a namespace whose stored object carries the protected label, and an update that removes or changes that label. |
+| `guard-namespaces.guard.odys.dev` | `namespaces` UPDATE and DELETE, `namespaces/status` and `namespaces/finalize` UPDATE; `scope: Cluster`; no selector. | For non-exempt callers: deleting a namespace whose stored object carries the protected label, and an update that removes or changes that label. |
 | `guard-nodes.guard.odys.dev` (with `admission.nodes.enabled`) | `nodes` UPDATE. | For non-exempt callers: a change of `spec.unschedulable`, and nothing else. |
-| `guard-stop.guard.odys.dev` | The workload policy's resource list, CREATE on `pods/eviction` whatever `admission.matchEvictions` says (Guard's own `delete_pod` is an eviction), and `nodes` UPDATE; in every namespace, not only labelled ones. | Every such write by Guard's own ServiceAccount while the STOP ConfigMap (`guard-stop` in Guard's namespace) exists. It does not cover `terminate_db_connections`, which is not a Kubernetes write; only Guard's own latch stops that. |
+| `guard-stop.guard.odys.dev` | The workload policy's built-in resource list (not `admission.extraResources`), CREATE on `pods/eviction` whatever `admission.matchEvictions` says (Guard's own `delete_pod` is an eviction), and `nodes` UPDATE; in every namespace, not only labelled ones. | Every such write by Guard's own ServiceAccount while the STOP ConfigMap (`guard-stop` in Guard's namespace) exists. It does not cover `terminate_db_connections`, which is not a Kubernetes write; only Guard's own latch stops that. |
 
 The facts the policies are built on, which SECURITY.md section 6.2 sets out with the reasoning:
 
@@ -1429,7 +1429,12 @@ The facts the policies are built on, which SECURITY.md section 6.2 sets out with
   latch has seen the ConfigMap ends `failed` with `execution_forbidden` (section 8; engine test
   `engine_stop_admission.rs`); a ConfigMap Guard cannot read counts as STOP engaged (section 4).
   ConfigMaps and Events are never matched, so Guard's anchor writes and Events go on during STOP and the
-  STOP ConfigMap itself can always be deleted.
+  STOP ConfigMap itself can always be deleted. `admission.extraResources` is therefore not shared with
+  `guard-stop` (chart test `stop_shares_the_built_in_rules_but_never_the_extra_resources`).
+- The API server's Namespace status and finalize strategies reset only `spec` and `status`
+  respectively, so a write to `namespaces/status` or `namespaces/finalize` carries its
+  `metadata.labels` through. `guard-namespaces` matches UPDATE on both; the namespace controller,
+  which writes them while it empties a namespace, is exempt by name.
 - Admission sees the impersonated identity, and it runs for `dryRun=All` requests too. Nothing in the
   policy plugin exempts `system:masters`: on kind a client certificate in that group (kubeadm's
   `super-admin.conf`) is refused like any other caller. The user of the kubeconfig kind exports,

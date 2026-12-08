@@ -169,8 +169,10 @@ leaves the group clause out.
 
 {{/*
 odys-guard.workloadRules: the resource rules of guard-workloads, which guard-stop shares. Takes a dict
-with `root` (the chart context) and `evictions` (match CREATE on pods/eviction). Subresources are listed
-by name: "*" does not match them.
+with `root` (the chart context), `evictions` (match CREATE on pods/eviction) and `extra` (append
+admission.extraResources). guard-stop passes extra false: it has no namespace selector, and an extra
+resource such as ConfigMaps or Events would stop Guard's anchor writes and Events during STOP.
+Subresources are listed by name: "*" does not match them.
 */}}
 {{- define "odys-guard.workloadRules" -}}
 {{- $v := .root.Values.admission -}}
@@ -210,7 +212,9 @@ by name: "*" does not match them.
   resources: ["pods/eviction"]
   scope: Namespaced
 {{- end }}
+{{- if .extra }}
 {{- range $v.extraResources }}
 - {{- toYaml (set (deepCopy .) "scope" "Namespaced") | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- end -}}

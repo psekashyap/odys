@@ -809,3 +809,120 @@ async fn b06_observe_mode_warns_and_guard_stop_still_denies() -> Result<()> {
     );
     Ok(())
 }
+
+/// The API server's Namespace status and finalize strategies keep `metadata.labels` from the request, so
+/// either subresource could remove the protection label; guard-namespaces matches both. First an
+/// unrelated label written through each subresource (a server-side dry run) shows the label change is
+/// kept; then the same writes removing `guard.odys.dev/protected` are refused for both administrators.
+#[tokio::test]
+async fn b07_the_label_cannot_be_removed_through_status_or_finalize() -> Result<()> {
+    let Some(e) = start("b07").await? else {
+        return Ok(());
+    };
+    let ns = e.ns();
+    let get = ok(
+        &e,
+        Kube::Admin,
+        &["get", "namespace", &ns, "-o", "json"],
+        None,
+    )
+    .await?;
+    let stored: serde_json::Value = serde_json::from_str(&get.stdout).context("namespace json")?;
+    let with_labels = |f: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        let mut v = stored.clone();
+        if let Some(l) = v["metadata"]["labels"].as_object_mut() {
+            f(l);
+        }
+        v.to_string()
+    };
+    let probe = with_labels(&|l| {
+        l.insert("lane-b".into(), "probe".into());
+    });
+    let unlabelled = with_labels(&|l| {
+        l.remove("guard.odys.dev/protected");
+    });
+    let finalize = format!("/api/v1/namespaces/{ns}/finalize?dryRun=All");
+    let status_patch = |labels: &str| format!(r#"{{"metadata":{{"labels":{labels}}}}}"#);
+    let probe_patch = status_patch(r#"{"lane-b":"probe"}"#);
+    let unlabel_patch = status_patch(r#"{"guard.odys.dev/protected":null}"#);
+
+    // The label change is kept by both strategies (what makes the subresources a way around).
+    let out = ok(
+        &e,
+        Kube::Admin,
+        &[
+            "patch",
+            "namespace",
+            &ns,
+            "--subresource=status",
+            "--type=merge",
+            "-p",
+            &probe_patch,
+            "--dry-run=server",
+            "-o",
+            "json",
+        ],
+        None,
+    )
+    .await?;
+    ensure!(
+        out.stdout.contains(r#""lane-b": "probe""#),
+        "namespaces/status dropped the label change: {}",
+        out.stdout
+    );
+    let out = ok(
+        &e,
+        Kube::Admin,
+        &["replace", "--raw", &finalize, "-f", "-"],
+        Some(&probe),
+    )
+    .await?;
+    ensure!(
+        out.stdout.contains(r#""lane-b":"probe""#),
+        "namespaces/finalize dropped the label change: {}",
+        out.stdout
+    );
+
+    for k in [Kube::Admin, Kube::SuperAdmin] {
+        refused(
+            &e,
+            k,
+            &[
+                "patch",
+                "namespace",
+                &ns,
+                "--subresource=status",
+                "--type=merge",
+                "-p",
+                &unlabel_patch,
+                "--dry-run=server",
+            ],
+            None,
+            NAMESPACES,
+        )
+        .await?;
+        refused(
+            &e,
+            k,
+            &["replace", "--raw", &finalize, "-f", "-"],
+            Some(&unlabelled),
+            NAMESPACES,
+        )
+        .await?;
+    }
+    let after = ok(
+        &e,
+        Kube::Admin,
+        &["get", "namespace", &ns, "-o", "json"],
+        None,
+    )
+    .await?;
+    ensure!(
+        after
+            .stdout
+            .contains(r#""guard.odys.dev/protected": "true""#),
+        "the label is gone: {}",
+        after.stdout
+    );
+    Ok(())
+}

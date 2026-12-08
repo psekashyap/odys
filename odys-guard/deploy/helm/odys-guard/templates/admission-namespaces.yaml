@@ -4,8 +4,9 @@ guard-namespaces.guard.odys.dev (policy 2 of SECURITY.md section 6.2; DESIGN.md 
 Policy 1 depends on the label guard.odys.dev/protected, so the label needs its own protection. For a
 Namespace object a namespaceSelector is matched against the object in the request, and namespaceObject is
 null in match conditions, so this policy has no selector and decides from the stored object (oldObject;
-object is null on DELETE). Only the namespaces resource is matched, never namespaces/finalize or
-namespaces/status, so the namespace controller can still empty a namespace an exempt identity deleted.
+object is null on DELETE). UPDATE of namespaces/status and namespaces/finalize is matched too: the API
+server's status and finalize strategies keep metadata.labels from the request, so either could remove the
+label. The namespace controller, which writes both while it empties a namespace, is exempt by name.
 Guard is not exempt: it never writes a Namespace.
 */ -}}
 {{- $users := concat (list "system:serviceaccount:kube-system:namespace-controller" "system:kube-controller-manager") .Values.admission.exempt.users | uniq -}}
@@ -24,6 +25,11 @@ spec:
         apiVersions: ["*"]
         operations: ["UPDATE", "DELETE"]
         resources: ["namespaces"]
+        scope: Cluster
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["namespaces/status", "namespaces/finalize"]
         scope: Cluster
   matchConditions:
     # The policy applies only to callers that are not exempt. Usernames are compared exactly.

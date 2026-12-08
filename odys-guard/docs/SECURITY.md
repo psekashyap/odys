@@ -455,13 +455,17 @@ and have listed it.
 needs its own protection, and it cannot share policy 1. For a Namespace object a `namespaceSelector` is
 matched against the labels of the object in the request, so a request that removes the label cannot be
 relied on to be selected, and `namespaceObject` is null in match conditions. Policy 2 therefore has no
-selector and decides from the stored object: it matches UPDATE and DELETE on `namespaces`, with
-`scope: Cluster`. In CEL it rejects, for a caller that is not exempt, the deletion of a namespace whose
-stored object carries the protected label, and an update that removes or changes that label. Exempt:
+selector and decides from the stored object: it matches UPDATE and DELETE on `namespaces`, and UPDATE
+on `namespaces/status` and `namespaces/finalize`, with `scope: Cluster`. In CEL it rejects, for a
+caller that is not exempt, the deletion of a namespace whose stored object carries the protected
+label, and an update that removes or changes that label. Exempt:
 `system:serviceaccount:kube-system:namespace-controller`, `system:kube-controller-manager`, and the
-operator's list. Guard is not on this list; it never writes a Namespace. Only the `namespaces`
-resource is matched, not `namespaces/finalize` or `namespaces/status`, so the namespace controller can
-still empty a protected namespace that an exempt identity deleted; on kind it did, in about 10 seconds.
+operator's list. Guard is not on this list; it never writes a Namespace. The two subresources are
+matched because the API server's status strategy resets only `spec` and its finalize strategy only
+`status`, so a write to either carries a change to `metadata.labels` through and could remove the label.
+The namespace controller, which writes both while it empties a namespace, is exempt by name, so it
+still empties a protected namespace that an exempt identity deleted; on kind it did, in about 10
+seconds.
 
 **Policy 3, nodes** (`guard-nodes.guard.odys.dev`), optional and off by default
 (`admission.nodes.enabled: false`). A `namespaceSelector` never filters a cluster-scoped object other
@@ -478,7 +482,9 @@ is ConfigMap. The binding's `paramRef` names the STOP ConfigMap (`guard-stop` in
 `parameterNotFoundAction: Allow`. It has one match condition, that the caller is Guard's ServiceAccount,
 and its validation is `false`. While the ConfigMap does not exist the binding has no parameter and is
 meant to allow. While it exists, the API server refuses every write that Guard's own identity attempts
-on the matched resources: the resource list of policy 1, plus UPDATE on `nodes`. CREATE on
+on the matched resources: the built-in resource list of policy 1, plus UPDATE on `nodes`.
+`admission.extraResources` is not shared: it is for policy 1 only, and an extra rule for ConfigMaps or
+Events here would refuse Guard's anchor writes in every namespace during STOP. CREATE on
 `pods/eviction` is always in that list here, whatever `admission.matchEvictions` says, because the only
 caller this policy matches is Guard and Guard's `delete_pod` is an eviction. The binding has no
 `namespaceSelector`, so this holds in every namespace, not only labelled ones. A Guard that is hung,

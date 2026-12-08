@@ -215,6 +215,20 @@ fn namespaces_policy_is_cluster_scoped_unselected_and_does_not_exempt_guard() {
                 "UPDATE".into(),
                 "Cluster".into()
             ),
+            // The status and finalize strategies keep metadata.labels, so either could remove the
+            // label; the namespace controller is exempt by name.
+            (
+                "".into(),
+                "namespaces/finalize".into(),
+                "UPDATE".into(),
+                "Cluster".into()
+            ),
+            (
+                "".into(),
+                "namespaces/status".into(),
+                "UPDATE".into(),
+                "Cluster".into()
+            ),
         ]
     );
     let cond = condition(p);
@@ -332,21 +346,37 @@ fn stop_matches_guards_writes_and_never_its_configmaps_or_events() {
 }
 
 #[test]
-fn workloads_and_stop_share_the_resource_list() {
+fn stop_shares_the_built_in_rules_but_never_the_extra_resources() {
+    // SECURITY.md section 6.3 suggests extraResources for ConfigMaps. guard-stop must not pick them up:
+    // it has no namespace selector, and Guard's anchor writes and Events must go on during STOP.
     let Some(docs) = render(&[
-        "admission.extraResources[0].apiGroups={batch}",
+        "admission.extraResources[0].apiGroups={,events.k8s.io}",
         "admission.extraResources[0].apiVersions={*}",
-        "admission.extraResources[0].operations={DELETE}",
-        "admission.extraResources[0].resources={jobs}",
+        "admission.extraResources[0].operations={CREATE,UPDATE,DELETE}",
+        "admission.extraResources[0].resources={configmaps,events}",
+        "admission.extraResources[1].apiGroups={batch}",
+        "admission.extraResources[1].apiVersions={*}",
+        "admission.extraResources[1].operations={DELETE}",
+        "admission.extraResources[1].resources={jobs}",
     ]) else {
         return;
     };
     let w = policy(&docs, "guard-workloads");
     let s = policy(&docs, "guard-stop");
+    assert!(has_rule(w, "", "configmaps", "UPDATE", "Namespaced"));
+    assert!(has_rule(w, "batch", "jobs", "DELETE", "Namespaced"));
+    let extra = |r: &str| r.starts_with("configmaps") || r.starts_with("events") || r == "jobs";
     for rule in rules(w) {
-        assert!(rules(s).contains(&rule), "{rule:?} missing from guard-stop");
+        if !extra(&rule.1) {
+            assert!(rules(s).contains(&rule), "{rule:?} missing from guard-stop");
+        }
     }
-    assert!(has_rule(s, "batch", "jobs", "DELETE", "Namespaced"));
+    for (g, r, op, _) in rules(s) {
+        assert!(
+            !extra(&r) && r != "*",
+            "guard-stop must not match {g}/{r} {op}"
+        );
+    }
 }
 
 #[test]
@@ -359,4 +389,32 @@ fn broad_exempt_groups_are_refused_for_every_policy() {
         return;
     };
     assert!(err.contains("system:authenticated"), "{err}");
+}
+
+#[test]
+fn deny_with_warn_or_an_unknown_action_is_refused() {
+    for (set, want) in [
+        (
+            "admission.validationActions={Deny,Warn}",
+            "cannot be combined",
+        ),
+        (
+            "admission.validationActions={Warn,Deny,Audit}",
+            "cannot be combined",
+        ),
+        // The schema or the template refuses these; either names the value.
+        (
+            "admission.validationActions={Deny,Block}",
+            "validationActions",
+        ),
+        (
+            "admission.validationActions={Deny,Deny}",
+            "validationActions",
+        ),
+    ] {
+        let Some(err) = render_err(&[set]) else {
+            return;
+        };
+        assert!(err.contains(want), "{set}: {err}");
+    }
 }

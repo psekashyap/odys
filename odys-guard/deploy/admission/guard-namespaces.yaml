@@ -23,6 +23,11 @@ spec:
         operations: ["UPDATE", "DELETE"]
         resources: ["namespaces"]
         scope: Cluster
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["namespaces/status", "namespaces/finalize"]
+        scope: Cluster
   matchConditions:
     # The policy applies only to callers that are not exempt. Usernames are compared exactly.
     - name: caller-not-exempt
