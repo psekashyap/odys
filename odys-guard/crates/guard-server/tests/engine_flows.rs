@@ -302,3 +302,21 @@ async fn every_start_records_the_policy() {
     assert_eq!(count(&h), 2);
     h.verify().await;
 }
+
+#[tokio::test]
+async fn reads_are_recorded_once_and_guard_stays_ready() {
+    let h = H::new().await;
+    let s = h.submit("status", "web", json!({})).await;
+    assert_status(&s, Status::Executed);
+    let s2 = h.submit("status", "web", json!({})).await;
+    assert_status(&s2, Status::Executed);
+    let l = h
+        .submit_as(&agent(), "list_pending", "web", json!({}), None)
+        .await;
+    assert!(l.is_ok(), "{l:?}");
+    assert!(h.engine.ready().is_ok(), "{:?}", h.engine.ready());
+    // A mutation after the reads still goes through.
+    let r = h.restart_web().await;
+    assert_status(&r, Status::Executed);
+    h.verify().await;
+}

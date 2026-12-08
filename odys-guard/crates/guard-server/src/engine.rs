@@ -632,6 +632,11 @@ impl Engine {
             .fetch_add(1, Ordering::Relaxed);
         let id = format!("act_{}", ulid::Ulid::generate());
 
+        // `status` and `list_pending` are recorded by one `read` record, without `request_received`.
+        if Kernel::is_read(&req.action) {
+            return self.read_action(&id, &req).await;
+        }
+
         // Steps 1 and 2: idempotency, dedupe, request_received — one kernel step.
         let mut w = self.shell.writer.lock().await;
         let now = self.now();
@@ -671,10 +676,6 @@ impl Engine {
             }
         }
         drop(w);
-
-        if Kernel::is_read(&req.action) {
-            return self.read_action(&id, &req).await;
-        }
 
         // Steps 3 and 4: snapshot and STOP outside the writer lock, then evaluate and record.
         let snapshot = self.snapshot_for(&id).await;
