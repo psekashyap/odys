@@ -40,13 +40,10 @@ What was not done, and what could not be checked:
 - Directory listings were not available. "Not found in the documents read" means not found in the files
   listed in section 8, including keyword searches of them. It never means the project lacks the feature.
 
-Confidence labels:
-
-- No label: read in the project's own README, documentation, manifest or source file.
-- "(secondary source)": from a search-result snippet or a third-party page; the primary page was not read.
-- "(not verified)": could not be checked, or is our inference from what was read. Inferences say so.
-
-Where a project's documents disagree with each other, the section says so and does not pick a side.
+Confidence labels. No label: read in the project's own README, documentation, manifest or source file.
+"(secondary source)": from a search-result snippet or a third-party page; the primary page was not read.
+"(not verified)": could not be checked, or is our inference from what was read; inferences say so. Where
+a project's documents disagree with each other, the section says so and does not pick a side.
 
 ## 2. Summary
 
@@ -61,24 +58,17 @@ every write.
 Across the eight, several things are common. Approvals bound to the exact request and usable once appear
 in kube-handrail, Kubernetes-MCP-Guard, kytral-guard, ressl/mcp-firewall and hoop, and Aegis issues a
 signed receipt over an argument hash. A hash-chained log appears in Kubernetes-MCP-Guard, kytral-guard,
-ressl/mcp-firewall and Aegis. Five of the eight (agentgateway, kytral-guard, mcp-guardrail-proxy,
-mcp-firewall, Aegis) sit in front of an executor that keeps its own credentials (for agentgateway this is
-our inference, not verified); kube-handrail and Kubernetes-MCP-Guard, and hoop in some of its modes, hold
-the Kubernetes credential themselves. We did not find, in the documents read for any of the eight, a
-check that an action is warranted by the current state of its target.
+ressl/mcp-firewall and Aegis. Five of the eight sit in front of an executor that keeps its own credentials
+(for agentgateway this is our inference, not verified); kube-handrail and Kubernetes-MCP-Guard, and hoop
+in some of its modes, hold the Kubernetes credential themselves. We did not find, in the documents read
+for any of the eight, a check that an action is warranted by the current state of its target.
 
-What Guard's design adds is narrow: a TLA+ model of its decision kernel with mutants and a conformance
-checker that replays the real audit log; an automatic tier for low-risk actions, gated on evidence and on
-live preconditions; an outcome verdict that compares before with after, with compensation for scale,
-rollback and cordon; a red-team corpus run in CI with a scorecard that lists known misses; admission
-policies aimed at identities other than Guard, plus a STOP enforced by the API server; and packaging as
-one static binary with no cloud services. Section 6 words each item so that it stays true against the
-table in section 3.
-
-What Guard's v0.1 design lacks that others have is listed in section 6: approver groups (hoop),
-per-namespace approvers and a flapping rule (kube-handrail), signed receipts and a transparency log
-(Aegis), a review digest (Kubernetes-MCP-Guard), general MCP authorization (agentgateway). The others
-have published code; Guard has documents.
+Section 6 states the position. What Guard's design adds is narrow: a model-checked and
+conformance-checked kernel, an automatic tier gated on evidence and live preconditions, a before-and-after
+outcome verdict with compensation, a red-team scorecard that lists known misses, admission policies aimed
+at identities other than Guard with a STOP at the API server, and cloud-neutral packaging. The same
+section says what the design does not claim and where the others are ahead of v0.1. The others have
+published code; Guard has documents.
 
 ## 3. Comparison table
 
@@ -91,12 +81,12 @@ found" means not found in the documents read (section 1). The last column is a d
 | Typed Kubernetes actions | No: tool name plus JSON arguments | Yes: four (scale, restart, rollback, adjust HPA) as plan and apply pairs; no manifests | Three typed operations, plus apply and delete of Deployment, Service and ConfigMap manifests | No: free-form commands, analysed; default allow | No: regex over tool names and argument strings | No: tool patterns and argument globs | No: tool names and argument strings | No: HTTP method, path and headers of Kubernetes API traffic | Nine (seven mutating, two reads); no manifests, no command strings |
 | Human approval: bound to what, single use, expiry, self-approval | Not found (standalone configuration schema searched) | Every write. SHA-256 of action and arguments, plus object pins. Single use. Plan 300 s, approval valid 120 s. Approver must differ from requester; machine identities never approve | Every mutation. Intent digest and review digest. One successful execution. Challenge 15 min by default. Default policy: approver must be the same human as the requester, in a separate browser session | `confirm` decisions. Request id and arguments hash. Once. 60 s by default. Approver identity is declared, not verified | The decision type exists; no approver ships, calls stay pending; the request does not carry the arguments | Terminal or loopback dashboard. SHA-256 over session, call, tool, agent and canonical arguments. Consumed once. 1 to 300 s, default 60. No requester identity beyond a client label (our inference, not verified) | Pending check, auto-block after 10 min. An allow yields a signed receipt over tool, argument hash and agent; replay checking is left to the verifier. Approver authorization (not verified) | Sidecar: the exact statement, byte for byte. One run. Time limits optional, default none. Approver groups, minimum approvals, distinct approvers | Approval-tier actions. Action id, action hash and pins. Consumed in the start record. Mandatory TTL. The kernel refuses an approver equal to the requester, and any agent principal |
 | Rate limits, budgets, cooldowns | Request rate limits (token bucket, per client and tool). LLM budgets in USD or tokens. No cooldown found | Budgets per object, agent and globally; cooldown; flapping rule; blast-radius step; freezes; kill switches | Not found (replica bound 0 to 5) | None; a machine-wide kill switch | None | Rate limits (global, per rule, per agent); kill switch | USD budgets; per-tenant rate limit; kill switch after N violations | MCP lane: per-session call budget and per-tool calls per minute | Four token buckets (action, target, requester, global); cooldowns; blast radius; freezes; STOP |
-| Checks at execution time | Request data, identity and CEL rules; no reading of the target's live state found | Policy, kill switch and freeze re-checked; uid, generation, replicas and GitOps markers re-read; server-side dry run. PDB headroom is an approver warning that never blocks | Eight gates: grant, validity window, both digests recomputed, second server-side dry run, live drift | None; static analysis before the call | Policy and session taint, per call | Its pipeline, per call; no target state | None found against target state; its evidence concerns where the instruction came from | Rules per statement; no target state found | Full re-evaluation at commit on a fresh snapshot: pins, health, rollout, PDB, HPA, GitOps ownership, evidence |
+| Checks at execution time | Request data, identity and CEL rules; no reading of the target's live state found | Policy, kill switch and freeze re-checked; uid, generation, replicas and GitOps markers re-read; server-side dry run. PDB headroom is an approver warning that never blocks | Eight gates: grant, validity window, both digests recomputed, second server-side dry run, live drift | None; static analysis before the call | Policy and session taint, per call | Its pipeline, per call; no target state | None found against target state; its evidence concerns where the instruction came from | Rules per statement; no target state found | Full re-evaluation at commit on a fresh snapshot: pins, health, rollout, PDB headroom (`delete_pod` and scale down), HPA, GitOps ownership, evidence |
 | Outcome verification and compensation | Outcome recorded in metrics and logs; not verified | One reading after the window. Revert for scale and HPA changes, if the human approved it with the plan, at most once | Not found | None | None; it does not read tool results | None; opt-in workspace snapshots | The SDK reports the result. Reversibility classes and rollback sagas | Reads the upstream's status; no verification of resulting state found | Baseline at commit, sampling, verdict on two consecutive samples. Compensation for scale, rollback and cordon, at most once |
-| Audit integrity | Access logs, traces, metrics; no tamper-evidence claim found | Write-once S3 objects (Object Lock) written by a separate identity; no hash chain, by its own statement | Hash chain per component stream in PostgreSQL, in the transaction of the state change; no external sink yet | HMAC-keyed chain and a signed tail marker | JSONL written before the forward; a failed write denies; no chain | SHA-256 chain; optional Ed25519 signature per entry | Hash-chained traces; Merkle transparency log with signed roots and witnesses; signed receipts | JSON-lines events written before the forward; no chain claim found | SHA-256 chain, fsync before effect; head anchored in a ConfigMap and published outside; the log is also the state |
+| Audit integrity | Access logs, traces, metrics; no tamper-evidence claim found | Write-once S3 objects (Object Lock) written by a separate identity; no hash chain, by its own statement | Hash chain per component stream in PostgreSQL, in the transaction of the state change; no external sink yet | HMAC-keyed chain and a signed tail marker | JSONL written before the forward; a failed write denies; no chain | SHA-256 chain; optional Ed25519 signature per entry | Hash-chained traces; Merkle transparency log with signed roots and witnesses; signed receipts | JSON-lines events written before the forward; no chain claim found | SHA-256 chain with no key, fsync before effect; a record that grants or consumes something takes effect only once its head is in an in-cluster ConfigMap anchor; the head is also published outside; the log is also the state |
 | Formal methods | Not found | Not found | Not found | Not found | Nine TLA+ specs checked with TLC; a broken variant per spec; state graphs walked by Rust tests | Not found | None claimed | Not found | TLA+ model checked with TLC; mutants; log-replay conformance checker |
 | Adversarial tests | Fuzz targets | Adversarial cases inside its integration and end-to-end suites; no scorecard | Safety E2E suite for seven properties (opt-in); unit tests of injection guardrails | Bypass regressions, command corpora, known limits kept as `todo` tests | 11-scenario replay corpus; known misses listed in the README | Pattern-based injection detector; 373 tests including adversarial protocol cases | AgentDojo, adaptive attacker and rug-pull harnesses; results published with their cost | Differential lexer tests against PostgreSQL's parser; split-read matrix | Attack corpus as data, run in CI; scorecard with a known-misses section |
-| Bypass resistance | Network placement (our inference, not verified); no admission component found | Minimal RBAC; a ValidatingAdmissionPolicy that bounds its own writer identity; plan-time check of that policy; drift sentinel | Namespace-scoped RBAC; no admission policy found | Not claimed: "a control layer, not a sandbox" | Not addressed in the files read | Not claimed against a process under the operator's OS account | Stated non-goal for an agent that skips the SDK; receipts for executors that verify them | Placement and credential custody; no admission component found | Credential custody; RBAC limited to the verbs the actions need; admission policies against other identities in labelled namespaces; STOP at the API server |
+| Bypass resistance | Network placement (our inference, not verified); no admission component found | Minimal RBAC; a ValidatingAdmissionPolicy that bounds its own writer identity; plan-time check of that policy; drift sentinel | Namespace-scoped RBAC; no admission policy found | Not claimed: "a control layer, not a sandbox" | Not addressed in the files read | Not claimed against a process under the operator's OS account | Stated non-goal for an agent that skips the SDK; receipts for executors that verify them | Placement and credential custody; no admission component found | Credential custody; RBAC limited to the verbs the actions need; admission policies against other identities in labelled namespaces (installed observing; they reject once set to `[Deny]`); STOP at the API server |
 
 ## 4. The eight projects
 
@@ -154,8 +144,8 @@ off AWS in the documents read.
 - *Limits.* A blast-radius step, a cooldown per object, a flapping rule (no second reversal of direction
   inside a window), budgets per object, per agent and globally, freezes checked at plan and again at
   apply ("A plan approved before a freeze is therefore not applied during it."), and kill switches read
-  on every apply, where a missing value or a read error counts as off. Objects with Argo CD or Flux
-  markers are refused.
+  on every apply that fail closed: a missing value or a read error stops the agent. Objects with Argo CD
+  or Flux markers are refused.
 - *At apply and after.* Policy, freeze, `uid`, `generation` and replicas are checked again, a server-side
   dry run precedes each patch, and budget units are "taken before the patch and not returned if the patch
   then fails". Each applied plan is checked once after a window and recorded as `healthy`, `degraded` or
@@ -167,8 +157,8 @@ Four points correct common assumptions about it:
 
 1. Its PDB headroom is an approver warning that never blocks. From its impact preview: "Nothing in it
    blocks the plan; it is there for the approver."
-2. It requires a human approval for every write. Its scope record lists "no write without a human approval
-   pinned to its arguments". The exception is a `client` approval mode that relies on the MCP client's
+2. It requires a human approval for every write (its scope record: "no write without a human approval
+   pinned to its arguments"). The exception is a `client` approval mode that relies on the MCP client's
    own prompt, which its documents call "an evaluation and convenience mode".
 3. Its audit record is write-once object storage, not a hash chain: one S3 object per record change under
    Object Lock, written by a separate identity. "A signed hash chain, approval receipts and anomaly
@@ -177,25 +167,18 @@ Four points correct common assumptions about it:
    `kube-handrail-writer`" and refuses replica counts outside the namespace's bounds. "Other users (the
    read Lambda, humans) and namespaces are not evaluated."
 
-- **Takes.** With credit: pinning `uid` and `generation`, not `resourceVersion`, across a human wait
-  (they record that a plan pinned to `resourceVersion` "would almost always fail with conflict" while
-  status churns); no refunds of budget once execution has started; an approval spent at the start of
-  execution; the approval view rendered from the server's record; no approve tool and no elicitation in
-  MCP; a freeze re-checked at the moment of execution; a kill switch whose unreadable state means stop;
-  the User-Agent as the join key with the API server audit log. Section 7 says where each lands.
-- **Differs.** In Guard's design: one static binary and a Helm chart for any conformant cluster; an
-  automatic tier, and a check that an action is warranted (evidence, and preconditions such as
-  `target_healthy`), which we did not find in kube-handrail's documents; PodDisruptionBudget headroom as
-  a blocking precondition for `delete_pod` (`pdb_no_headroom`); an outcome verdict that compares a
-  baseline taken at commit with later samples, where kube-handrail takes one reading, by its own
-  description ("a Deployment that was already failing is `degraded` after a change that did not cause
-  it"); admission policies aimed at identities other than Guard; a hash-chained log that covers
-  refusals, with an audit write failure stopping the service.
+- **Takes.** With credit, every row of section 7 that names kube-handrail: the pin rule (they record that
+  a plan pinned to `resourceVersion` "would almost always fail with conflict" while status churns), no
+  refunds, no approve tool and no elicitation in MCP, a kill switch that fails closed, and the others.
+- **Differs.** Items 2, 3, 5 and 6 of section 6. Also, in Guard's design: PodDisruptionBudget headroom is
+  a blocking precondition for `delete_pod` and for a scale down (`pdb_no_headroom`); the outcome verdict
+  starts from a baseline taken at commit, where kube-handrail takes one reading, by its own description
+  ("a Deployment that was already failing is `degraded` after a change that did not cause it"); the
+  hash-chained log covers refusals, and an audit write failure stops the service.
 - **Ahead.** It is released and tested. It has per-namespace approvers, a flapping rule, an impact
   preview for the approver, a typed HPA action, a guard against undoing a manual change, a server-side
-  dry run before each patch, and audit retention in storage its executor is denied. It is more
-  conservative than Guard's design in two ways: it never acts without a human, and it never reverts
-  unless a human approved the revert in advance.
+  dry run before each patch, and audit retention in storage its executor is denied. It never acts, and
+  never reverts, without a human's approval given beforehand (section 6, the trade).
 
 ### 4.3 Kubernetes-MCP-Guard
 
@@ -222,11 +205,10 @@ confirms in a separate browser session. (Plans from its own Planner agent are ap
 operator group.) We did not find, in the documents read, budgets, cooldowns, freezes, a kill switch,
 PodDisruptionBudget or HPA awareness, outcome verification, a formal model or an admission policy.
 
-- **Takes.** The approver sees the stored record, never text the agent supplied (DESIGN.md section 6);
-  the commit step re-decides everything, the same principle as "necessary but not sufficient".
+- **Takes.** The approval view's verified part comes from the stored record, never from agent text
+  (DESIGN.md section 6); the commit step re-decides everything, as in "necessary but not sufficient".
 - **Differs.** In Guard's design: no model, state database or identity provider inside Guard; no
-  manifests; tiers; an approver who must differ from the requester; budgets, cooldowns, freezes, STOP and
-  outcome verification.
+  manifests; an automatic tier; an approver who must differ from the requester.
 - **Ahead.** The review digest: Guard's v0.1 design binds the action hash and pins, and does not hash the
   approver's whole view as its own object. The repeated server-side dry run. A domain-neutral approval
   core. Running code with a safety end-to-end suite.
@@ -249,12 +231,11 @@ not a sandbox". The audit log is an HMAC-keyed chain with a signed tail marker, 
 end is detected; a consistent rollback of log and marker is not, and the documents say that needs "an
 anchor outside the machine". Its tests keep "every bypass ever found as a regression test".
 
-- **Takes.** Publishing known misses beside the test results (DESIGN.md section 12.4); the statement of
-  what a chain alone cannot show; redacting credential-shaped strings from agent text before it is logged.
-- **Differs.** Guard is designed as a server with its own identity that holds the write credentials,
-  accepts a typed allow-list where kytral-guard analyses free-form commands, and reads the target's
-  state. The two are complementary: a client-side guard helps where a coding agent holds a human's
-  kubeconfig.
+- **Takes.** Known misses published beside the test results; the statement of what a chain alone cannot
+  show; credential-shaped strings redacted from agent text before it is stored or shown (section 7).
+- **Differs.** Guard is designed as a server with its own identity that holds the write credentials and
+  accepts a typed allow-list, where kytral-guard analyses free-form commands. The two are complementary:
+  a client-side guard helps where a coding agent holds a human's kubeconfig.
 - **Ahead.** Breadth (shell, SQL, files, cloud CLIs and MCP tools on a developer machine), and a keyed
   chain where Guard's v0.1 chain is unkeyed. It should not be scored against Kubernetes criteria it does
   not aim at.
@@ -288,15 +269,13 @@ distinct states. The limits are stated: small bounds, the I/O driver outside the
 variant shows that one invariant per spec can fail, not all of them." Its README lists "Known false
 positives and misses" beside a replay corpus of 11 scenarios.
 
-- **Takes.** Graph-walk conformance, as a stretch item beside log replay (DESIGN.md sections 12.1 and
-  16): log replay checks the runs that happened, a graph walk checks every transition of the bounded
-  model. Publishing known misses. Naming audit-before-effect as an invariant.
+- **Takes.** Graph-walk conformance as a stretch item beside log replay, known misses published beside
+  the results, and audit-before-effect named as an invariant (section 7).
 - **Differs.** Scope: it limits what a deceived model can send out through generic tools; Guard's design
-  limits what any caller can do to a cluster. Guard's model covers approvals, budgets, cooldowns,
-  freezes, STOP, compensation and crash recovery; its models cover taint flow, call judgement, session
-  lifecycle and line framing.
-- **Ahead.** Its link from specification to code exists and runs; Guard's is a plan. The graph walk
-  covers transitions that no recorded run reaches, which Guard's v0.1 log replay does not.
+  limits what any caller can do to a cluster. Its models cover taint flow, call judgement, session
+  lifecycle and line framing; Guard's covers the kernel named in section 6, item 1.
+- **Ahead.** Its link from specification to code exists and runs; Guard's is a plan. A graph walk covers
+  every transition of the bounded model; Guard's v0.1 log replay covers the runs that were recorded.
 
 ### 4.6 mcp-firewall
 
@@ -322,13 +301,12 @@ chain with an optional Ed25519 signature per entry, and the documents state the 
 design addresses: "detecting deletion of a valid suffix additionally requires a trusted external
 checkpoint of the expected chain head." No Kubernetes knowledge was found in the files read.
 
-- **Takes.** The external checkpoint for the chain head (section 7), and refusing to show an approver a
-  truncated action.
+- **Takes.** A checkpoint of the chain head outside the log (section 7), and refusing to show an approver
+  a truncated action.
 - **Differs.** In Guard's design: one domain, typed actions, credentials held by Guard, requester
   identity from authentication, a check of what happened after the call.
-- **Ahead.** Per-entry signatures, where Guard's v0.1 design leaves signed checkpoints for later; breadth
-  across any MCP server; response scanning, a dashboard and compliance reports, which Guard's design
-  lacks.
+- **Ahead.** Per-entry signatures, where Guard's v0.1 design leaves a keyed chain and signed checkpoints
+  for later; breadth across any MCP server; response scanning, a dashboard and compliance reports.
 
 ### 4.7 AEGIS
 
@@ -355,8 +333,8 @@ chain heads are anchored every ten minutes into an RFC 6962 Merkle log with sign
 witness countersignatures. We found no Kubernetes object semantics in the files read. It ships
 adversarial evaluation harnesses and reports their results with the cost to task success.
 
-- **Takes.** Anchoring the chain head somewhere the writer does not control; leading the approval view
-  with facts, on its observation that "A reviewer shown an agent id and a JSON blob approves by default."
+- **Takes.** Anchoring the chain head outside the log (section 7); leading the approval view with
+  facts, on its observation that "A reviewer shown an agent id and a JSON blob approves by default."
 - **Differs.** In Guard's design: custody (Guard executes; the agent has no cluster credentials); a
   deterministic decision with no model in it; cluster state as the evidence; approvals consumed by Guard.
 - **Ahead.** Signed receipts and a Merkle transparency log with witnesses, against Guard's unsigned chain
@@ -378,15 +356,15 @@ the caller keeps its own token. Rules work on HTTP method, path and headers, and
 candid about intent headers: "A `curl -X DELETE` against the lane carries no `Kubectl-Command` and passes
 `no-kubectl-delete`."
 
-Its approval design is the most developed among the generic tools read. An approval matches "on the exact
-statement", and "An approval releases one run." Time limits are optional: "An empty field means no limit".
-Approver policy has groups, minimum approvals, distinct approvers and escalation. An agent-facing mode
-denies at once with an approval id; the agent waits through tools that approve nothing, then resends the
-identical statement. Byte-exact binding has a documented cost: `kubectl rollout restart` writes a
-timestamp, so a `match_ignore` option exists, with the warning "The approval does not bind an ignored
-value." In the Sidecar a hold is reached through an LLM risk analyzer. The audit record is written before
-the forward: "a crash between the two cannot lose the record of the statement that caused it." We found
-no hash chain, no reading of target state and no admission component in the pages read.
+Its approval design is detailed. An approval matches "on the exact statement", and "An approval releases
+one run." Time limits are optional: "An empty field means no limit". Approver policy has groups, minimum
+approvals, distinct approvers and escalation. An agent-facing mode denies at once with an approval id; the
+agent waits through tools that approve nothing, then resends the identical statement. Byte-exact binding
+has a documented cost: `kubectl rollout restart` writes a timestamp, so a `match_ignore` option exists,
+with the warning "The approval does not bind an ignored value." In the Sidecar a hold is reached through
+an LLM risk analyzer. The audit record is written before the forward: "a crash between the two cannot lose
+the record of the statement that caused it." We found no hash chain, no reading of target state and no
+admission component in the pages read.
 
 - **Takes.** Binding an approval to a canonical typed action, so that volatile bytes such as a restart
   timestamp never enter the binding; the record before the effect; the wait pattern for agents; and its
@@ -394,15 +372,15 @@ no hash chain, no reading of target state and no admission component in the page
   a 5xx "because the upstream can do the work before it fails" and returns it on a 4xx; Guard's design
   spends it at the start of execution whatever the API server answers.
 - **Differs.** In Guard's design: typed actions and an executor, where hoop inspects arbitrary traffic;
-  deterministic policy decides whether a human is needed; expiry is mandatory; live preconditions and
-  outcome verification.
+  deterministic policy decides whether a human is needed; expiry is mandatory.
 - **Ahead.** Approver groups, minimum and distinct-approver counts, escalation, chat delivery of reviews,
   many protocols beyond Kubernetes, and approval workflows that have shipped.
 
 ## 5. The wider landscape
 
 **Kubernetes MCP servers and agents.** These give an agent Kubernetes tools, and the careful ones describe
-their own safety switches plainly.
+their own safety switches plainly. Guard's design starts from the boundary they point to: RBAC on an
+identity that belongs to Guard, with the verbs its actions need.
 
 - containers/kubernetes-mcp-server (Go, Apache-2.0) has `read_only`, `disable_destructive`, deny lists and
   `confirmation_rules` that ask through MCP elicitation; if the client cannot elicit, "the call proceeds
@@ -416,9 +394,6 @@ their own safety switches plainly.
   commands"; whether that applies in its MCP server mode is not verified. kagent's tool server
   (Apache-2.0) has a flag that disables write tools; its agents can list tools that pause for approval
   (secondary source).
-
-Guard's design starts from the boundary these projects point to: RBAC on an identity that belongs to
-Guard, with the verbs its actions need.
 
 **Admission policy engines.** ValidatingAdmissionPolicy (stable since Kubernetes 1.30), Kyverno and OPA
 Gatekeeper judge one API request at a time, before persistence, from every client. That position is their
@@ -442,22 +417,22 @@ user-defined rules": runtime enforcement, not formal verification. Three papers 
 not read, so they are not characterised here (secondary source): AgentVerify, NOMOS, and "Formal Runtime
 Verification for Tool-Using LLM Agents".
 
-We did not find a published TLA+ model of an approval and budget kernel for Kubernetes actions. Two
-searches were run for it; that is absence within those searches, not proof of absence.
-
 ## 6. Position
 
-**What Guard's design adds.**
+**What Guard's design adds.** Items 1 to 5 are the five differentiators of DESIGN.md section 12, in its
+order; item 6 is outside the five.
 
 1. A TLA+ model of the approval, budget, cooldown, freeze, STOP, compensation and crash-recovery kernel,
    checked with TLC within stated bounds, with a mutant for every tagged guard and a conformance checker
    that replays the real audit log. The wording is "model-checked and conformance-checked"; it is not a
    proof of the Rust code. We found TLA+ with TLC in bostonaholic/mcp-guardrail-proxy, for a
-   taint-tracking proxy, and in OpenClaw's documentation. We found no formal model in the documents read
-   for kube-handrail, Kubernetes-MCP-Guard or the other five surveyed projects.
+   taint-tracking proxy, and in OpenClaw's documentation, and no formal model in the documents read for
+   the other seven projects. Two searches for a published TLA+ model of an approval and budget kernel
+   for Kubernetes actions found none; that is absence within those searches, not proof of absence.
 2. An automatic tier gated on evidence and live preconditions: the action must be warranted by the
    cluster's current state (a healthy target is refused). kube-handrail and Kubernetes-MCP-Guard require a
-   human for every mutation, and we did not find a warranted-action check in either.
+   human for every mutation, kube-handrail's PodDisruptionBudget headroom is an approver warning that
+   never blocks, and we did not find a warranted-action check in either.
 3. A before-and-after outcome verdict, with compensation for scale, rollback and cordon. kube-handrail
    takes one reading after the change, by its own description, and reverts scale and HPA changes when
    pre-approved; we did not find verification of the resulting state in the other seven.
@@ -465,36 +440,32 @@ searches were run for it; that is absence within those searches, not proof of ab
    known-misses section. Others ship adversarial tests, and some publish results (bostonaholic prints its
    replay-corpus figures and lists known misses; Aegis reports benchmark results with their cost). We did
    not find, in the Kubernetes action guards read, a published scorecard of attacks on the guard itself.
-5. Admission policies aimed at identities other than Guard, so that workload writes in a labelled
-   namespace from a non-exempt identity are rejected by the API server, plus a STOP that the API server
-   enforces against Guard's own identity. kube-handrail's policy bounds its own writer; we found no
-   admission policy in the other seven. SECURITY.md section 6.3 lists what still gets through.
-6. Packaging: one static binary, one Helm chart, no cloud services. kube-handrail is built on AWS
-   services for Amazon EKS.
+5. Admission policies aimed at identities other than Guard, so that the API server rejects workload
+   writes in a labelled namespace from a non-exempt identity, plus a STOP that the API server enforces
+   against Guard's own identity. This is untested design, to be confirmed on kind at checkpoint (c), and
+   the chart installs the policies observing (`[Warn, Audit]`): they reject once set to `[Deny]`.
+   kube-handrail's policy bounds its own writer; we found no admission policy in the other seven.
+   SECURITY.md section 6.3 lists what still gets through.
+6. Packaging: one static binary, one Helm chart, no cloud services, for Kubernetes 1.33 and later (v0.1
+   CI tests 1.37 only). kube-handrail is built on AWS services for Amazon EKS.
 
 **What Guard does not claim.**
 
 - That any mechanism in the kube-handrail list of section 2 is new, including approvals bound to the
-  exact request, single use and expiry.
-- That a hash-chained audit log is a differentiator. Kubernetes-MCP-Guard, kytral-guard,
-  ressl/mcp-firewall and Aegis have one.
-- That model checking a guardrail is new, or that Guard's Rust code will be proven. Cedar and Anvil go
-  further toward proof than Guard's design does.
+  exact request, single use and expiry, or that a hash-chained audit log is a differentiator.
+- That model checking a guardrail is new, or that Guard's Rust code will be proven (section 5).
 - That Kubernetes MCP servers lack human confirmation, or that admission engines could not be extended
   toward some of this.
 - Anything about adoption or maturity relative to the others, or that a scorecard is proof.
 
-**Where others are ahead of Guard's v0.1 design.**
-
-- hoop: approver groups, minimum and distinct-approver counts, escalation.
-- kube-handrail: per-namespace approvers, a flapping rule, an impact preview, S3 Object Lock retention
-  under a separate identity, a server-side dry run before each write. Guard v0.1 has no separate flapping
-  rule; per-target cooldown and per-target budget bound oscillation, and a rule of its own is a later
-  item.
-- Aegis: signed receipts, and a Merkle transparency log with witnesses. ressl/mcp-firewall and
-  kytral-guard: a signature or a key on the chain. Signed checkpoints are a later item for Guard.
-- Kubernetes-MCP-Guard: the review digest and the repeated server-side dry run.
-- agentgateway: general MCP authentication and authorization, which can sit in front of Guard.
+**Where others are ahead of Guard's v0.1 design.** The **Ahead** entry of each project in section 4 has
+the list. In short: approver groups and distinct-approver counts (hoop); per-namespace approvers, a
+flapping rule, an impact preview and S3 Object Lock retention (kube-handrail); signed receipts and a
+Merkle transparency log with witnesses (Aegis); a signature or a key on the chain (ressl/mcp-firewall,
+kytral-guard); the review digest and the repeated server-side dry run (Kubernetes-MCP-Guard); general MCP
+authorization, which can sit in front of Guard (agentgateway). Guard v0.1 has no separate flapping rule:
+per-target cooldown and per-target budget bound oscillation. A flapping rule, a keyed chain and signed
+checkpoints are later items for Guard.
 
 **The trade Guard makes on purpose.** kube-handrail's rule is that every write needs a human, and its
 roadmap treats relaxing that as a change to a central non-goal. Guard's design accepts more risk in
@@ -510,23 +481,23 @@ a reader who prefers the stricter rule is not wrong.
 
 | idea | source | where it lands in Guard's docs |
 |---|---|---|
-| Pin `uid` and `generation`, not `resourceVersion`, across a human wait; `resourceVersion` is a fallback taken from the read at commit | kube-handrail | DESIGN.md sections 6 and 8 |
+| No `resourceVersion` pin across a human wait: the approval pins the UID and the facts shown, and the write carries `uid` and `generation` as read at commit; `resourceVersion` from that read is the fallback where a JSON Patch `test` cannot be used (which writes those are is to be confirmed on kind at checkpoint (c)) | kube-handrail | DESIGN.md sections 6 and 8 |
 | No refunds: a budget debit made when execution starts is never returned, whatever the API server answers | kube-handrail | POLICY.md section 9; DESIGN.md section 5 |
 | An approval is spent when the kernel accepts the action for execution, in the start record, and stays spent if the API server rejects the call | kube-handrail (atomic consume before the patch); hoop (documents when an approval is spent; Guard's design is stricter on 4xx answers) | DESIGN.md sections 5 and 6 |
 | Approval views rendered from the server's record; agent text escaped, capped and labelled | kube-handrail, Kubernetes-MCP-Guard | DESIGN.md section 6; SECURITY.md sections 5.2 and 7 |
 | Never show an approver a truncated action | ressl/mcp-firewall | DESIGN.md section 6; SECURITY.md section 5.2 |
 | No approve tool and no elicitation in MCP | kube-handrail (rejected both, with reasons) | API.md section 12; SECURITY.md section 5.3 |
-| An external checkpoint for the chain head, because a chain alone cannot show that the newest records were deleted | ressl/mcp-firewall (states the limit); Aegis (anchors chain heads); kytral-guard (tail marker, and its limit) | DESIGN.md sections 7 and 11; SECURITY.md section 5.6 |
+| A checkpoint of the chain head outside the log, because a chain alone cannot show that the newest records were deleted. Guard's design also makes its in-cluster anchor the commit point: a record that grants or consumes something takes effect only once anchored | ressl/mcp-firewall (states the limit); Aegis (anchors chain heads); kytral-guard (tail marker, and its limit) | DESIGN.md sections 7 and 11; SECURITY.md section 5.6 |
 | Known misses published beside the results | bostonaholic/mcp-guardrail-proxy; kytral-guard (`todo` tests) | DESIGN.md section 12.4 |
 | Graph-walk conformance: walk TLC's state graph through the Rust kernel, as a stretch item | bostonaholic/mcp-guardrail-proxy | DESIGN.md sections 12.1 and 16 |
 | Audit-before-effect as a named invariant | bostonaholic/mcp-guardrail-proxy (`CompleteAuditTrail`) | DESIGN.md section 12.1 (`EveryExecutionAudited`) |
-| A kill switch that fails closed: an unreadable state means stop | kube-handrail | POLICY.md section 15; DESIGN.md section 4 |
+| A kill switch that fails closed: a STOP signal that cannot be read counts as engaged | kube-handrail | POLICY.md section 15; DESIGN.md section 4 |
 | A freeze re-checked at apply, so an approval given before a freeze does not run inside it | kube-handrail | POLICY.md section 12; DESIGN.md section 12.1 (`NoActionDuringFreeze`) |
 | User-Agent carrying the action id, to join Guard's log with the API server audit log | kube-handrail | DESIGN.md section 8 |
 | `app.kubernetes.io/instance` alone is not a GitOps marker | kube-handrail (same rule, same reason) | POLICY.md section 14 |
 | Approval bound to a canonical typed action, not to request bytes | hoop (the cost of byte-exact binding, `match_ignore`) | API.md section 4 |
 | Record written and synced before the effect | hoop, Enrique-S-J/mcp-guardrail-proxy, Kubernetes-MCP-Guard | DESIGN.md section 7 |
-| Credential-shaped strings redacted from agent text before it is logged | kytral-guard (arguments not journaled whole); kube-handrail (pattern redaction of untrusted text) | DESIGN.md section 7; SECURITY.md section 5.6 |
+| Credential-shaped strings redacted from agent text before it is stored or shown | kytral-guard (arguments not journaled whole); kube-handrail (pattern redaction of untrusted text) | DESIGN.md section 7; SECURITY.md sections 5.2 and 5.6 |
 | Guard placed behind a general MCP gateway | agentgateway | DESIGN.md section 2 |
 
 ## 8. Sources
