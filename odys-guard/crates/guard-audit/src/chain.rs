@@ -5,8 +5,14 @@ use crate::record::{RECORD_VERSION, Record, RecordBody};
 
 /// `sha256:` of the canonical JSON of `record` without its `hash` field.
 pub fn record_hash(record: &Record) -> Result<String, CanonicalError> {
-    let _ = record;
-    unimplemented!("lane audit: record hash")
+    // TEMP stand-in (kernel lane).
+    let mut v = serde_json::to_value(record).map_err(|e| CanonicalError::Float(e.to_string()))?;
+    if let Some(m) = v.as_object_mut() {
+        m.remove("hash");
+    }
+    Ok(crate::sha256_tagged(
+        crate::canonical::to_canonical_string(&v)?.as_bytes(),
+    ))
 }
 
 /// Turn a body into the next record after `prev` (`None` for the first record of a new log).

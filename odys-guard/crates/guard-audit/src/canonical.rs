@@ -14,8 +14,51 @@ pub enum CanonicalError {
 
 /// Canonical JSON text of `v`.
 pub fn to_canonical_string(v: &serde_json::Value) -> Result<String, CanonicalError> {
-    let _ = v;
-    unimplemented!("lane audit: canonical JSON")
+    // TEMP stand-in (kernel lane): sorted keys by UTF-16 code units, serde_json string escaping.
+    fn go(v: &serde_json::Value, path: &str, out: &mut String) -> Result<(), CanonicalError> {
+        use serde_json::Value;
+        match v {
+            Value::Null | Value::Bool(_) | Value::String(_) => {
+                out.push_str(&v.to_string());
+            }
+            Value::Number(n) => {
+                if n.is_f64() {
+                    return Err(CanonicalError::Float(path.to_string()));
+                }
+                out.push_str(&n.to_string());
+            }
+            Value::Array(a) => {
+                out.push('[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    go(x, &format!("{path}/{i}"), out)?;
+                }
+                out.push(']');
+            }
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+                out.push('{');
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&Value::String((*k).clone()).to_string());
+                    out.push(':');
+                    if let Some(x) = m.get(*k) {
+                        go(x, &format!("{path}/{k}"), out)?;
+                    }
+                }
+                out.push('}');
+            }
+        }
+        Ok(())
+    }
+    let mut out = String::new();
+    go(v, "", &mut out)?;
+    Ok(out)
 }
 
 /// Canonical JSON of any serialisable value.

@@ -6,12 +6,25 @@
 
 /// Redact one string. Returns the new text and whether anything was replaced.
 pub fn redact_str(s: &str) -> (String, bool) {
-    let _ = s;
-    unimplemented!("lane audit: redaction")
+    // TEMP stand-in (kernel lane): Guard's own tokens only.
+    if s.contains("ogd_") {
+        ("[REDACTED:guard_token]".to_string(), true)
+    } else {
+        (s.to_string(), false)
+    }
 }
 
 /// Redact every string inside a JSON value (keys untouched). Returns whether anything was replaced.
 pub fn redact_value(v: &mut serde_json::Value) -> bool {
-    let _ = v;
-    unimplemented!("lane audit: redaction")
+    // TEMP stand-in (kernel lane).
+    match v {
+        serde_json::Value::String(s) => {
+            let (n, r) = redact_str(s);
+            *s = n;
+            r
+        }
+        serde_json::Value::Array(a) => a.iter_mut().fold(false, |acc, x| redact_value(x) | acc),
+        serde_json::Value::Object(m) => m.values_mut().fold(false, |acc, x| redact_value(x) | acc),
+        _ => false,
+    }
 }
