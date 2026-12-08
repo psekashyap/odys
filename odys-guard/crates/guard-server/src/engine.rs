@@ -1773,6 +1773,13 @@ impl Engine {
         if self.shell.anchor.kind() != "none" {
             st.anchored = self.shell.anchored.lock().ok().and_then(|g| g.clone());
         }
+        if self.state_unknown() {
+            // Nothing was replayed: STOP reads as set (nothing runs), and no freeze or pending
+            // approval is claimed.
+            st.stop = true;
+            st.freeze_until = None;
+            st.pending = 0;
+        }
         if let Some(r) = self.recovery() {
             st.ready = false;
             st.recovery_mode = Some(r.finding.code().to_string());
@@ -1782,6 +1789,15 @@ impl Engine {
             st.not_ready = Some(why);
         }
         st
+    }
+
+    /// The kernel does not hold the log's state: recovery mode, or start-up has not replayed the log.
+    fn state_unknown(&self) -> bool {
+        self.recovery().is_some()
+            || (self.plain_not_ready().is_some()
+                && self
+                    .with_kernel(|k| k.state().head.is_none())
+                    .unwrap_or(true))
     }
 
     fn operator_only(p: &Principal) -> Result<(), ApiError> {
@@ -2130,9 +2146,12 @@ impl GuardApi for Engine {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         let ready = u8::from(self.not_ready().is_none());
         let recovery = u8::from(self.recovery().is_some());
-        let stop = self
-            .with_kernel(|k| u8::from(k.state().stop.is_some()))
-            .unwrap_or(1);
+        let stop = if self.state_unknown() {
+            1
+        } else {
+            self.with_kernel(|k| u8::from(k.state().stop.is_some()))
+                .unwrap_or(1)
+        };
         format!(
             "# TYPE guard_ready gauge\nguard_ready {ready}\n\
              # TYPE guard_recovery_mode gauge\nguard_recovery_mode {recovery}\n\

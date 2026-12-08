@@ -262,6 +262,22 @@ async fn an_empty_anchor_beside_a_longer_log_is_a_rollback() {
     assert_eq!(finding(&b).await.as_deref(), Some("anchor_missing"));
 }
 
+/// In recovery mode the log is not replayed, so STOP, freezes and pending approvals are unknown: STOP
+/// reads as set (nothing runs), and neither a freeze nor a pending approval is claimed.
+#[tokio::test]
+async fn recovery_mode_reports_stop_set() {
+    let a = H::new().await;
+    let r = a.submit("restart", "web", json!({})).await;
+    assert_status(&r, Status::Executed);
+    let b = start_on(&a.dir, None, cluster_at(a.now())).await;
+    let st = b.engine.status().await;
+    assert_eq!(st.recovery_mode.as_deref(), Some("anchor_missing"));
+    assert!(st.stop, "{st:?}");
+    assert_eq!(st.freeze_until, None);
+    assert_eq!(st.pending, 0);
+    assert!(b.engine.metrics().contains("guard_stop 1\n"));
+}
+
 // ---- a rolled-back volume ----
 
 #[tokio::test]
