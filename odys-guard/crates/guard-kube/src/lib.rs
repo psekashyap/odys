@@ -4,6 +4,10 @@
 
 pub mod fake;
 pub mod kube_cluster;
+pub mod model;
+pub mod observe;
+pub mod rbac;
+pub mod results;
 
 use async_trait::async_trait;
 use guard_audit::AnchorHead;
