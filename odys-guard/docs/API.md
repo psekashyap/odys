@@ -392,8 +392,13 @@ only while `experimental.statefulset_daemonset` is on (POLICY.md section 21); ot
 control-plane node (unless the policy sets `nodes.allow_control_plane`), is not already cordoned, and
 cordoning it keeps the cluster inside the node blast radius (maximum cordoned nodes, minimum schedulable
 nodes). Guard annotates nodes it cordons; uncordon of a node someone else cordoned needs approval.
+A node counts as cordoned by Guard only while it carries Guard's annotation and Guard's field manager
+(`odys-guard`) alone owns `spec.unschedulable` in `managedFields`: `kubectl cordon` and
+`kubectl uncordon` take the field over and leave the annotation, so an old annotation under a human's
+cordon does not count.
 Uncordon of a node Guard cordoned is automatic by default and, like a scale up, has no health
-precondition.
+precondition. Both act only while `experimental.cordon` is on (POLICY.md section 21); otherwise the
+request is `denied` with `action_not_permitted` and `detail.reason: not_implemented`.
 
 **terminate_db_connections.** Guard connects to the registered PostgreSQL instance over the PostgreSQL
 protocol, over TLS unless the database entry sets `tls: disable`, as a dedicated role that is a member of
@@ -563,7 +568,7 @@ Reasons that accompany `denied`:
 | `kind_not_supported` | The action does not apply to this kind. |
 | `namespace_not_allowed` | The namespace is not on the policy's allow-list. |
 | `namespace_protected` | A system namespace or Guard's own namespace. Not configurable. |
-| `requester_not_permitted` | This requester's scope does not include the action or namespace. |
+| `requester_not_permitted` | This requester's scope does not include the action or namespace (a node action needs `namespaces: ["*"]`, POLICY.md section 5). |
 | `invalid_params` | Unknown, missing or malformed parameter. |
 | `param_out_of_bounds` | A parameter outside a bound the policy declares: `replicas` outside the scale `bounds` or step limit, scale to zero, a `max_connections` above `databases[].max_terminate`. `rule` names the key. |
 | `gitops_owned` | The object is managed by Argo CD or Flux and the policy refuses the action on such objects (`actions.<name>.gitops_owned: deny`). `denied`, not `blocked`: waiting does not change it. |
@@ -966,7 +971,9 @@ Optional. Guard can POST a JSON event to a webhook or a Slack incoming-webhook U
 | `alert` | something needs a human; `kind` is `anchor_write_failing`, `policy_rejected`, `execution_indeterminate`, `compensation_blocked` or `disk_low` |
 
 An event about Guard itself (STOP, a freeze, recovery mode, an accepted loss, a published anchor, most
-alerts) carries no `action`.
+alerts) carries no `action`. Whatever the notifier, `outcome_worsened` and `alert` with
+`compensation_blocked` are also Kubernetes Events in Guard's namespace (reasons `OutcomeWorsened` and
+`CompensationBlocked`), as `anchor_published` is (`AuditHeadPublished`).
 
 ```json
 {

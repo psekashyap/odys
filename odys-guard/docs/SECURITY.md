@@ -154,7 +154,7 @@ permissions; DESIGN.md sections 3 and 12.5 summarise it.
 | each allowed namespace | `poddisruptionbudgets`, `horizontalpodautoscalers` | list | preconditions |
 | each allowed namespace | `events` | create | alerts |
 | cluster | `namespaces` | get | existence, terminating state, cluster identity |
-| cluster | `nodes` | get, list; patch only if cordon is enabled | cordon, uncordon |
+| cluster | `nodes` | get, list; patch only if cordon is enabled (`experimental.cordon` on and the cordon or uncordon tier not `deny`) | cordon, uncordon |
 | cluster | `tokenreviews` | create, only if ServiceAccount authentication is enabled | agent authentication |
 | Guard's namespace | `configmaps`, the one named by `stop.configmap` (default `guard-stop`) | get | the STOP latch |
 | Guard's namespace | `configmaps`, the one named `guard-anchor` | get, update | the in-cluster head anchor of the audit log (section 5.6) |
@@ -661,8 +661,12 @@ Stated plainly, so nobody relies on Guard for these.
    damage; it does not judge intent. Scale is bounded, not health-gated: the same attacker can scale a
    healthy Deployment up to its bounds, and where the policy sets `actions.scale.decrease: allow`, down
    as well (from 4 to 1 in one action where no PodDisruptionBudget stops it; outcome verification
-   reports `no_change`). And a requester that keeps asking for approval keeps its targets `target_busy`
-   for other requesters until an operator removes it from the policy.
+   reports `no_change`). An uncordon runs without approval on a node Guard cordoned: Guard counts a
+   cordon as its own only while its annotation is there and Guard's field manager (`odys-guard`) alone
+   owns `spec.unschedulable`, so `kubectl cordon` over an old Guard annotation still needs approval. Both
+   marks can be forged by any identity allowed to patch nodes (a write may name any field manager); the
+   optional `guard-nodes` policy is what narrows who can. And a requester that keeps asking for approval
+   keeps its targets `target_busy` for other requesters until an operator removes it from the policy.
 4. **A wrong diagnosis.** Guard checks that the target of a restart or an eviction is unhealthy and that
    the action is permitted, not that the action is the right fix. Outcome verification reports what
    happened and can undo some actions. It cannot undo a restart or a terminated database session.

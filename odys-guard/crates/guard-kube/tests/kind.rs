@@ -1102,3 +1102,165 @@ async fn a_crash_looping_updated_pod_stalls_the_update() {
         assert!(last.is_none(), "{kind} never stalled: {last:?}");
     }
 }
+
+// ---- lane D: nodes ----
+
+const NODE_ACTION: &str = "act_01KTESTKVBENANE0000000000A";
+const NODE_ACTION2: &str = "act_01KTESTKVBENANE0000000000B";
+const TOUCH: &str = "lane-kube.guard.odys.dev/touch";
+
+/// A worker node of the kind cluster (no control-plane label).
+fn a_worker() -> String {
+    let names = k(&[
+        "get",
+        "nodes",
+        "-l",
+        "!node-role.kubernetes.io/control-plane",
+        "-o",
+        "jsonpath={.items[*].metadata.name}",
+    ]);
+    names
+        .split_whitespace()
+        .last()
+        .expect("a worker node")
+        .to_string()
+}
+
+fn reset_node(name: &str) {
+    k(&["uncordon", name]);
+    k(&[
+        "annotate",
+        "node",
+        name,
+        &format!("{}-", guard_core::mutation::CORDON_ANNOTATION),
+        &format!("{TOUCH}-"),
+    ]);
+}
+
+async fn node_facts(c: &KubeCluster, name: &str) -> guard_core::snapshot::NodeFacts {
+    let t = Target {
+        namespace: None,
+        kind: TargetKind::Node,
+        name: name.into(),
+    };
+    let s = snap(c, t, false).await;
+    assert_eq!(s.namespace, None);
+    match s.target {
+        TargetState::Node(n) => *n,
+        other => panic!("not a node: {other:?}"),
+    }
+}
+
+fn set_unschedulable(n: &guard_core::snapshot::NodeFacts, on: bool, id: &str) -> Mutation {
+    Mutation::SetUnschedulable {
+        node: n.name.clone(),
+        uid: n.uid.clone(),
+        resource_version: n.resource_version.clone(),
+        unschedulable: on,
+        action_id: id.into(),
+        cordoned_by: n.cordoned_by_guard.clone(),
+    }
+}
+
+/// The steps of [`node_patch_is_pinned_and_retried`] on worker `w`.
+async fn node_patch_steps(c: &KubeCluster, w: &str) {
+    let n = node_facts(c, w).await;
+    assert!(!n.unschedulable && !n.control_plane, "{n:?}");
+    assert!(n.schedulable_workers >= 1, "{n:?}");
+
+    // Dry run: 200, nothing changes.
+    let d = c
+        .dry_run(&set_unschedulable(&n, true, NODE_ACTION), &ctx())
+        .await;
+    assert_eq!(d.http_status, Some(200), "{d:?}");
+    assert!(!node_facts(c, w).await.unschedulable);
+
+    // Another UID: the API server answers 422 Invalid (`metadata.uid` cannot change); the re-read
+    // shows another UID, so it is a conflict, with no second attempt.
+    let mut wrong = set_unschedulable(&n, true, NODE_ACTION);
+    if let Mutation::SetUnschedulable { uid, .. } = &mut wrong {
+        *uid = "00000000-0000-4000-8000-000000000000".into();
+    }
+    let r = c.execute(&wrong, &ctx()).await;
+    assert!(
+        matches!(&r, ExecResult::Error { reason, http_status: Some(422), attempts: 1, .. } if reason == "conflict"),
+        "{r:?}"
+    );
+
+    // A stale resourceVersion (the node changed, but not in what the patch pins): 409, re-read, sent
+    // again.
+    k(&["annotate", "node", w, &format!("{TOUCH}=1"), "--overwrite"]);
+    let r = c
+        .execute(&set_unschedulable(&n, true, NODE_ACTION), &ctx())
+        .await;
+    assert_eq!(r, ExecResult::Ok { attempts: 2 });
+    let after = node_facts(c, w).await;
+    assert!(after.unschedulable);
+    assert_eq!(after.cordoned_by_guard.as_deref(), Some(NODE_ACTION));
+    let v = c
+        .observe_interrupted(&set_unschedulable(&n, true, NODE_ACTION))
+        .await
+        .expect("observable");
+    assert_eq!(v["annotation_matches"], serde_json::json!(true), "{v}");
+
+    // Someone re-marks the cordon after Guard read the node: the uncordon is not sent again.
+    k(&[
+        "annotate",
+        "node",
+        w,
+        &format!("{}={NODE_ACTION2}", guard_core::mutation::CORDON_ANNOTATION),
+        "--overwrite",
+    ]);
+    let r = c
+        .execute(&set_unschedulable(&after, false, NODE_ACTION2), &ctx())
+        .await;
+    assert_eq!(reason(&r), "conflict", "{r:?}");
+    assert!(node_facts(c, w).await.unschedulable);
+
+    // Read fresh: the uncordon removes the annotation.
+    let now = node_facts(c, w).await;
+    let r = c
+        .execute(&set_unschedulable(&now, false, NODE_ACTION2), &ctx())
+        .await;
+    assert_eq!(r, ExecResult::Ok { attempts: 1 });
+    let back = node_facts(c, w).await;
+    assert!(!back.unschedulable);
+    assert_eq!(back.cordoned_by_guard, None);
+
+    // `kubectl uncordon` then `kubectl cordon` over Guard's cordon: the annotation stays, but
+    // `spec.unschedulable` is kubectl's now (managedFields), so the cordon is not Guard's.
+    // (The node controller may still be removing the unschedulable taint: a retry is fine.)
+    let r = c
+        .execute(&set_unschedulable(&back, true, NODE_ACTION), &ctx())
+        .await;
+    assert!(matches!(r, ExecResult::Ok { .. }), "{r:?}");
+    assert_eq!(
+        node_facts(c, w).await.cordoned_by_guard.as_deref(),
+        Some(NODE_ACTION)
+    );
+    k(&["uncordon", w]);
+    k(&["cordon", w]);
+    let human = node_facts(c, w).await;
+    assert!(human.unschedulable);
+    assert_eq!(human.cordoned_by_guard, None, "{human:?}");
+}
+
+/// The node patch on a real API server: a merge patch pinned by UID and resourceVersion; a stale
+/// resourceVersion is answered 409 and sent again while the node is still as read; a changed
+/// annotation or another UID ends in a conflict; a dry run changes nothing. The worker is reset
+/// before and after, also when a step fails.
+#[tokio::test]
+async fn node_patch_is_pinned_and_retried() {
+    if !enabled() {
+        return;
+    }
+    let c = admin().await;
+    let w = a_worker();
+    reset_node(&w);
+    let w2 = w.clone();
+    let steps = tokio::spawn(async move { node_patch_steps(&c, &w2).await }).await;
+    reset_node(&w);
+    if let Err(e) = steps {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}

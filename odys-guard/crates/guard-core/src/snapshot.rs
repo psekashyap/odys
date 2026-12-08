@@ -260,7 +260,13 @@ pub struct NodeFacts {
     pub ready: bool,
     pub pressure: bool,
     pub control_plane: bool,
-    /// Guard's cordon annotation `guard.odys.dev/cordoned-by` (an action id), if present.
+    /// The node carries a `NoSchedule` or `NoExecute` taint: general workloads cannot land on it, so
+    /// it is not counted among the schedulable workers.
+    #[serde(default)]
+    pub tainted: bool,
+    /// Guard's cordon annotation `guard.odys.dev/cordoned-by` (an action id), counted only while
+    /// Guard's field manager alone owns `spec.unschedulable` (`kubectl cordon` and `uncordon` take the
+    /// field over and leave the annotation). `None` otherwise.
     pub cordoned_by_guard: Option<String>,
     /// Cluster-wide counts for the node blast radius.
     pub cordoned_nodes: i64,

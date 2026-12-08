@@ -55,13 +55,18 @@ pub enum Mutation {
         grace_period_seconds: Option<i64>,
         evict: bool,
     },
-    /// Patch `spec.unschedulable` and Guard's cordon annotation.
+    /// Merge patch of `spec.unschedulable` and Guard's cordon annotation (set to `action_id` on a cordon,
+    /// removed on an uncordon), pinned by `metadata.uid` and `metadata.resourceVersion`.
     SetUnschedulable {
         node: String,
         uid: String,
         resource_version: String,
         unschedulable: bool,
         action_id: String,
+        /// Guard's cordon annotation as read at commit (an action id, or none). A write answered 409 is
+        /// sent again only if the node still has the uid, the schedulable state and this annotation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cordoned_by: Option<String>,
     },
     /// `pg_terminate_backend` on the selected backends of a registered database, connecting to the
     /// pod IP read at commit. `db` is the registry entry at commit, so a later policy change cannot

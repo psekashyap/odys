@@ -868,6 +868,21 @@ impl Engine {
             ev.action = NotificationEvent::about_action(EventKind::Alert, now, &r).action;
         }
         self.shell.notify.notify(ev);
+        // A blocked compensation leaves a worsened change in place: it is also a Kubernetes Event in
+        // Guard's namespace, like `OutcomeWorsened`, so it is seen without the notifier.
+        if kind == AlertKind::CompensationBlocked {
+            let cluster = self.shell.cluster.clone();
+            let ns = self.shell.opts.guard_namespace.clone();
+            let message = match action_id {
+                Some(id) => format!("action {id}: the compensation is blocked; a human must look"),
+                None => "a compensation is blocked; a human must look".to_string(),
+            };
+            tokio::spawn(async move {
+                cluster
+                    .publish_event(&ns, "CompensationBlocked", &message)
+                    .await;
+            });
+        }
     }
 
     fn notify_action(&self, event: EventKind, id: &str, by: Option<&Principal>) {

@@ -7,6 +7,7 @@ mod convert;
 pub mod fake;
 pub mod kube_cluster;
 pub mod model;
+pub mod nodes;
 pub mod observe;
 pub mod postgres;
 pub mod rbac;

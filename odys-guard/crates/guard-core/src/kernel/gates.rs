@@ -178,10 +178,7 @@ impl Gates<'_> {
                 .rule("requesters"),
             ),
             Some(r) => {
-                let ns_out = namespace
-                    .as_deref()
-                    .is_some_and(|n| !r.namespaces.matches(n));
-                if !r.actions.matches(name.as_str()) || ns_out {
+                if !r.allows(name, namespace.as_deref()) {
                     ensure(
                         &mut f.deny,
                         Reason::new(

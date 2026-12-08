@@ -110,8 +110,30 @@ policy registers its three servers under `databases` and turns `experimental.ter
 | Deployment `guard-e2e-dbclients/pg-client` | 0 replicas; at 1 it holds 8 idle-in-transaction `app`, 2 `keeper`, 1 superuser and 1 active session on `pg-0`, the `keeper` and superuser ones opened first so they are the oldest | saturation, the exclusions; the test scales and execs it (that namespace is not protected) |
 | Deployment `guard-e2e-dbclients/pg-filler` | 0 replicas; at 1 it tries 18 idle `app` sessions on `pg-0`, more than the 15 ordinary slots | a full instance: Guard connects through its reserved slot |
 
-Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
-through Guard (and server-side dry runs in the bypass cases).
+[`workloads-lane-e.yaml`](workloads-lane-e.yaml) adds the Deployments of the lane E suite
+(`tests/lane_e.rs`, the failure cases of DESIGN.md section 12.3), applied with `workloads.yaml`; `e-roll`
+then gets its second revision (`set env REVISION=2`). Every one has `progressDeadlineSeconds: 15`.
+
+| workload | state | used by |
+|---|---|---|
+| `e-fixable` | crash-looping until a restart sets `restartedAt`, 2 replicas | a restart is `improved` |
+| `e-stuck` | always crash-looping, 1 replica, Recreate | a restart is `no_change` |
+| `e-roll` | revision 1 crash-loops, revision 2 runs | an approved rollback is `worsened` and rolled forward |
+| `e-grow`, `e-stop`, `e-third`, `e-gone`, `e-kill` | healthy at 2 replicas; pods started while their key in the ConfigMap `e-switches` is `yes` crash-loop | scale up `worsened` and scaled back; STOP blocks the scale-back; a third-party change blocks it (`target_changed`); a deleted target is `unknown`; Guard killed in the window acts once |
+
+The lane D suite (`tests/lane_d.rs`) cordons and uncordons the kind workers; the fixture policy turns
+`experimental.cordon` on, with `nodes.max_cordoned: 1` and `nodes.min_schedulable: 1`. It resets both
+workers (uncordoned, no Guard annotation) before and after each scenario. For a worsened cordon (d07)
+the test itself reports `MemoryPressure=True` on the cordoned worker through the node's status
+subresource, again every few hundred milliseconds through the outcome window because the kubelet writes
+its own view back within 10 s, and sets it back to `False` at the end.
+
+Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads
+exist, the suites write to them only through Guard (and server-side dry runs in the bypass cases), with
+these exceptions in lanes D and E: the crash switches in `e-switches`; `kubectl cordon`, `uncordon` and
+`annotate` on worker nodes; the `MemoryPressure` condition of a worker (d07); and, as an identity the admission policy exempts
+(`system:serviceaccount:kube-system:generic-garbage-collector`), the third-party scale of `e-third` and
+the deletion of `e-gone`.
 
 ## Principals and tokens
 

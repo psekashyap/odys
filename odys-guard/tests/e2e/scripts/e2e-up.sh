@@ -19,14 +19,24 @@ if ! kc get namespace guard-e2e >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
   kc -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2 >/dev/null
 fi
+# The lane E workloads, applied on every run: guard-e2e can survive a previous install (its delete
+# refused by an admission policy still cached after the uninstall), and the lane E suite leaves its
+# workloads changed (e-gone deleted, replica counts moved, crash switches on). The apply recreates
+# what is missing, resets the replica counts and the e-switches ConfigMap; e-roll then gets its
+# second revision again.
+kc apply -f "${E2E_DIR}/fixtures/workloads-lane-e.yaml" >/dev/null
+kc -n guard-e2e set env deployment/e-roll REVISION=2 >/dev/null
 for d in web twice scaler rt-web rt-twice; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
 for w in statefulset/db-web statefulset/db-grow daemonset/agent; do
   kc -n guard-e2e rollout status "${w}" --timeout=180s >/dev/null
 done
+for d in e-roll e-grow e-stop e-third e-gone e-kill; do
+  kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
+done
 # The crash-looping StatefulSets and DaemonSet: wait until each has its pods.
-for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable; do
+for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable e-fixable e-stuck; do
   for _ in $(seq 1 90); do
     [ -n "$(kc -n guard-e2e get pods -l "app=${app}" -o name 2>/dev/null)" ] && break
     sleep 2

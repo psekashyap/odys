@@ -29,7 +29,14 @@ pub fn sample_of(result: SnapshotResult) -> Result<Option<HealthSnapshot>, Clust
 
 pub enum ObserveTarget {
     Workload(Target),
-    Pod { namespace: String, name: String },
+    Pod {
+        namespace: String,
+        name: String,
+    },
+    /// A node, read whole (see [`crate::nodes::describe`]).
+    Node {
+        name: String,
+    },
 }
 
 /// What to read for an interrupted mutation; `None` when there is nothing Guard could observe.
@@ -64,7 +71,8 @@ pub fn target_of(m: &Mutation) -> Option<ObserveTarget> {
             namespace: namespace.clone(),
             name: name.clone(),
         }),
-        Mutation::SetUnschedulable { .. } | Mutation::TerminateDb { .. } => None,
+        Mutation::SetUnschedulable { node, .. } => Some(ObserveTarget::Node { name: node.clone() }),
+        Mutation::TerminateDb { .. } => None,
     }
 }
 

@@ -9,7 +9,7 @@ use super::rules::approval;
 use crate::policy::{BlockOrApproval, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::{Evidence, SignalType, SignalValue};
-use crate::snapshot::{RolloutState, WorkloadFacts};
+use crate::snapshot::{NodeFacts, RolloutState, WorkloadFacts};
 use guard_audit::UnixMillis;
 use serde_json::json;
 
@@ -79,9 +79,21 @@ pub(super) struct Observed {
     pub stalled: Option<bool>,
     /// terminate_db_connections: connections at or above the saturation threshold.
     pub saturated: Option<bool>,
+    pub node_not_ready: Option<bool>,
+    pub node_pressure: Option<bool>,
 }
 
 impl Observed {
+    /// A node: its `Ready` condition and its pressure conditions. Workload signals cannot be checked
+    /// on a node.
+    pub fn of_node(n: &NodeFacts) -> Self {
+        Observed {
+            node_not_ready: Some(!n.ready),
+            node_pressure: Some(n.pressure),
+            ..Observed::default()
+        }
+    }
+
     pub fn of_workload(w: &WorkloadFacts) -> Self {
         Observed {
             crashlooping: Some(w.problems.crashlooping > 0),
@@ -89,7 +101,7 @@ impl Observed {
             oom_killed: Some(w.problems.oom_killed_recent > 0),
             unavailable: Some(w.available_condition == Some(false) || w.available < w.desired),
             stalled: Some(w.rollout == RolloutState::Stalled),
-            saturated: None,
+            ..Observed::default()
         }
     }
 
@@ -106,7 +118,7 @@ impl Observed {
                 .owner_facts
                 .as_ref()
                 .map(|w| w.rollout == RolloutState::Stalled),
-            saturated: None,
+            ..Observed::default()
         }
     }
 
@@ -118,9 +130,11 @@ impl Observed {
             SignalType::DeploymentUnavailable => self.unavailable,
             SignalType::RolloutStalled => self.stalled,
             SignalType::DbConnectionsSaturated => self.saturated,
-            // Node signals are checked by the Phase 2 lane that acts on them; opaque signals cannot
-            // be checked at all. Neither satisfies anything.
-            SignalType::NodeNotReady | SignalType::NodePressure | SignalType::Opaque => None,
+            // Node signals are checked on a node target only; opaque signals cannot be checked at
+            // all and satisfy nothing.
+            SignalType::NodeNotReady => self.node_not_ready,
+            SignalType::NodePressure => self.node_pressure,
+            SignalType::Opaque => None,
         }
     }
 }

@@ -249,8 +249,9 @@ async fn shutdown() {
 
 /// The RBAC the chart grants for this configuration (deploy/helm/odys-guard/templates/rbac.yaml): the
 /// release and ServiceAccount names come from the chart's `GUARD_RBAC_NAME` and `GUARD_SERVICE_ACCOUNT`
-/// (default `odys-guard`); eviction, node actions, the STOP ConfigMap and TokenReview access follow
-/// the policy and the config, as the chart's templates do.
+/// (default `odys-guard`); eviction, node actions (patch on nodes only with `experimental.cordon` on
+/// and a node tier not deny), the STOP ConfigMap and TokenReview access follow the policy and the
+/// config, as the chart's templates do.
 pub fn expected_rbac(cfg: &ServerConfig, policy: &Policy, allowed: &[String]) -> RbacSpec {
     use guard_core::action::ActionName;
     use guard_core::policy::Tier;
@@ -268,10 +269,12 @@ pub fn expected_rbac(cfg: &ServerConfig, policy: &Policy, allowed: &[String]) ->
     spec.evict = policy.actions.delete_pod.evict;
     spec.stop_configmap = policy.stop.configmap.clone();
     spec.serviceaccount_auth = cfg.auth.serviceaccount.enabled;
-    if policy.actions.cordon.tier != Tier::Deny {
+    // Node patch only while a node action can run: `experimental.cordon` on and its tier not deny.
+    let nodes = policy.experimental.cordon;
+    if nodes && policy.actions.cordon.tier != Tier::Deny {
         spec.actions.insert(ActionName::Cordon);
     }
-    if policy.actions.uncordon.tier != Tier::Deny {
+    if nodes && policy.actions.uncordon.tier != Tier::Deny {
         spec.actions.insert(ActionName::Uncordon);
     }
     spec
@@ -310,7 +313,24 @@ mod tests {
         assert!(!spec.evict);
         assert_eq!(spec.stop_configmap, "my-stop");
         assert!(spec.serviceaccount_auth);
+        // `experimental.cordon` is off: no node action can run, so no node patch.
+        assert!(!spec.actions.contains(&ActionName::Cordon));
+        assert!(!spec.actions.contains(&ActionName::Uncordon));
+
+        let mut on = policy.clone();
+        on.experimental.cordon = true;
+        let spec = expected_rbac(&cfg, &on, &["shop".to_string()]);
         assert!(spec.actions.contains(&ActionName::Cordon));
+        assert!(!spec.actions.contains(&ActionName::Uncordon));
+
+        // The defaults (cordon approval, uncordon auto) with the switch off: no node patch either.
+        let defaults = guard_core::policy::load_policy_str(
+            "apiVersion: guard.odys.dev/v1alpha1\nkind: Policy\nnamespaces:\n  allow: [shop]\n",
+            "odys-guard",
+        )
+        .unwrap();
+        let spec = expected_rbac(&cfg, &defaults, &[]);
+        assert!(!spec.actions.contains(&ActionName::Cordon));
         assert!(!spec.actions.contains(&ActionName::Uncordon));
     }
 

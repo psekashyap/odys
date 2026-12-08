@@ -1441,7 +1441,8 @@ impl Kernel {
 }
 
 /// The pins on what Guard left behind (DESIGN.md section 10): replicas still what Guard set, the
-/// template still the one the rollback wrote, the node still carrying Guard's cordon annotation.
+/// template still the one the rollback wrote, the node still cordoned by Guard (its annotation with the
+/// original id, while Guard alone owns `spec.unschedulable`; see `NodeFacts::cordoned_by_guard`).
 fn left_as_guard_left_it(original: &Mutation, now: &TargetState, original_id: &str) -> bool {
     match (original, now) {
         (Mutation::Scale { uid, to, .. }, TargetState::Workload(w)) => {

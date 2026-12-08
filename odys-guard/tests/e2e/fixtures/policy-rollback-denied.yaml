@@ -51,6 +51,11 @@ rollout:
   suppress: true
   settle: 5s
 
+nodes:                          # lanes D and E: kind has one control-plane node and two workers
+  max_cordoned: 1
+  min_schedulable: 1
+  allow_control_plane: false
+
 stop:
   configmap: guard-stop
 
@@ -109,7 +114,19 @@ actions:
     cooldown: 45s
     budget: { capacity: 100, refill_every: 10s }
     outcome: { window: 30s }
+  cordon:
+    tier: approval
+    cooldown: 0s
+    budget: { capacity: 100, refill_every: 10s }
+    outcome: { window: 30s }
+  uncordon:
+    tier: auto
+    only_guard_cordoned: true
+    cooldown: 0s
+    budget: { capacity: 100, refill_every: 10s }
+    outcome: { window: 30s }
 
 experimental:
   statefulset_daemonset: true   # lane C: StatefulSets and DaemonSets (POLICY.md section 21)
   terminate_db_connections: true # lane D: fixtures/postgres.yaml (POLICY.md section 21)
+  cordon: true                  # lane D: cordon and uncordon (POLICY.md section 21)

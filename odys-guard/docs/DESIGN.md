@@ -794,7 +794,7 @@ query string other than the validated namespace and name.
 | scale | write the `scale` subresource | UID and the replica count Guard read: by `test` if the subresource accepts one, otherwise by `resourceVersion` (below) |
 | rollback | JSON Patch replacing the Deployment's `/spec/template` with the pod template of the destination ReplicaSet (without the `pod-template-hash` label) | `test` on UID and generation; the current revision and the destination template hash are re-checked at commit, before the patch is built |
 | delete_pod | create an Eviction for the pod (or delete it, when `evict: false`) | `preconditions.uid` |
-| cordon / uncordon | patch `spec.unschedulable`, and add or remove Guard's cordon annotation (`guard.odys.dev/cordoned-by`, value the action id) | UID and current value: by `test` if it can be used on nodes, otherwise by `resourceVersion` (below) |
+| cordon / uncordon | merge patch of `spec.unschedulable`, adding or removing Guard's cordon annotation (`guard.odys.dev/cordoned-by`, value the action id) | `metadata.uid` and `metadata.resourceVersion` from the commit read, in the patch body (the fallback below: an absent `spec.unschedulable` cannot be tested) |
 | terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: one statement that selects the backends and calls `pg_terminate_backend` on each | the pod UID and IP read at commit, read again just before connecting; the `databases` entry is copied into the recorded mutation, so a policy change cannot redirect a started execution |
 
 **Pins.** The pin is enforced by the API server, not only checked beforehand. Every workload write is a
@@ -807,7 +807,10 @@ a pod deletion carry `preconditions.uid`. Where a JSON Patch `test` cannot be us
 kind at checkpoint (c) for the `scale` subresource and for nodes), the fallback pin is the
 `resourceVersion` from the commit read. The fallback is a merge patch on the same resource or
 subresource that carries `metadata.resourceVersion` (and `metadata.uid`) from Guard's GET of it at
-commit; a stale value is answered 409. The verbs stay `get` and `patch`. A field that is absent
+commit; a stale value is answered 409. Another UID in the body is answered 422 Invalid
+(`FieldValueInvalid`, since `metadata.uid` cannot change; observed on kind), so on a 422 Guard reads the
+node again and counts the answer as `conflict` when the node is gone or has another UID, and as
+`rejected` otherwise. The verbs stay `get` and `patch`. A field that is absent
 (`spec.unschedulable` on a node never cordoned) cannot be tested and falls to this pin.
 
 A pin can fail in two places, and the two are kept apart. Guard's own re-check comes before
@@ -820,7 +823,7 @@ action ends. Every row is `failed`:
 
 | answer | reason code | the mutation |
 |---|---|---|
-| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else; `detail` carries the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string) | was definitely not applied |
+| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`, or from another UID in a node merge patch as a re-read shows; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else; `detail` carries the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string) | was definitely not applied |
 | none, because the anchor write failed | `execution_error` with `detail.reason: anchor_unavailable` (section 7) | was not attempted |
 | none, because no connection could be opened at all | `execution_error` with `detail.reason: unreachable` | was definitely not applied: nothing was sent |
 | 403 | `execution_forbidden` | was definitely not applied |
@@ -845,9 +848,17 @@ names the cause.
 
 **Attempts.** One action, one mutation. The executor repeats a request in one case only: a write pinned
 by `resourceVersion` that the API server answers with 409. That is a definite non-application, so Guard
-reads the object again, re-checks everything, and may send the request again, at most three attempts in
-total, inside the lock. The 15 second executor timeout covers all attempts of one action. If the
-re-check fails or the third attempt conflicts, the result is `conflict`. The Kubernetes client
+reads the object again, re-checks what the write pins, and may send the request again, at most three
+attempts in total, inside the lock. The 15 second executor timeout covers all attempts of one action. If
+the re-check fails or the third attempt conflicts, the result is `conflict`. For a node the re-check is
+that the node still has the UID read at commit, is still not in the state the patch sets, and is still
+cordoned by Guard's action read at commit, or by none (Guard's annotation counts only while Guard's
+field manager alone owns `spec.unschedulable`); the `execution_result` records the number of attempts.
+The cluster-wide node counts (`nodes.max_cordoned`, `nodes.min_schedulable`) and STOP are not judged
+again on a retry: they were judged at commit, under the lock that every Guard action commits under; a
+409 says only that this node changed, and a change to another node causes none, so re-reading the
+counts on a retry would not close the gap between commit and write. STOP set in that gap is the
+`guard-stop` admission policy's to refuse (section 12.5). The Kubernetes client
 library's own automatic retry is switched off for Guard's writes (section 13).
 
 **Identification.** Every Kubernetes write Guard sends carries `fieldManager=odys-guard` where the
@@ -985,7 +996,7 @@ does not support.
 | delete_pod | more than one PodDisruptionBudget matches the pod | `precondition_unknown` (`detail.reason: multiple_pdbs`) |
 | scale, rollback, restart | the object is GitOps-owned and `actions.<name>.gitops_owned` is `deny` (the default for scale and rollback; restart defaults to `allow`). The status is `denied`, not `blocked`, because waiting does not change who owns the object | `gitops_owned` |
 | delete_pod | the pod is unmanaged (owned by a Job, by anything else that is not an owning workload of section 8, or by nothing) and `actions.delete_pod.unmanaged_pods` is `deny`, the default | `unmanaged_pod` |
-| cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
+| cordon | already cordoned; control-plane node (label or taint); too many nodes cordoned by Guard; too few schedulable workers (Ready, not cordoned, not control plane, no `NoSchedule` or `NoExecute` taint) | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
 | terminate_db_connections | connections measured by Guard are below the saturation threshold | `target_healthy` |
 
 The snapshot of a `terminate_db_connections` target reads the registered pod (UID, IP) without resolving
@@ -1085,13 +1096,14 @@ submits the compensation to the kernel:
   namespace is still on the allow-list and the compensating action is not `tier: deny` under the
   current policy; a complete snapshot (`precondition_unknown` otherwise); the pins on what Guard left
   behind (replicas still equal to what Guard set; the current revision still the one the rollback
-  created; the node still carrying Guard's cordon annotation; `target_changed` otherwise); the anchor;
+  created; the node still cordoned by Guard: Guard's cordon annotation with the original action's id
+  while Guard's field manager alone owns `spec.unschedulable`; `target_changed` otherwise); the anchor;
 - not checked: the requester listing, evidence, tier and approval, `actions.scale.decrease`, cooldowns,
   budgets, freezes, the one-open-action rule against its own original, rollout suppression, HPA, GitOps
   ownership, PodDisruptionBudget headroom, blast radius. Its start debits no bucket, begins no cooldown
   and is not counted in the blast-radius window;
-- a compensation refused by any check is `blocked`, and the alert (`compensation_blocked`) says a human
-  must look;
+- a compensation refused by any check is `blocked`, and the alert (`compensation_blocked`) and a
+  Kubernetes Event `CompensationBlocked` in Guard's namespace say a human must look;
 - it is itself verified, and its verdict is recorded and never compensated. One original, at most one
   compensation, no chains.
 
@@ -1387,7 +1399,8 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
    `actions.delete_pod.evict` is `false`). In its own namespace, one Role: `get` on the ConfigMap
    `guard-stop`; `get` and `update` on the ConfigMap `guard-anchor`, both by `resourceNames`; `create`
    on `events`, for anchor publication and alerts. And a ClusterRole: `get` on `namespaces`; `get` and
-   `list` on `nodes`, plus `patch` only when cordon is enabled; `create` on `tokenreviews` only when
+   `list` on `nodes`, plus `patch` only when cordon is enabled (`experimental.cordon` on and the cordon
+   or uncordon tier not `deny`); `create` on `tokenreviews` only when
    ServiceAccount authentication is enabled.
 2. **Admission policies.** The chart ships four ValidatingAdmissionPolicy objects with their bindings
    (`admissionregistration.k8s.io/v1`; no webhook server). The first three are aimed at identities other
@@ -1837,6 +1850,23 @@ kind fixtures enforce all four (`tests/e2e/tests/lane_b.rs`, red-team features `
 `admission_stop`, `admission_nodes`). `guard-stop` matches Guard's ServiceAccount only, as section 12.5
 says; it does not freeze other identities' writes.
 
+Lane D status (cordon and uncordon): node snapshots with the
+cluster-wide counts from one node list, the preconditions of section 9, the merge patch of section 8
+with its bounded retry, interrupted-patch observation and node outcome samples are in place
+(`crates/guard-kube/src/nodes.rs`, `crates/guard-core/src/preconditions`), behind
+`experimental.cordon`, which stays off by default; the chart's node actions stay `deny`. The kind
+suites switch it on (`tests/e2e/tests/lane_d.rs`). Lane E status: the uncordon that compensates a
+worsened cordon, the checks at a compensation's commit, the `CompensationBlocked` Event, and the
+failure cases of section 12.3 as engine tests (`crates/guard-server/tests/engine_failure_cases.rs`) and
+kind tests (`tests/e2e/tests/lane_e.rs`). On kind a worsened cordon is reproduced by reporting
+`MemoryPressure` on the cordoned worker through its status subresource for the whole window (d07); no
+worker actually fails. A cordon counts as Guard's only while Guard's field manager alone owns
+`spec.unschedulable` (d06 and the live node patch test cover `kubectl uncordon` and `cordon` over an
+old annotation). On the shared kind cluster the lane D suite (7 tests), the lane E suite (8 tests) and
+the live node patch test pass. `experimental.cordon` stays off by default until those suites run in CI,
+a worsened cordon is seen with a worker that really fails, and the optional `guard-nodes` policy (lane B)
+is tested together with Guard's own node patches.
+
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
 | lane | content |
@@ -1882,10 +1912,12 @@ Kubernetes version, a musl build and the image; arm64 best effort.
 3. **Approval over chat.** Left out on purpose (section 2). If it is wanted later it needs its own threat
    analysis.
 4. **Confirmations deferred to kind at checkpoint (c).** The design rests on these and none has been run:
-   - whether a JSON Patch `test` can be used on the `scale` subresource and on nodes, and the status
-     code and body a failed `test` returns; if it cannot be used, the `resourceVersion` fallback of
-     section 8 applies there, and it is to be confirmed that such a patch is refused with 409 when
-     stale, on `scale` and on nodes;
+   - whether a JSON Patch `test` can be used on the `scale` subresource, and the status code and body
+     a failed `test` returns; if it cannot be used, the `resourceVersion` fallback of section 8 applies
+     there, and it is to be confirmed that such a patch is refused with 409 when stale. Nodes use the
+     fallback (lane D); on kind (`node_patch_is_pinned_and_retried` in `crates/guard-kube/tests/kind.rs`)
+     a stale node patch gets 409 and is sent again, and another UID in the body gets 422 Invalid, which
+     section 8 counts as `conflict` after a re-read;
    - that `metadata.generation` moves only on spec changes for the three workload kinds, which the pin
      of section 8 relies on (stated from the API convention, not yet observed);
    - the key of the audit annotation that marks a would-be rejection (section 12.5); the four admission

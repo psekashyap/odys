@@ -175,6 +175,7 @@ fn node() -> NodeFacts {
         ready: true,
         pressure: false,
         control_plane: false,
+        tainted: false,
         cordoned_by_guard: None,
         cordoned_nodes: 0,
         schedulable_workers: 3,

@@ -234,7 +234,8 @@ actions:                        # section 17
 
   uncordon:
     tier: auto
-    only_guard_cordoned: true   # a node cordoned by someone else needs approval
+    only_guard_cordoned: true   # a node cordoned by someone else needs approval (Guard's annotation
+                                # counts only while Guard's field manager owns spec.unschedulable)
     cooldown: 0s
     budget: { capacity: 2, refill_every: 30m }
 
@@ -288,7 +289,10 @@ Guard also reads the namespace before acting: one that does not exist or is bein
 action.
 
 **Requesters.** A principal must be listed to submit anything. `actions` and `namespaces` narrow what it
-may ask for; they can never widen what the policy allows. `always_require_approval: true` is the setting
+may ask for; they can never widen what the policy allows. A Node is cluster-scoped, so `cordon` and
+`uncordon` are in a requester's scope only when its `namespaces` is `["*"]` (the default); a requester
+limited to some namespaces is `denied` with `requester_not_permitted` for any node action, whatever its
+`actions` list says. `always_require_approval: true` is the setting
 for an agent you do not trust yet: everything it asks for waits for a human.
 
 Credentials are not in the policy. Which token or ServiceAccount maps to which principal is server
@@ -432,7 +436,11 @@ Per action:
 - `max_pods` (restart, rollback): the workload's current replica count must not exceed it.
 - `bounds` (scale): absolute limits and the largest step, as a count and as a share of current replicas.
 - `max_percent_of_owner` (delete_pod): pods of one workload disrupted inside the window.
-- `nodes.*` (cordon): how many nodes may be cordoned and how many must stay schedulable.
+- `nodes.*` (cordon): how many nodes may be cordoned by Guard and how many must stay schedulable. A
+  schedulable worker is a node that is Ready, not cordoned, not a control-plane node (by the
+  `node-role.kubernetes.io/control-plane` or `master` label or taint) and carries no `NoSchedule` or
+  `NoExecute` taint, since general workloads cannot land on a tainted node. Tolerations are not
+  considered: a node tainted for one team does not count, even for that team's pods.
 - `databases[].max_terminate`: the largest `max_connections` a request may carry. When more backends match
   than `max_connections`, Guard terminates at most that many, longest-running first.
 
