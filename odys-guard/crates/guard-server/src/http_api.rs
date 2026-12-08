@@ -96,7 +96,7 @@ pub fn request_id() -> String {
 
 /// The message shown for an error: Guard's own words, never parser output or internal detail that
 /// could echo the request.
-fn public_message(err: &ApiError) -> String {
+pub fn public_message(err: &ApiError) -> String {
     match err {
         ApiError::InvalidJson(_) => {
             "the body is not valid JSON (or has duplicate keys, non-finite numbers or wrong types)"
@@ -127,10 +127,9 @@ pub fn error_response(err: &ApiError) -> Response {
     if let ApiError::RateLimited {
         retry_after_seconds,
     } = err
+        && let Ok(v) = HeaderValue::from_str(&retry_after_seconds.to_string())
     {
-        if let Ok(v) = HeaderValue::from_str(&retry_after_seconds.to_string()) {
-            resp.headers_mut().insert(header::RETRY_AFTER, v);
-        }
+        resp.headers_mut().insert(header::RETRY_AFTER, v);
     }
     resp
 }
@@ -159,14 +158,13 @@ pub fn is_json(headers: &HeaderMap) -> bool {
 
 /// Read a body of at most `limit` bytes; `PayloadTooLarge` beyond, whatever the framing.
 pub async fn read_body(headers: &HeaderMap, body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
-    if let Some(len) = headers
+    if headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|len| len > limit as u64)
     {
-        if len > limit as u64 {
-            return Err(ApiError::PayloadTooLarge);
-        }
+        return Err(ApiError::PayloadTooLarge);
     }
     let mut out = Vec::new();
     let mut stream = body.into_data_stream();

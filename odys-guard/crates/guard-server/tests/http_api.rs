@@ -608,14 +608,12 @@ async fn list_with_filters() {
     assert_eq!(v["items"].as_array().unwrap().len(), 1);
     assert_eq!(v["items"][0]["id"], ID1);
     assert!(v["next"].is_null());
-    let lists = api.lists.lock().unwrap();
-    let f = &lists[0].1;
+    let f = api.lists.lock().unwrap()[0].1.clone();
     assert_eq!(f.status, Some(Status::PendingApproval));
     assert_eq!(f.limit, 10);
     assert_eq!(f.after.as_deref(), Some(ID2));
     assert_eq!(f.namespace.as_deref(), Some("shop"));
     assert_eq!(f.action.as_deref(), Some("restart"));
-    drop(lists);
     let resp = send(&app, get(Some(AGENT_TOKEN), "/v1/actions")).await;
     assert_eq!(resp.status().as_u16(), 200);
     assert_eq!(api.lists.lock().unwrap()[1].1.limit, 50);

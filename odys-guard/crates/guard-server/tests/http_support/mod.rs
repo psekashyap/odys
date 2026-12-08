@@ -1,5 +1,10 @@
 //! A mock [`GuardApi`] and helpers shared by the HTTP tests.
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::type_complexity
+)]
 
 use async_trait::async_trait;
 use axum::Router;

@@ -61,11 +61,16 @@ fn base32(bytes: &[u8]) -> String {
     out
 }
 
-/// Generate a new token of a class (`agent` or `op`): `ogd_<class>_` and 256 random bits, base32.
-pub fn new_token(class: &str) -> String {
+/// 256 random bits, base32 (tokens, one-time codes, page sessions).
+pub fn random_secret() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
-    format!("{GUARD_PREFIX}{class}_{}", base32(&bytes))
+    base32(&bytes)
+}
+
+/// Generate a new token of a class (`agent` or `op`): `ogd_<class>_` and 256 random bits, base32.
+pub fn new_token(class: &str) -> String {
+    format!("{GUARD_PREFIX}{class}_{}", random_secret())
 }
 
 /// A new token for a principal: `ogd_agent_…` for `agent:`, `ogd_op_…` for `operator:`. `None` for a
