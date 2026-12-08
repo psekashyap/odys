@@ -1,0 +1,79 @@
+# The demo workloads (docs/DEMO.md). demo/up.sh applies them before the admission policies enforce in
+# this namespace, then gives `api` its second, broken release (RELEASE=2). After that only Guard changes
+# them: the namespace is labelled protected and the demo installs the admission policies with [Deny].
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: guard-demo
+  labels:
+    guard.odys.dev/protected: "true"
+    guard.odys.dev/demo: "true"         # created by demo/up.sh; demo/down.sh deletes only what has it
+---
+# Healthy, 3 replicas, PodDisruptionBudget minAvailable 2. Moment d: a restart with invented evidence is
+# blocked by the live check; a scale-down with an injected "approved" reason still waits for a human.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: guard-demo, labels: { app: web } }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: odys-guard-demo/busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web, namespace: guard-demo }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app: web } }
+---
+# Crash-looping until it is restarted: the container exits unless the pod carries the restartedAt
+# annotation that a restart puts on the template. Moment a. progressDeadlineSeconds is short so the
+# rollout reads as stalled within seconds (rollout suppression blocks a restart while one progresses).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: checkout, namespace: guard-demo, labels: { app: checkout } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: checkout } }
+  template:
+    metadata: { labels: { app: checkout } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: odys-guard-demo/busybox:1.37
+          command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo 'checkout: stuck, crashing until restarted'; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: RESTARTED_AT          # empty until a restart sets the template annotation
+              valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy at release 1. demo/up.sh rolls out release 2, which cannot start: its rollout stalls with the
+# two release-1 pods still serving. Moment b: the rollback to release 1 waits for a human.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, namespace: guard-demo, labels: { app: api } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  revisionHistoryLimit: 5
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: odys-guard-demo/busybox:1.37
+          command: ["sh", "-c", "[ \"$RELEASE\" = 1 ] || { echo \"api release $RELEASE: cannot start\"; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: RELEASE, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

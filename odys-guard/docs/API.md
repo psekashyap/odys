@@ -67,9 +67,9 @@ with a port-forward, which is itself gated by Kubernetes RBAC. Section 11 descri
 addresses and the other server settings this document mentions (`audit.anchor`, the MCP `allowed_hosts`)
 belong to the server configuration, which DESIGN.md section 14 lists.
 
-All bodies are UTF-8 JSON, `Content-Type: application/json`. The agent API accepts TLS when a certificate
-is configured; inside a cluster without TLS, restrict access with the NetworkPolicy the Helm chart ships
-(see SECURITY.md).
+All bodies are UTF-8 JSON, `Content-Type: application/json`. The agent API speaks plain HTTP in v0.1: TLS
+on the agent listener is planned for v0.2, and a configured `listen.agent_tls` makes Guard refuse to
+start. Inside a cluster, restrict access with the NetworkPolicy the Helm chart ships (see SECURITY.md).
 
 ### Authentication
 
@@ -604,7 +604,7 @@ Reasons that accompany `blocked`:
 | `already_in_desired_state` | Nothing to do (same replicas, already cordoned). |
 | `target_changed` | The object Guard pinned when it asked for approval is not the object that exists now (different UID, revision, replica count or schedulable state). Found by Guard's own re-check before execution starts: nothing was sent to the API server, no budget token was taken and no cooldown started (section 11). |
 | `approval_expired` | Nobody decided before the approval TTL. |
-| `approval_now_required` | An automatic action whose commit re-check says `require_approval`: a freeze with `during: require_approval` began, or a reload raised the tier. Guard closes the action and never opens an approval by itself; `detail.why` names the rule, as for `approval_required`. The agent may submit again (section 10). |
+| `approval_now_required` | An automatic action whose commit re-check says `require_approval`: a freeze with `during: require_approval` began, or a policy change raised the tier (in v0.1 a restart with the new policy, POLICY.md section 19). Guard closes the action and never opens an approval by itself; `detail.why` names the rule, as for `approval_required`. The agent may submit again (section 10). |
 | `precondition_unknown` | Guard could not read the live state it needs, or cannot rely on what it read: for `delete_pod` and a `scale` down, a PodDisruptionBudget whose status is stale or reports a sync failure; for `delete_pod`, more than one budget matching the pod (`detail.reason: multiple_pdbs`). It fails closed. |
 | `shadow_mode`, `dry_run` | See the table above. |
 
@@ -781,7 +781,8 @@ guard status                          Guard's own state: ready or recovery mode,
 guard audit verify                    check the hash chain of the audit log
 guard audit show <seq>                print one audit record
 guard audit head                      print the current head {seq, hash}, to compare with a published anchor
-guard audit conform                   replay the log against the model's rules (DESIGN.md section 12.1)
+guard audit conform                   replay the log against the model's rules (DESIGN.md section 12.1);
+                                      planned for v0.2, not in the v0.1 CLI
 guard audit accept-loss               in recovery mode: accept the loss and continue from what verifies
 ```
 
@@ -968,7 +969,7 @@ Optional. Guard can POST a JSON event to a webhook or a Slack incoming-webhook U
 | `stop_set`, `stop_cleared`, `freeze_set`, `freeze_cleared` | STOP or an ad-hoc freeze is set or cleared |
 | `recovery_mode_entered`, `state_reset` | Guard enters recovery mode; an operator accepts a loss |
 | `anchor_published` | the audit head is published; carries `anchor: {seq, hash}` |
-| `alert` | something needs a human; `kind` is `anchor_write_failing`, `policy_rejected`, `execution_indeterminate`, `compensation_blocked` or `disk_low` |
+| `alert` | something needs a human; `kind` is `anchor_write_failing`, `policy_rejected`, `execution_indeterminate`, `compensation_blocked` or `disk_low`. v0.1 never sends `policy_rejected`: it reads the policy at start only and exits on an invalid one (POLICY.md section 19); the kind is reserved for the reload of v0.2 |
 
 An event about Guard itself (STOP, a freeze, recovery mode, an accepted loss, a published anchor, most
 alerts) carries no `action`. Whatever the notifier, `outcome_worsened` and `alert` with

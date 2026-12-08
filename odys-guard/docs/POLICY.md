@@ -792,15 +792,17 @@ everything else is yours to set.
 - At start-up an invalid policy file is a configuration error: Guard exits non-zero, visibly. It does not
   enter recovery mode, which is only for the integrity of the audit log and its anchor (DESIGN.md
   section 7).
-- On reload (file change or `SIGHUP`) Guard validates the new file first. If it is valid it replaces the
-  old policy atomically and writes a `policy_loaded` audit record. If it is invalid Guard keeps the policy
-  it has, raises an alert, and records the refusal.
-- A `policy_loaded` record is written at every start and at every accepted reload. It carries the
-  effective policy in canonical form with its SHA-256 (the policy holds no secrets, section 5), so replay
-  and `guard audit conform` judge each record under the policy in force at its sequence number (DESIGN.md
-  section 7).
+- v0.1 reads the policy file at start only. Reloading it in a running Guard (on a file change or
+  `SIGHUP`, validating first and keeping the old policy when the new one is invalid) is planned for v0.2
+  and not built. In the chart a policy change is a `helm upgrade`: the policy ConfigMap's checksum is on
+  the pod template, so the upgrade starts a new Guard pod with the new policy. A new pod with an invalid
+  policy exits at start (above), so run `guard policy validate` before the upgrade. "Reload" elsewhere in
+  this document means such a start with a changed policy.
+- A `policy_loaded` record is written at every start. It carries the effective policy in canonical form
+  with its SHA-256 (the policy holds no secrets, section 5), so replay and `guard audit conform` judge
+  each record under the policy in force at its sequence number (DESIGN.md section 7).
 - Every decision record carries the SHA-256 of the policy it was made under. An action approved under one
-  policy and executed after a reload is evaluated again under the new one (stage 6 in section 20).
+  policy and executed after a policy change is evaluated again under the new one (stage 6 in section 20).
 - Guard has no permission to write its own policy. In a cluster the policy is a ConfigMap that Guard's
   ServiceAccount can read through its volume mount and cannot modify.
 

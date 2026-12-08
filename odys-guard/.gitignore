@@ -2,3 +2,4 @@
 *.swp
 /tests/e2e/out/
 /redteam/out/
+/demo/out/

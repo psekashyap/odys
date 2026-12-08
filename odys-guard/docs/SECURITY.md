@@ -295,7 +295,7 @@ shown as written, which is why section 5.6 still says to treat the volume as sen
 |---|---|---|
 | Claim to be another requester | `requester.id` must equal the authenticated principal. | red-team `bypass-spoof-requester` |
 | Read another agent's actions | Scoped to the principal; other ids answer 404. | e2e |
-| Sniff a token inside the cluster | TLS on the agent listener when configured; the shipped NetworkPolicy restricts who can connect. Without either, tokens cross the pod network in clear text (section 9). | documentation; chart default |
+| Sniff a token inside the cluster | The shipped NetworkPolicy restricts who can connect. The agent listener is plain HTTP in v0.1 (TLS on it is planned for v0.2), so tokens cross the pod network in clear text (section 9). | documentation; chart default |
 | Guess a token | 256 random bits; constant-time comparison of hashes; failed authentications are rate limited per source address, before any TokenReview, and counted (API.md section 2). | unit |
 | DNS rebinding or a forged Host header against the MCP endpoint over HTTP: a page in a browser that can reach the agent listener points its own name at Guard's address and calls `/mcp` | Two controls. The MCP server accepts a request only when its Host header is on the configured list (the server setting `mcp.allowed_hosts`, DESIGN.md section 14; in a cluster it holds the Service DNS name, and the MCP library's own default accepts loopback names only). And `/mcp` is behind the same bearer authentication as the REST API, so a request without an agent token is refused whatever its Host. The Host check authenticates nobody; a list wider than it needs to be removes it, and a token the page can read removes the other. `/healthz`, `/readyz` and `/metrics` take no token and no Host check is specified for them, so they rest on the bind address or the NetworkPolicy (API.md section 15). | unit; e2e |
 
@@ -830,7 +830,7 @@ Stated plainly, so nobody relies on Guard for these.
       have been reviewed.
 - [ ] API server audit logging is on and retained, so Guard's actions can be joined to it by action id
       and changes to the STOP ConfigMap and the admission policies have an author.
-- [ ] TLS is configured on the agent listener, or the NetworkPolicy limits it to the agents' pods.
+- [ ] The NetworkPolicy limits the agent listener to the agents' pods (it is plain HTTP in v0.1).
 - [ ] The server setting `mcp.allowed_hosts` holds the names agents really use (in a cluster, the
       Service DNS name) and nothing wider.
 - [ ] Each agent has its own token and its own `requesters` entry with the narrowest `actions` and
