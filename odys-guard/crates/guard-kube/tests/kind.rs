@@ -745,6 +745,7 @@ async fn configmap_anchor_with_least_privilege() {
     ));
     let c = as_service_account(&spec).await;
     let a = ConfigMapAnchor::new(c.client.clone(), &guard.0, "guard-anchor");
+    // Hex digits only: the reader refuses any other hash.
     let h = |seq: u64, ch: char| AnchorHead {
         seq,
         hash: format!("sha256:{}", ch.to_string().repeat(64)),
@@ -819,18 +820,18 @@ async fn configmap_anchor_with_least_privilege() {
     assert_eq!(kept, "guard keep");
 
     // accept-loss: replaces exactly the head it compared, also with a lower one.
-    assert!(a.reset(Some(&h(9, 'd')), &h(3, 'z')).await.is_err());
-    a.reset(Some(&h(10, 'f')), &h(3, 'z')).await.expect("reset");
-    assert_eq!(a.read().await, Ok(Some(h(3, 'z'))));
-    a.write(&h(4, 'y')).await.expect("forward from the reset");
+    assert!(a.reset(Some(&h(9, 'd')), &h(3, '3')).await.is_err());
+    a.reset(Some(&h(10, 'f')), &h(3, '3')).await.expect("reset");
+    assert_eq!(a.read().await, Ok(Some(h(3, '3'))));
+    a.write(&h(4, '4')).await.expect("forward from the reset");
 
     // Garbage is unreadable and never overwritten; a missing ConfigMap is unreadable too.
     patch(r#"{"seq":"x"}"#.to_string());
     assert!(a.read().await.is_err());
-    assert!(a.write(&h(11, 'g')).await.is_err());
+    assert!(a.write(&h(11, '5')).await.is_err());
     k(&["-n", &guard.0, "delete", "configmap", "guard-anchor"]);
     assert!(a.read().await.is_err());
-    assert!(a.write(&h(12, 'g')).await.is_err());
+    assert!(a.write(&h(12, '5')).await.is_err());
 }
 
 /// An anchor store that runs `before_put` once, between the protocol's read and its first write, and
@@ -1047,6 +1048,13 @@ async fn a_crash_looping_updated_pod_stalls_the_update() {
             "podManagementPolicy: OrderedReady",
         )
     };
+    // A container that exits at once can read Ready for an instant, which lets a controller move on;
+    // a readiness probe that never passes keeps the updated pod not ready while it crash-loops.
+    let never_ready = |y: String| {
+        format!(
+            "{y}          readinessProbe: {{exec: {{command: [\"false\"]}}, periodSeconds: 1}}\n"
+        )
+    };
     apply(&ordered(template_workload_yaml(
         "StatefulSet",
         &ns.0,
@@ -1058,20 +1066,20 @@ async fn a_crash_looping_updated_pod_stalls_the_update() {
     wait_rollout_of(&ns.0, "statefulset", "db");
     wait_rollout_of(&ns.0, "daemonset", "agent");
     let c = admin().await;
-    apply(&ordered(template_workload_yaml(
+    apply(&never_ready(ordered(template_workload_yaml(
         "StatefulSet",
         &ns.0,
         "db",
         2,
         CRASH,
-    )));
-    apply(&template_workload_yaml(
+    ))));
+    apply(&never_ready(template_workload_yaml(
         "DaemonSet",
         &ns.0,
         "agent",
         0,
         CRASH,
-    ));
+    )));
     for kind in [TargetKind::StatefulSet, TargetKind::DaemonSet] {
         let name = if kind == TargetKind::StatefulSet {
             "db"
