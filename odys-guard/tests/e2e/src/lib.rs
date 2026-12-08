@@ -395,7 +395,7 @@ mod tests {
             .iter()
             .filter_map(|r| r["id"].as_str())
             .collect();
-        assert_eq!(ids, vec!["agent:e2e-agent", "agent:e2e-agent2"]);
+        assert_eq!(ids, vec!["agent:e2e", "agent:e2e2"]);
         assert_eq!(p["approvals"]["ttl"], json!("90s"));
         assert_eq!(p["outcome"]["window"], json!("30s"));
         assert_eq!(p["actions"]["rollback"]["tier"], json!("approval"));
@@ -413,6 +413,18 @@ mod tests {
         let diffs: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
         assert_eq!(diffs.len(), 1, "{diffs:?}");
         assert_eq!(diffs[0].1.trim(), "tier: deny");
+    }
+
+    /// The Helm values the install uses carry exactly the fixture policy.
+    #[test]
+    fn helm_values_carry_the_fixture_policy() {
+        let read = |f: &str| -> Value {
+            let text = std::fs::read_to_string(fixtures_dir().join(f)).expect(f);
+            serde_saphyr::from_str(&text).expect(f)
+        };
+        let values = read("helm-values.yaml");
+        assert_eq!(values["policy"], read("policy.yaml"));
+        assert_eq!(values["admission"]["validationActions"], json!(["Deny"]));
     }
 
     #[test]

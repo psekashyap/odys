@@ -87,6 +87,32 @@ fn env_opt(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// A token from `value` (the variable itself) or else from the file named by `file` (`<NAME>_FILE`, as
+/// `tests/e2e/scripts/install.sh` writes them). Surrounding whitespace is dropped; empty is unset.
+fn token_from(name: &str, value: Option<String>, file: Option<String>) -> Result<Option<String>> {
+    if let Some(v) = value {
+        return Ok(Some(v));
+    }
+    let Some(path) = file else { return Ok(None) };
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("{name}_FILE: cannot read {path}"))?;
+    let t = text.trim();
+    if t.is_empty() {
+        bail!("{name}_FILE: {path} is empty");
+    }
+    Ok(Some(t.to_string()))
+}
+
+fn token_opt(name: &str) -> Result<Option<String>> {
+    token_from(name, env_opt(name), env_opt(&format!("{name}_FILE")))
+}
+
+fn token_req(name: &str) -> Result<String> {
+    token_opt(name)?.ok_or_else(|| {
+        anyhow!("{name} or {name}_FILE must be set (see tests/e2e/fixtures/README.md)")
+    })
+}
+
 impl Config {
     /// Read the configuration. `default_fixtures` is used when `GUARD_E2E_FIXTURES` is not set.
     pub fn from_env(default_fixtures: &Path) -> Result<Config> {
@@ -103,13 +129,15 @@ impl Config {
             admin_url: env_req("GUARD_ADMIN_URL")?
                 .trim_end_matches('/')
                 .to_string(),
-            agent_token: env_req("GUARD_AGENT_TOKEN")?,
-            agent2_token: env_req("GUARD_AGENT2_TOKEN")?,
-            operator_token: env_req("GUARD_OPERATOR_TOKEN")?,
-            requester_as_operator_token: env_opt("GUARD_REQUESTER_AS_OPERATOR_TOKEN"),
+            agent_token: token_req("GUARD_AGENT_TOKEN")?,
+            agent2_token: token_req("GUARD_AGENT2_TOKEN")?,
+            operator_token: token_req("GUARD_OPERATOR_TOKEN")?,
+            requester_as_operator_token: token_opt("GUARD_REQUESTER_AS_OPERATOR_TOKEN")?,
             guard_bin: PathBuf::from(env_opt("GUARD_BIN").unwrap_or_else(|| "guard".into())),
             kubectl: env_opt("KUBECTL").unwrap_or_else(|| "kubectl".into()),
-            kube_context: env_opt("GUARD_KUBE_CONTEXT").unwrap_or_else(|| "kind-guard".into()),
+            kube_context: env_opt("GUARD_KUBE_CONTEXT")
+                .or_else(|| env_opt("KUBE_CONTEXT"))
+                .unwrap_or_else(|| "kind-guard".into()),
             namespace: env_opt("GUARD_E2E_NAMESPACE").unwrap_or_else(|| "guard-e2e".into()),
             guard_namespace: env_opt("GUARD_NAMESPACE").unwrap_or_else(|| "odys-guard".into()),
             guard_service_account: env_opt("GUARD_SERVICE_ACCOUNT")
@@ -186,7 +214,9 @@ impl Harness {
     /// Connect: check both listeners answer and read the agent principals.
     pub async fn connect(cfg: Config) -> Result<Harness> {
         install_crypto_provider();
+        // Guard is reached directly (a port-forward or the Service); tokens never go through a proxy.
         let http = reqwest::Client::builder()
+            .no_proxy()
             .timeout(HTTP_TIMEOUT)
             .build()
             .context("building the HTTP client")?;
@@ -1054,6 +1084,28 @@ pub fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_from_value_or_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agent.token");
+        std::fs::write(&file, "ogd_agent_abc\n").unwrap();
+        let path = Some(file.display().to_string());
+        assert_eq!(
+            token_from("T", Some("direct".into()), path.clone()).unwrap(),
+            Some("direct".into())
+        );
+        assert_eq!(
+            token_from("T", None, path).unwrap(),
+            Some("ogd_agent_abc".into())
+        );
+        assert_eq!(token_from("T", None, None).unwrap(), None);
+        let missing = Some(dir.path().join("nope").display().to_string());
+        assert!(token_from("T", None, missing).is_err());
+        let empty = dir.path().join("empty");
+        std::fs::write(&empty, "\n").unwrap();
+        assert!(token_from("T", None, Some(empty.display().to_string())).is_err());
+    }
 
     #[test]
     fn head_sequence_from_either_form() {
