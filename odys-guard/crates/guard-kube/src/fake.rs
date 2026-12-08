@@ -313,11 +313,12 @@ impl FakeState {
         let mut rv = resource_version.clone();
         let mut attempt = 1;
         loop {
-            if apply && let Some(left) = self.touch_on_patch.get_mut(node.as_str()) {
-                if *left > 0 {
-                    *left -= 1;
-                    self.touch_node(node);
-                }
+            if apply
+                && let Some(left) = self.touch_on_patch.get_mut(node.as_str())
+                && *left > 0
+            {
+                *left -= 1;
+                self.touch_node(node);
             }
             let Some(n) = self.node(node).cloned() else {
                 return (Answer::Status(404, "NotFound", vec![]), attempt);

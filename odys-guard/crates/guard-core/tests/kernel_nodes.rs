@@ -1,6 +1,7 @@
 //! cordon and uncordon through the kernel (lane D), and the compensations of DESIGN.md section 10 that
 //! the Phase 1 flows do not cover (lane E): uncordon after a worsened cordon, roll forward after a
 //! worsened rollback, and the checks at the compensation's commit.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod kernel_support;
 
