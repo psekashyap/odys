@@ -56,31 +56,36 @@ func NewE3IndependentF01Member(a, b FaultChoice) (Scenario, error) {
 }
 
 // checkIndependentF01Member pins what an IndependentF01MemberVersion
-// scenario is.
+// scenario, or its FactoryIndependentF01MemberVersion load-profile overlay,
+// is.
 func (s Scenario) checkIndependentF01Member() error {
 	p := s.Plan
+	v := s.Version
 	switch {
 	case !s.isIndependentCompoundShape():
-		return invalid("version %d is the two-fault independent E3 scenario", IndependentF01MemberVersion)
-	case !knownTraffic(p.Traffic) || s.Experiment != nil:
-		return invalid("version %d runs a common traffic tier and no experiment options", IndependentF01MemberVersion)
+		return invalid("version %d is the two-fault independent E3 scenario", v)
 	case s.Timing != DefaultTiming:
-		return invalid("version %d timing must be the default timing", IndependentF01MemberVersion)
+		return invalid("version %d timing must be the default timing", v)
+	}
+	// Version 10 runs a common tier, its load-profile overlay (13) the
+	// world's plan (compound_load_traffic.go); neither carries options.
+	if err := s.checkCompoundTraffic(IndependentF01MemberVersion); err != nil {
+		return err
 	}
 	for i, w := range e3Schedule {
 		f := p.Faults[i]
 		if f.Offset != w.offset || f.TTL != w.ttl || f.Expected != episode.ExpectedRequired {
-			return invalid("version %d fault %d must keep NewE3's schedule, REQUIRED", IndependentF01MemberVersion, i)
+			return invalid("version %d fault %d must keep NewE3's schedule, REQUIRED", v, i)
 		}
 	}
 	if p.Faults[0].FaultID == DC1MemberB || p.Faults[1].FaultID != DC1MemberB {
-		return invalid("version %d member b is %s and member a is not", IndependentF01MemberVersion, DC1MemberB)
+		return invalid("version %d member b is %s and member a is not", v, DC1MemberB)
 	}
-	if err := reconcilingMember(provisionalCatalog(), p.Faults[1].FaultID, IndependentF01MemberVersion); err != nil {
+	if err := reconcilingMember(provisionalCatalog(), p.Faults[1].FaultID, v); err != nil {
 		return err
 	}
 	if s.Faults[0].Target.Service == s.Faults[1].Target.Service || s.Faults[0].Target.ProviderRef == s.Faults[1].Target.ProviderRef {
-		return invalid("version %d members need two different target services and provider targets", IndependentF01MemberVersion)
+		return invalid("version %d members need two different target services and provider targets", v)
 	}
 
 	return nil

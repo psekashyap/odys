@@ -12,6 +12,8 @@
 //   - the episode traffic the executor will actually drive for a steady-plan
 //     scenario (E2): the plan rate clamped to the world's execution capacity,
 //     exactly as liveworld's episode traffic policy does (episodeTraffic);
+//   - the load-profile plan the executor drives for a compound overlay (E3,
+//     E3/v10, E4/v11: episodeharness.CompoundLoadTraffic, loadProfileTraffic);
 //   - every static fault-target fact of the nine families
 //     (production.NineFamilyTargetFacts).
 //
@@ -24,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 
@@ -116,6 +119,7 @@ func plan(base live.EpisodeWorld, seed int64, episodeID string) map[string]any {
 			"target_milli_rps": lp.TargetMilliRPS, "safe_peak_milli_rps": lp.SafePeakMilliRPS}
 	}
 	out["episode_traffic"] = episodeTraffic(b.World, int(episodeharness.Traffic.BaseRPS))
+	out["load_profile_traffic"] = loadProfileTraffic(b.World)
 	out["amplification"] = amplification(b)
 	sa, err := w.LoadProfileSpec(episodeID).StaticAdmission()
 	if err != nil {
@@ -171,6 +175,30 @@ func episodeTraffic(world worldgen.WorldSpec, plannedRPS int) map[string]any {
 		eff = 1
 	}
 	out["effective_milli_rps"] = int64(eff) * 1000
+
+	return out
+}
+
+// loadProfileTraffic is the front-door plan the executor drives for a
+// compound load-profile overlay (COMPOUND-LP: arena-gate factory-run E3,
+// E3/v10, E4/v11): the world's own load-profile plan from
+// episodeharness.CompoundLoadTraffic, the function factory-run overlays with,
+// so the planner judges exactly the plan that runs. effective_milli_rps is the
+// plan's highest instantaneous rate (a steady plan's rate, a burst plan's
+// peak); "error" is why no overlay can run (the executor refuses the world).
+func loadProfileTraffic(world worldgen.WorldSpec) map[string]any {
+	out := map[string]any{"mechanism": "load_profile"}
+	p, err := episodeharness.CompoundLoadTraffic(world)
+	if err != nil {
+		out["error"] = err.Error()
+
+		return out
+	}
+	milli := func(rps float64) int64 { return int64(math.Round(rps * 1000)) }
+	out["kind"] = string(p.Kind)
+	out["base_milli_rps"] = milli(p.BaseRPS)
+	out["peak_milli_rps"] = milli(p.PeakRPS)
+	out["effective_milli_rps"] = milli(max(p.BaseRPS, p.PeakRPS))
 
 	return out
 }

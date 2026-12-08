@@ -16,6 +16,17 @@ import (
 // deferred-recovery E4 causal chain).
 const CausalChainScenarioVersion = 11
 
+// LoadProfileCausalChainScenarioVersion is the harness's
+// FactoryCausalChainVersion: the same chain under its world's own
+// load-profile traffic plan, with the same records and the same rules.
+const LoadProfileCausalChainScenarioVersion = 14
+
+// causalChainVersion: v is the deferred-recovery E4 chain's version, at its
+// tier (11) or under its world's load-profile plan (14).
+func causalChainVersion(v int) bool {
+	return v == CausalChainScenarioVersion || v == LoadProfileCausalChainScenarioVersion
+}
+
 // RetiredCausalChainScenarioVersion is the unreleased E4 v9 candidate's
 // version (the harness's RetiredCausalChainVersion). Its record contract was
 // replaced by CausalChainScenarioVersion before any release; a manifest
@@ -54,7 +65,7 @@ func (m Manifest) validateCausalChain() error {
 		return nil
 	}
 	fs := m.Phases.Faults
-	causal := m.ScenarioVersion == CausalChainScenarioVersion && m.ScenarioShape == "E4"
+	causal := causalChainVersion(m.ScenarioVersion) && m.ScenarioShape == "E4"
 	for i, f := range fs {
 		if f.RecoveryAnchor != RecoveryAnchorAfterCauseRemoval && f.RecoveryDeferral == "" {
 			continue
@@ -70,7 +81,7 @@ func (m Manifest) validateCausalChain() error {
 		return nil
 	}
 	if len(fs) != 2 {
-		return fmt.Errorf("a scenario_version %d manifest records %d faults, not a cause and an effect", CausalChainScenarioVersion, len(fs))
+		return fmt.Errorf("a scenario_version %d manifest records %d faults, not a cause and an effect", m.ScenarioVersion, len(fs))
 	}
 	cause, f := fs[0], fs[1]
 	post := cause.ClearedAt.Add(time.Duration(PostCauseOffsetNS))
@@ -96,7 +107,7 @@ func (m Manifest) validateCausalChain() error {
 	case f.RecoveryAnchor == RecoveryAnchorAfterCauseRemoval && !r.Start.Equal(post):
 		return fmt.Errorf("%s recovery does not start %s after the cause removal %s", f.FaultID, time.Duration(PostCauseOffsetNS), cause.ClearedAt)
 	case f.RecoveryAnchor != "" && f.RecoveryAnchor != RecoveryAnchorAfterCauseRemoval && f.RecoveryAnchor != RecoveryAnchorEffectEnd:
-		return fmt.Errorf("%s recovery anchor %q in a scenario_version %d manifest", f.FaultID, f.RecoveryAnchor, CausalChainScenarioVersion)
+		return fmt.Errorf("%s recovery anchor %q in a scenario_version %d manifest", f.FaultID, f.RecoveryAnchor, m.ScenarioVersion)
 	case r.Start.Before(post):
 		return fmt.Errorf("%s recovery starts %s, before the cause removal %s + %s (anchor %q)", f.FaultID, r.Start, cause.ClearedAt, time.Duration(PostCauseOffsetNS), f.RecoveryAnchor)
 	}

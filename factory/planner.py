@@ -17,7 +17,9 @@ world exists); a seed already consumed by any run is skipped; the FIRST candidat
   3 the family has a static target fact (first in service order; for slot families the fact names its slot)
   4 the front-door rate the executor will drive is at most INGRESS_SHARE of the guard ingress ceiling: the larger of the
     world's load-profile target and the executor's episode traffic (the scenario's steady plan rate clamped to the world's
-    execution capacity, factory-plan episode_traffic); a world without that fact is refused (fails closed)
+    execution capacity, factory-plan episode_traffic); a world without that fact is refused (fails closed). A compound
+    member whose executor token runs the world's own load-profile plan (LOAD_PROFILE_SCENARIOS) is judged at that plan's
+    peak instead (factory-plan load_profile_traffic), the rate the executor drives
   5 the world's projected internal HTTP peak, cumulative HTTP requests and trace spans stay within TRAFFIC_SHARE of the
     adopted guard ceilings (traffic_projection: executed rate x the world's HTTP amplification, calibrated on the valid
     live episodes in CALIBRATION_EVIDENCE)
@@ -213,6 +215,11 @@ CALIBRATION_EVIDENCE = ('ep-5e0001665e5e5e5e5e5e', 'ep-5e0001235e5e5e5e5e5e', 'e
 CALIBRATION_TIMELINE_S = 960       # the 12 min E2 timeline of CALIBRATION_EVIDENCE
 CALIBRATED_HTTP_SECONDS = 1100.0   # > the largest observed 1050 s over that timeline
 EPISODE_TIMELINE_S = {'E2': 1260, 'E3': 1260, 'E3/v10': 1260, 'E4': 1380, 'E4/v11': 1380}
+# COMPOUND-LP: the executor tokens arena-gate factory-run runs under the world's own load-profile plan (the harness's
+# load-profile overlays E3 v7, E3/v10 -> v13, E4/v11 -> v14; schedule and timing unchanged), as the bare E2 runs its v5
+# backstop overlay. Their front door is factory-plan's load_profile_traffic, never the 10 rps plan clamped to the safe peak.
+# The bare E4 (the not-offered v1 compounds) keeps the clamped plan. Every ceiling and share below is unchanged.
+LOAD_PROFILE_SCENARIOS = ('E3', 'E3/v10', 'E4/v11')
 EPISODE_HTTP_SECONDS = CALIBRATED_HTTP_SECONDS + EPISODE_TIMELINE_S['E2'] - CALIBRATION_TIMELINE_S   # 1400 s: single fault
 SPANS_PER_HTTP = 3.62              # the largest observed
 INTERNAL_PEAK_FACTOR = 1.6         # > the largest observed 1.56
@@ -1194,10 +1201,19 @@ def run_planner(exe, block, seeds, workdir, sh=subprocess.run):
 
 
 # ---------------------------------------------------------------- the rule
-def front_door_rps(rec):
+def front_door_rps(rec, scenario=None):
     """(rps, explanation) the executor will drive at the world's front door, or (None, why). The executor deploys an E2
     episode at the scenario's steady plan rate clamped to the world's execution capacity, not at the world's own
-    load-profile rate (ep-5e00006a5e5e5e5e5e5e: load profile 1.03 rps, executed 4 rps, guard abort at 4.08 rps)."""
+    load-profile rate (ep-5e00006a5e5e5e5e5e5e: load profile 1.03 rps, executed 4 rps, guard abort at 4.08 rps).
+    A compound in LOAD_PROFILE_SCENARIOS runs its world's own load-profile plan instead (COMPOUND-LP): the rate is
+    factory-plan's load_profile_traffic, the plan the executor overlays with, at its highest instantaneous rate; a record
+    without it (an older planner build) or with its error is refused (fails closed)."""
+    if scenario in LOAD_PROFILE_SCENARIOS:
+        lt = rec.get('load_profile_traffic') or {}
+        if lt.get('error') or not lt.get('effective_milli_rps'):
+            return None, lt.get('error') or 'the planner reported no load-profile traffic (a factory-plan build before COMPOUND-LP)'
+        return lt['effective_milli_rps'] / 1000.0, 'the world\'s own %s load-profile plan (%s), peak %.3f rps' % (
+            lt.get('kind'), scenario, lt['effective_milli_rps'] / 1000.0)
     et = rec.get('episode_traffic') or {}
     if et.get('error') or not et.get('effective_milli_rps'):
         return None, et.get('error') or 'the planner reported no episode traffic'
@@ -1288,9 +1304,11 @@ def traffic_share(family):
     return TRAFFIC_SHARE if family in LIVE_VERIFIED_FAMILIES else UNVERIFIED_TRAFFIC_SHARE
 
 
-def judge_candidate(family, rec, policy, store_root, host, f02_route=None):
+def judge_candidate(family, rec, policy, store_root, host, f02_route=None, scenario=None):
     """(ok, reason, choice): one candidate world under the published rule; reasons are for a human. F02 runs as the
-    ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored)."""
+    ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored).
+    scenario: the executor token of the compound this family is a member of (None: a single-fault episode); it selects the
+    front door the member is judged at (front_door_rps)."""
     spec = FAMILIES[family]
     lim = safety_policy.effective_limits(policy)['limits']
     if rec.get('error'):
@@ -1304,7 +1322,7 @@ def judge_candidate(family, rec, policy, store_root, host, f02_route=None):
     if not facts:
         return False, 'it has no %s target for %s' % (spec['fact'].lower().replace('_', ' '), family), None
     ceiling = float(lim.get('guard.ceilings.ingress', 3.0))
-    rps, why = front_door_rps(rec)
+    rps, why = front_door_rps(rec, scenario)
     if rps is None:
         return False, 'its executed front-door rate is unknown (%s)' % why, None
     if rps > ceiling * INGRESS_SHARE:
@@ -1806,7 +1824,8 @@ def judge_compound(compound, rec, policy, store_root, host, screen=None):
     c = COMPOUNDS[compound]
     choices = []
     for m in c['members']:
-        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, f02_route='A' if c.get('gate') else None)
+        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, f02_route='A' if c.get('gate') else None,
+                                      scenario=c['scenario'])
         if not ok:
             return False, '%s member: %s' % (m, why), None
         choices.append(ch)

@@ -94,26 +94,31 @@ func NewE4DeferredEffectRecovery(cause, effect FaultChoice) (Scenario, error) {
 	})
 }
 
-// checkCausalChain pins what a CausalChainVersion scenario is.
+// checkCausalChain pins what a CausalChainVersion scenario, or its
+// FactoryCausalChainVersion load-profile overlay, is.
 func (s Scenario) checkCausalChain() error {
 	p := s.Plan
+	v := s.Version
 	switch {
 	case s.ID != E4 || p.Arm != episode.ArmFaulted || p.Relationship != episode.RelationshipCausalChain || len(p.Faults) != 2 || s.Edge != EdgeNone:
-		return invalid("version %d is the two-fault causal_chain scenario E4", CausalChainVersion)
-	case !knownTraffic(p.Traffic) || s.Experiment != nil:
-		return invalid("version %d runs a common traffic tier and no experiment options", CausalChainVersion)
+		return invalid("version %d is the two-fault causal_chain scenario E4", v)
 	case s.Timing != CompoundTiming:
-		return invalid("version %d timing must be the compound timing", CausalChainVersion)
+		return invalid("version %d timing must be the compound timing", v)
+	}
+	// Version 11 runs a common tier, its load-profile overlay (14) the
+	// world's plan (compound_load_traffic.go); neither carries options.
+	if err := s.checkCompoundTraffic(CausalChainVersion); err != nil {
+		return err
 	}
 	c, f := p.Faults[0], p.Faults[1]
 	if c.FaultID == DC1MemberB || c.Offset != e4CauseOffset || c.TTL != e4CauseTTL || f.FaultID != DC1MemberB || f.Offset != e4EffectOffset ||
 		f.TTL != e4EffectTTL || c.Expected != episode.ExpectedRequired || f.Expected != episode.ExpectedRequired {
-		return invalid("version %d is a cause at %s for %s then %s at %s for %s, REQUIRED", CausalChainVersion, e4CauseOffset, e4CauseTTL, DC1MemberB, e4EffectOffset, e4EffectTTL)
+		return invalid("version %d is a cause at %s for %s then %s at %s for %s, REQUIRED", v, e4CauseOffset, e4CauseTTL, DC1MemberB, e4EffectOffset, e4EffectTTL)
 	}
 	// review E4V9 MINOR-5: the deferral is defined for a self-clearing
 	// CONTROLLER_RECONCILE effect member; the catalog must declare it so (the
 	// runner re-checks the registry's declared mode, f01EffectMember).
-	if err := reconcilingMember(provisionalCatalog(), f.FaultID, CausalChainVersion); err != nil {
+	if err := reconcilingMember(provisionalCatalog(), f.FaultID, v); err != nil {
 		return err
 	}
 	// The deferred read fits the window at the latest onset: cause end +
@@ -123,7 +128,7 @@ func (s Scenario) checkCausalChain() error {
 		high = 0
 	}
 	if end := c.Offset + c.TTL + high + CausalChainPostCauseOffset + s.Timing.RecoveryObservation; end > p.ObservationWindow {
-		return invalid("version %d post-cause recovery read ends at %s, after the window %s", CausalChainVersion, end, p.ObservationWindow)
+		return invalid("version %d post-cause recovery read ends at %s, after the window %s", v, end, p.ObservationWindow)
 	}
 
 	return nil
@@ -142,8 +147,8 @@ func reconcilingMember(catalog map[string]actuator.Definition, id string, versio
 
 // hasEffectMemberRule: the scenario applies the F01 member rule
 // (C13_ADAPTIVE_EFFECT_MEMBER_V1) to its last member: DC-1 (version 6), the
-// E3 F01-member variant (version 10) and the deferred-recovery E4
-// (version 11).
+// E3 F01-member variant (version 10, and its load-profile overlay 13) and
+// the deferred-recovery E4 (version 11, and its load-profile overlay 14).
 //
 // Version 11 keeps the adaptive EFFECT phase (review E4V9 MINOR-6, decided
 // from the code): F1-03 (runner.go) turns a terminal OBSERVED into
@@ -161,7 +166,7 @@ func reconcilingMember(catalog map[string]actuator.Definition, id string, versio
 // [applied, ClearedAt) and drop the crash's failed calls that complete after
 // the clearance from the EFFECT evidence.
 func (s Scenario) hasEffectMemberRule() bool {
-	return s.isCompound() || s.Version == IndependentF01MemberVersion || s.Version == CausalChainVersion
+	return s.isCompound() || s.isIndependentF01Member() || s.isCausalChain()
 }
 
 // f01EffectMember: id is the last of exactly two members, F-POD-CRASH,
@@ -170,10 +175,10 @@ func (e *episodeRun) f01EffectMember(id string) bool {
 	return len(e.plan.Faults) == 2 && id == e.plan.Faults[1].FaultID && id == DC1MemberB && e.modes[id] == fault.ControllerReconcile
 }
 
-// defersToCause: id is a version-11 effect member, whose recovery read
-// waits for the cause's removal.
+// defersToCause: id is a version-11 (or version-14) effect member, whose
+// recovery read waits for the cause's removal.
 func (e *episodeRun) defersToCause(id string) bool {
-	return e.sc.Version == CausalChainVersion && e.f01EffectMember(id)
+	return e.sc.isCausalChain() && e.f01EffectMember(id)
 }
 
 // awaitCauseRemoval blocks a version-11 effect member's recovery until every

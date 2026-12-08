@@ -498,8 +498,10 @@ func episodeSpec(world live.EpisodeWorld, scenario episodeharness.Scenario, epis
 	// The fixed-timing backstop overlay (FactoryFaultVersion) is by
 	// construction the world's own load-profile plan (factoryBackstopScenario,
 	// WithFactoryLoadTraffic): it deploys that profile like a Factory-v4
-	// episode, whatever its (fractional) rate.
-	if factoryV4 || scenario.Version == episodeharness.FactoryFaultVersion {
+	// episode, whatever its (fractional) rate. So do the compound overlays
+	// factory-run runs E3, E3/v10 and E4/v11 as (factoryCompoundLoadScenario):
+	// every scenario that DrivesWorldLoadProfile.
+	if factoryV4 || scenario.DrivesWorldLoadProfile() {
 		return world.LoadProfileSpec(episodeID), nil
 	}
 	plannedRPS := int(scenario.Plan.Traffic.BaseRPS)

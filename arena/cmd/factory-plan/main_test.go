@@ -3,9 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+
+	"github.com/psekashyap/odys/arena/internal/episodeharness"
+	"github.com/psekashyap/odys/arena/internal/fault/live"
+	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
 // The world block of both live F01 episodes on kind-odys-factory (2026-11-11); only the seed differs.
@@ -66,5 +72,67 @@ func TestEpisodeTrafficMatchesExecutorRecords(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("got %d records", seen)
+	}
+}
+
+// COMPOUND-LP: load_profile_traffic is the plan arena-gate factory-run drives for a compound (E3, E3/v10, E4/v11): the
+// world's own load-profile plan, the same episodeharness.CompoundLoadTraffic the executor overlays with. On the two live
+// worlds it is the HEALTHY_LOW target rate, below the 10 rps plan clamped to the safe peak (episode_traffic).
+func TestLoadProfileTrafficIsTheCompoundOverlayPlan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "world.json")
+	if err := os.WriteFile(path, []byte(liveBlock), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var base live.EpisodeWorld
+	if err := json.Unmarshal([]byte(liveBlock), &base); err != nil {
+		t.Fatal(err)
+	}
+	for _, seed := range []int64{4842510065820908390, 8112980168676394069} {
+		var out, errb bytes.Buffer
+		if code := run([]string{"-world", path, "-seed", strconv.FormatInt(seed, 10)}, &out, &errb); code != 0 {
+			t.Fatalf("exit %d: %s", code, errb.String())
+		}
+		var rec struct {
+			LoadProfile struct {
+				TargetMilliRPS int64 `json:"target_milli_rps"`
+			} `json:"load_profile"`
+			EpisodeTraffic struct {
+				EffectiveMilliRPS int64 `json:"effective_milli_rps"`
+			} `json:"episode_traffic"`
+			LoadProfileTraffic struct {
+				Mechanism         string `json:"mechanism"`
+				Kind              string `json:"kind"`
+				BaseMilliRPS      int64  `json:"base_milli_rps"`
+				EffectiveMilliRPS int64  `json:"effective_milli_rps"`
+				Error             string `json:"error"`
+			} `json:"load_profile_traffic"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &rec); err != nil {
+			t.Fatal(err)
+		}
+		lp := rec.LoadProfileTraffic
+		if lp.Error != "" || lp.Mechanism != "load_profile" || lp.Kind != "LOW" || lp.EffectiveMilliRPS != rec.LoadProfile.TargetMilliRPS ||
+			lp.BaseMilliRPS != lp.EffectiveMilliRPS || lp.EffectiveMilliRPS >= rec.EpisodeTraffic.EffectiveMilliRPS {
+			t.Fatalf("seed %d: load_profile_traffic %+v, load profile %d, episode traffic %d", seed, lp, rec.LoadProfile.TargetMilliRPS,
+				rec.EpisodeTraffic.EffectiveMilliRPS)
+		}
+		// The executor's overlay of the same world runs exactly this plan.
+		w := base
+		w.Seed = seed
+		b, err := worldgen.Generate(w.GenerationInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := episodeharness.CompoundLoadTraffic(b.World)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := int64(math.Round(plan.BaseRPS * 1000)); got != lp.EffectiveMilliRPS {
+			t.Fatalf("seed %d: executor plan %+v, reported %d milli-rps", seed, plan, lp.EffectiveMilliRPS)
+		}
+	}
+	// No load profile: the error the executor refuses with, and no rate.
+	if got := loadProfileTraffic(worldgen.WorldSpec{}); got["error"] == nil || got["effective_milli_rps"] != nil {
+		t.Fatalf("no load profile: %v", got)
 	}
 }
