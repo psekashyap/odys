@@ -81,13 +81,18 @@ policy would reject.
 {{- end -}}
 
 {{/*
-Node patch is needed only when cordon or uncordon can run: either tier is not `deny`. The policy defaults
-are approval (cordon) and auto (uncordon), so an absent tier counts as enabled.
+Node patch is needed only when cordon or uncordon can run: `experimental.cordon` is on (POLICY.md section
+21; off by default) and either tier is not `deny`. The policy defaults are approval (cordon) and auto
+(uncordon), so an absent tier counts as enabled. Kept in step with `expected_rbac` in guard-server.
 */}}
 {{- define "odys-guard.cordonEnabled" -}}
+{{- $on := dig "experimental" "cordon" false .Values.policy -}}
+{{- if not (kindIs "bool" $on) -}}
+{{- fail "policy.experimental.cordon must be true or false" -}}
+{{- end -}}
 {{- $c := dig "actions" "cordon" "tier" "approval" .Values.policy -}}
 {{- $u := dig "actions" "uncordon" "tier" "approval" .Values.policy -}}
-{{- ternary "true" "false" (or (ne $c "deny") (ne $u "deny")) -}}
+{{- ternary "true" "false" (and $on (or (ne $c "deny") (ne $u "deny"))) -}}
 {{- end -}}
 
 {{/* admission.validationActions, validated: Deny and Warn never together (API server rule). */}}

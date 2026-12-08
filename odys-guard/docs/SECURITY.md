@@ -145,7 +145,7 @@ permissions; DESIGN.md sections 3 and 12.5 summarise it.
 | each allowed namespace | `poddisruptionbudgets`, `horizontalpodautoscalers` | list | preconditions |
 | each allowed namespace | `events` | create | alerts |
 | cluster | `namespaces` | get | existence, terminating state, cluster identity |
-| cluster | `nodes` | get, list; patch only if cordon is enabled | cordon, uncordon |
+| cluster | `nodes` | get, list; patch only if cordon is enabled (`experimental.cordon` on and the cordon or uncordon tier not `deny`) | cordon, uncordon |
 | cluster | `tokenreviews` | create, only if ServiceAccount authentication is enabled | agent authentication |
 | Guard's namespace | `configmaps`, the one named by `stop.configmap` (default `guard-stop`) | get | the STOP latch |
 | Guard's namespace | `configmaps`, the one named `guard-anchor` | get, update | the in-cluster head anchor of the audit log (section 5.6) |

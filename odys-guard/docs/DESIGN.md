@@ -1365,7 +1365,8 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
    `actions.delete_pod.evict` is `false`). In its own namespace, one Role: `get` on the ConfigMap
    `guard-stop`; `get` and `update` on the ConfigMap `guard-anchor`, both by `resourceNames`; `create`
    on `events`, for anchor publication and alerts. And a ClusterRole: `get` on `namespaces`; `get` and
-   `list` on `nodes`, plus `patch` only when cordon is enabled; `create` on `tokenreviews` only when
+   `list` on `nodes`, plus `patch` only when cordon is enabled (`experimental.cordon` on and the cordon
+   or uncordon tier not `deny`); `create` on `tokenreviews` only when
    ServiceAccount authentication is enabled.
 2. **Admission policies.** The chart ships four ValidatingAdmissionPolicy objects with their bindings
    (`admissionregistration.k8s.io/v1`; no webhook server). The first three are aimed at identities other
