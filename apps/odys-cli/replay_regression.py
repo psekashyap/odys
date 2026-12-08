@@ -10,10 +10,30 @@
           FALSE_POSITIVE_BEFORE_INJECTION or a PRE_FAULT decision that is not NO_INCIDENT), root cause top-1 (the first
           fault-time decision's component CORRECT at rank 1; also at any decision), correct action proposed (a RECOMMEND
           the evaluator judged APPROPRIATE).
-  compare two REGRESSION.json: per scenario baseline -> after, and every episode whose false incidents rose.
+  compare two REGRESSION.json (or two LIVE-REGRESSION.json): per scenario baseline -> after, and every episode whose
+          false incidents rose.
+
+  run-live    the LIVE-VIEW mode: for every VALID_EPISODE, the Brain step of the live loop (odys_brain.sequence.live_step,
+          as apps/odys-cli/live_loop.py brain-step runs it: the view verified against its LIVE-INDEX sha256, the tick's
+          recorded SHADOW model scores, the committed model authority) over the RECORDED live views of the episode
+          (<lane root>/<ep>/live-NNNN.brainview[-5s].json), in order, on exactly the ticks at which the live loop ran
+          the Brain (the recorded <post-seal>/<cid>/live/<ep>/NNNN/OBSERVATION.json with a brain entry, its view_used),
+          with a fresh sequence state carried from tick to tick under <out>/<cid>/live/<ep>/ (never the recorded dirs).
+          --brain-app DIR replays another Brain source (e.g. an archive of the baseline commit's apps/odys-brain,
+          contracts and apps/odys-models/MODEL-AUTHORITY.json); default this checkout's. Governance and execution are not
+          replayed: the recorded views already hold whatever the live run executed (counterfactual after an execution).
+  score-live  per-episode and per-scenario live metrics -> <out>/LIVE-REGRESSION.json, against the truth of the episode's
+          post-seal evaluator records (eval-seq/SEQUENCE-EVALUATION.json truth.onset_at / removed_at and
+          decisions[].action.expected; the store's targets.json and fault journal when the episode has no evaluation):
+          detected (the live incident opened at a cutoff inside [onset, removed]; delay = cutoff - onset), false incident
+          (the live incident opened at a cutoff before onset), top-1 (the leading hypothesis' owner service is a truth
+          target service, at the first fault-time decision / at any), correct action (a fault-time RECOMMEND whose
+          selected action is an expected action on its expected target).
 
   python3 -I -B apps/odys-cli/replay_regression.py run --out DIR [--jobs 4] [--campaign ID ...]
   python3 -I -B apps/odys-cli/replay_regression.py score --out DIR
+  python3 -I -B apps/odys-cli/replay_regression.py run-live --out DIR [--jobs 6] [--campaign ID ...] [--brain-app DIR]
+  python3 -I -B apps/odys-cli/replay_regression.py score-live --out DIR
   python3 -I -B apps/odys-cli/replay_regression.py compare BASE/REGRESSION.json AFTER/REGRESSION.json
 """
 import argparse
@@ -179,6 +199,189 @@ def cmd_compare(a):
     return 1 if worse else 0
 
 
+# ------------------------------------------------------------------------------------------------ live-view mode
+LIVE_SCHEMA = 'odys.replay-regression.live.v1'
+BRAIN_APP = os.path.join(REPO, 'apps', 'odys-brain')
+
+
+def live_episode(brain_app, lane, rec, out, ep):
+    """One episode's live Brain sequence over its recorded live views (its own process: --brain-app decides which Brain
+    is imported). Writes <out>/NNNN/{decision,trace,state}.json and <out>/LIVE-REPLAY.json."""
+    sys.path.insert(0, os.path.abspath(brain_app))
+    from odys_brain import authority as authority_mod, sequence as seqmod  # noqa: E402
+    from odys_brain.decide import decide  # noqa: E402
+    from odys_brain.view import load_scores, load_view  # noqa: E402
+    os.makedirs(out, mode=0o700, exist_ok=False)
+    with open(os.path.join(lane, 'LIVE-INDEX.jsonl')) as f:
+        idx = [json.loads(x) for x in f if x.strip()]
+    state, prev, rows = None, None, []
+    auth = authority_mod.default()
+    obs_of = {e['seq']: _load(os.path.join(rec, '%04d' % e['seq'], 'OBSERVATION.json')) or {} for e in idx}
+    # the ticks at which the live loop ran the Brain; an episode whose loop never ran it (an early-cycle loop that
+    # followed the lane but decided nothing) is replayed on every indexed view, the 5 s view when present, no scores
+    loop_ran = any(isinstance(o.get('brain'), dict) for o in obs_of.values())
+    for e in idx:
+        seq = e['seq']
+        obs = obs_of[seq]
+        if loop_ran and (obs.get('status') != 'OK' or not isinstance(obs.get('brain'), dict)):
+            continue        # the live loop did not run the Brain on this view
+        if not loop_ran:
+            obs = {'brain': {'mode': 'SHADOW'}, 'data_state': 'LIVE', 'view_used': '5s'}
+        if state is None:
+            state = seqmod.new_live_state(ep, obs['brain'].get('mode') or 'SHADOW', obs.get('data_state') or 'LIVE')
+        use5 = obs.get('view_used') == '5s' and e.get('brain_5s')
+        vf, sha = (e['brain_5s']['file'], e['brain_5s']['sha256']) if use5 else (e['file'], e['sha256'])
+        view, prov = load_view(os.path.join(lane, vf), expected_sha256=sha)
+        sd = os.path.join(rec, '%04d' % seq, 'models', 'scores')
+        scores = load_scores(sd)[0] if os.path.isdir(sd) else []
+        r = seqmod.live_step(view, prov, state, prev, decide, scores=scores, authority=auth)
+        del view
+        if r is None:
+            continue
+        d, tr, _, state = r
+        prev = d if state.get('previous_decision_sha256') else None
+        w = os.path.join(out, '%04d' % seq)
+        os.makedirs(w)
+        for name, obj in (('decision', d), ('trace', tr), ('state', state)):
+            with open(os.path.join(w, name + '.json'), 'w') as f:
+                json.dump(obj, f, indent=1, sort_keys=True)
+        lead = next((h for h in d['hypotheses'] if h['status'] == 'LEADING'), None)
+        sel = next((x for x in d['candidate_actions'] if x['status'] == 'SELECTED'), None)
+        rows.append({'seq': seq, 'cutoff': d['data_cutoff'], 'incident': d['incident']['incident_id'].startswith('inc-'),
+                     'opened_at': d['incident']['opened_at'], 'outcome': d['outcome']['kind'],
+                     'grade': d['confidence']['evidence_grade'],
+                     'leader': lead and lead['hypothesis_id'], 'leader_component': lead and lead['suspected_component'],
+                     'leader_posterior': lead and lead['posterior'],
+                     'selected': sel and {'kind': sel['kind'], 'target': sel['target']},
+                     'refusal_reason': d['outcome'].get('refusal_reason')})
+    with open(os.path.join(out, 'LIVE-REPLAY.json'), 'w') as f:
+        json.dump({'schema': LIVE_SCHEMA + '.episode', 'episode_id': ep, 'brain_app': os.path.abspath(brain_app),
+                   'ticks': 'LOOP_TICKS' if loop_ran else 'EVERY_INDEXED_VIEW (the live loop decided nothing)',
+                   'decisions': rows}, f, indent=1)
+    return 0
+
+
+def run_live_one(job, a, psr, out):
+    cid, ep, scen, _ = job
+    lane = os.path.join(os.path.expanduser(a.lane_root), ep)
+    w = os.path.join(out, cid, 'live', ep)
+    os.makedirs(os.path.dirname(w), mode=0o700, exist_ok=True)
+    log = os.path.join(out, cid, 'live-%s.log' % ep)
+    t0 = time.time()
+    if not os.path.isfile(os.path.join(lane, 'LIVE-INDEX.jsonl')):
+        return {'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'rc': 'NO_LIVE_VIEWS', 'wall_s': 0.0}
+    with open(log, 'w') as f:
+        try:
+            rc = subprocess.run([sys.executable, '-I', '-B', os.path.abspath(__file__), 'live-episode', '--brain-app',
+                                 os.path.expanduser(a.brain_app), '--lane', lane, '--rec', os.path.join(psr, cid, 'live', ep),
+                                 '--out', w, '--episode', ep], cwd=REPO, stdout=f, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, timeout=a.timeout_s).returncode
+        except subprocess.TimeoutExpired:
+            rc = 'TIMEOUT'
+    return {'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'rc': rc, 'wall_s': round(time.time() - t0, 1), 'log': log}
+
+
+def cmd_run_live(a):
+    store, psr = os.path.expanduser(a.store), os.path.expanduser(a.post_seal_root)
+    if os.path.lexists(a.out):
+        sys.exit('refused: %s exists (every replay writes a new directory)' % a.out)
+    os.makedirs(a.out, mode=0o700)
+    eps = episodes(store, psr, set(a.campaign or []))
+    print('live-view replay of %d episodes with the Brain at %s, %d jobs -> %s' % (len(eps), a.brain_app, a.jobs, a.out),
+          flush=True)
+    res = []
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        for r in pool.map(lambda j: run_live_one(j, a, psr, a.out), eps):
+            print('  %-7s %s %s rc=%s %ss' % (r['scenario'], r['campaign_id'], r['episode_id'], r['rc'], r['wall_s']), flush=True)
+            res.append(r)
+    rev = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    with open(os.path.join(a.out, 'RUN-LIVE.json'), 'w') as f:
+        json.dump({'schema': LIVE_SCHEMA + '.run', 'brain_app': os.path.abspath(os.path.expanduser(a.brain_app)),
+                   'tool_revision': rev, 'episodes': res}, f, indent=1)
+    cmd_score_live(a)
+
+
+def _ts(s):
+    """RFC 3339 UTC (any fractional precision) -> epoch seconds."""
+    import calendar
+    base, _, frac = s.rstrip('Z').partition('.')
+    return calendar.timegm(time.strptime(base, '%Y-%m-%dT%H:%M:%S')) + (float('0.' + frac) if frac else 0.0)
+
+
+def live_truth(psr, store, cid, ep):
+    """{'onset', 'removed', 'targets', 'expected', 'source'} of one episode (scoring only; never a Brain input)."""
+    se = _load(os.path.join(psr, cid, 'run', ep, 'eval-seq', 'SEQUENCE-EVALUATION.json'))
+    if se and (se.get('truth') or {}).get('onset_at'):
+        tr = se['truth']
+        exp = {(x.get('expected_action'), x.get('target')) for d in se.get('decisions') or []
+               for x in (d.get('action') or {}).get('expected') or []}
+        return {'onset': _ts(tr['onset_at']), 'removed': _ts(tr['removed_at']) if tr.get('removed_at') else None,
+                'targets': sorted({t for _, t in exp if t}), 'expected': sorted([x, t] for x, t in exp if x and t),
+                'source': 'SEQUENCE-EVALUATION'}
+    tg = _load(os.path.join(store, 'runs', ep, 'inputs', 'targets.json')) or {}
+    faults = (tg.get('episode') or {}).get('faults') or {}
+    jdir = os.path.join(store, 'runs', ep, 'state', 'run', 'journal', ep)
+    js = [_load(os.path.join(jdir, f)) or {} for f in (sorted(os.listdir(jdir)) if os.path.isdir(jdir) else [])]
+    app = [_ts(j['applied_at']) for j in js if j.get('applied_at')]
+    rem = [_ts(j['removed_at']) for j in js if j.get('removed_at')]
+    return {'onset': min(app) if app else None, 'removed': max(rem) if rem else None,
+            'targets': sorted({f.get('service') for f in faults.values() if f.get('service')}), 'expected': [],
+            'source': 'STORE_JOURNAL (no evaluation record)'}
+
+
+def live_metrics(out, psr, store, cid, ep, scen):
+    rp = _load(os.path.join(out, cid, 'live', ep, 'LIVE-REPLAY.json'))
+    tr = live_truth(psr, store, cid, ep)
+    m = {'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'scored': False, 'truth': tr}
+    if rp is None or tr['onset'] is None:
+        return m
+    on, rm = tr['onset'], tr['removed'] or float('inf')
+    inc = [r for r in rp['decisions'] if r['incident']]
+    first = inc[0] if inc else None
+    fault = [r for r in inc if on <= _ts(r['cutoff']) <= rm]
+    exp = {tuple(x) for x in tr['expected']}
+
+    def svc_of(comp):
+        return (comp or '').split('/')[0]
+
+    def top1(r):
+        return svc_of(r['leader_component']) in tr['targets']
+
+    def action_ok(r):
+        s = r.get('selected') or {}
+        tgt = s.get('target') or ''
+        svc = tgt.split('/', 1)[1] if tgt.startswith('deployment/') else svc_of(r['leader_component'])
+        return r['outcome'] == 'RECOMMEND' and (s.get('kind'), svc) in exp
+    opened = _ts(first['cutoff']) if first else None
+    m.update(scored=True, decisions=len(rp['decisions']), incident_decisions=len(inc),
+             opened_cutoff=first and first['cutoff'], delay_s=round(opened - on, 1) if first else None,
+             detected=bool(first) and on <= opened <= rm, false_incident=bool(first) and opened < on,
+             top1_first=bool(fault) and top1(fault[0]), top1_any=any(top1(r) for r in fault),
+             action_correct=any(action_ok(r) for r in fault),
+             outcomes=dict(Counter(r['outcome'] for r in fault)),
+             first_fault_decision=fault[0] if fault else None,
+             ticks=rp.get('ticks'), recommended=sorted({'%s %s' % (r['selected']['kind'], r['selected']['target']) for r in fault
+                                 if r['outcome'] == 'RECOMMEND' and r.get('selected')}))
+    return m
+
+
+def cmd_score_live(a):
+    store, psr = os.path.expanduser(a.store), os.path.expanduser(a.post_seal_root)
+    run = _load(os.path.join(a.out, 'RUN-LIVE.json')) or {}
+    rows = [live_metrics(a.out, psr, store, e['campaign_id'], e['episode_id'], e['scenario']) for e in run.get('episodes') or []]
+    per = defaultdict(lambda: Counter())
+    for r in rows:
+        p = per[r['scenario']]
+        p['episodes'] += 1
+        for k in ('scored', 'detected', 'false_incident', 'top1_first', 'top1_any', 'action_correct'):
+            p[k] += int(bool(r.get(k)))
+    doc = {'schema': LIVE_SCHEMA, 'brain_app': run.get('brain_app'), 'episodes': rows,
+           'scenarios': {k: dict(v) for k, v in sorted(per.items())}}
+    with open(os.path.join(a.out, 'LIVE-REGRESSION.json'), 'w') as f:
+        json.dump(doc, f, indent=1, sort_keys=True)
+    print(table(doc))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='replay_regression')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -194,8 +397,25 @@ def main(argv=None):
     c = sub.add_parser('compare')
     c.add_argument('base')
     c.add_argument('after')
+    for name in ('run-live', 'score-live'):
+        x = sub.add_parser(name)
+        x.add_argument('--out', required=True)
+        x.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE') or '~/odys-v1-store')
+        x.add_argument('--post-seal-root', default=os.environ.get('ODYS_POST_SEAL_ROOT') or '~/odys-v1-out/post-seal')
+        if name == 'run-live':
+            x.add_argument('--jobs', type=int, default=6)
+            x.add_argument('--campaign', action='append')
+            x.add_argument('--brain-app', default=BRAIN_APP)
+            x.add_argument('--lane-root', default='~/.local/state/odys/local/live-lane')
+            x.add_argument('--timeout-s', type=int, default=3600)
+    e = sub.add_parser('live-episode')
+    for k in ('--brain-app', '--lane', '--rec', '--out', '--episode'):
+        e.add_argument(k, required=True)
     a = ap.parse_args(argv)
-    return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare}[a.cmd](a) or 0
+    if a.cmd == 'live-episode':
+        return live_episode(a.brain_app, a.lane, a.rec, a.out, a.episode)
+    return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare, 'run-live': cmd_run_live,
+            'score-live': cmd_score_live}[a.cmd](a) or 0
 
 
 if __name__ == '__main__':
