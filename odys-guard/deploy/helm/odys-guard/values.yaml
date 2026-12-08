@@ -83,7 +83,8 @@ server:
   strictRbac: true
   # Only stricter than the policy's mode: "", "shadow" or "dry_run".
   modeOverride: ""
-  # TLS on the agent listener from a kubernetes.io/tls Secret (keys tls.crt and tls.key).
+  # TLS on the agent listener from a kubernetes.io/tls Secret (keys tls.crt and tls.key). Planned for v0.2:
+  # Guard v0.1 refuses to start when this is set.
   agentTls:
     existingSecret: ""
   # Outbound notifications. The signing secret comes from an existing Secret.

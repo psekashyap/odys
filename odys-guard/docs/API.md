@@ -67,9 +67,9 @@ with a port-forward, which is itself gated by Kubernetes RBAC. Section 11 descri
 addresses and the other server settings this document mentions (`audit.anchor`, the MCP `allowed_hosts`)
 belong to the server configuration, which DESIGN.md section 14 lists.
 
-All bodies are UTF-8 JSON, `Content-Type: application/json`. The agent API accepts TLS when a certificate
-is configured; inside a cluster without TLS, restrict access with the NetworkPolicy the Helm chart ships
-(see SECURITY.md).
+All bodies are UTF-8 JSON, `Content-Type: application/json`. The agent API speaks plain HTTP in v0.1: TLS
+on the agent listener is planned for v0.2, and a configured `listen.agent_tls` makes Guard refuse to
+start. Inside a cluster, restrict access with the NetworkPolicy the Helm chart ships (see SECURITY.md).
 
 ### Authentication
 
@@ -776,7 +776,8 @@ guard status                          Guard's own state: ready or recovery mode,
 guard audit verify                    check the hash chain of the audit log
 guard audit show <seq>                print one audit record
 guard audit head                      print the current head {seq, hash}, to compare with a published anchor
-guard audit conform                   replay the log against the model's rules (DESIGN.md section 12.1)
+guard audit conform                   replay the log against the model's rules (DESIGN.md section 12.1);
+                                      planned for v0.2, not in the v0.1 CLI
 guard audit accept-loss               in recovery mode: accept the loss and continue from what verifies
 ```
 

@@ -1627,7 +1627,7 @@ Notes on these choices:
   |---|---|---|
   | `listen.agent` | Address of the agent listener (HTTP API and MCP). | `0.0.0.0:8080` in the cluster, `127.0.0.1:8080` in the local shape |
   | `listen.admin` | Address of the admin listener. Meant to stay on loopback. | `127.0.0.1:8081` |
-  | `listen.agent_tls` | Certificate and key files for TLS on the agent listener. | none (plain HTTP) |
+  | `listen.agent_tls` | Certificate and key files for TLS on the agent listener. Not built in v0.1 (planned for v0.2): Guard refuses to start when it is set. | none (plain HTTP) |
   | `state_dir` | The state directory: the audit log files and the single-writer lock. | the mounted volume |
   | `policy_file` | The policy file (POLICY.md). | the mounted policy ConfigMap |
   | `tokens.agents_file`, `tokens.operators_file` | The lists of agent and operator principals with the SHA-256 of each token. | mounted files |
@@ -1814,7 +1814,8 @@ suites install with `server.auditAnchor: configmap`, and `tests/e2e/tests/lane_a
 anchor-before-execute (an approval refused while the anchor cannot be written, and a mutation never sent
 when the `execution_started` anchor write is refused after the approval was anchored), a rolled-back
 volume, a torn tail, a forged approval and an unreadable anchor.
-The chart default stays `none` until the full kind run passes with the anchor (safety valve, below).
+The chart default is `configmap` (`server.auditAnchor`) since the full kind run passed with the anchor
+(safety valve, below).
 
 Lane D status (`terminate_db_connections`): built end to end behind
 `experimental.terminate_db_connections`, which stays off by default (POLICY.md section 21). The
@@ -1836,6 +1837,12 @@ section 12.5: the first three observe with `[Warn, Audit]`, `guard-stop` always 
 kind fixtures enforce all four (`tests/e2e/tests/lane_b.rs`, red-team features `admission_namespaces`,
 `admission_stop`, `admission_nodes`). `guard-stop` matches Guard's ServiceAccount only, as section 12.5
 says; it does not freeze other identities' writes.
+
+README and demo status: `README.md` (quickstart, the five differentiators, feature status), `docs/DEMO.md`
+and `demo/` (`up.sh`, `run.sh`, `down.sh`, the workloads and Helm values). `demo/run.sh` makes the MCP
+calls of the demo with curl and checks every answer; it passes on kind. It is not a CI job: `cargo test`
+checks that the scripts parse (`bash -n`, `tests/e2e/tests/demo_scripts.rs`) and that the demo policy
+loads with the tiers the demo relies on (`crates/guard-core/tests/demo_policy.rs`).
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
