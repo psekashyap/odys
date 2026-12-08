@@ -160,8 +160,8 @@ pub fn compare(
     }
     let expected = rbac::expected_grants(spec, namespace);
     for g in held.difference(&expected) {
-        // A name-restricted grant is covered by the same grant without a name restriction only when
-        // that one is expected too; otherwise it is extra.
+        // Anything held beyond the expected set is extra, including an unrestricted form of a grant
+        // that is expected only for one name.
         unexpected.push(format!("in {namespace}: {g}"));
     }
     let missing = expected

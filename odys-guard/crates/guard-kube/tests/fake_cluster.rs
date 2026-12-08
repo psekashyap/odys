@@ -109,10 +109,9 @@ async fn missing_namespace_and_target() {
     let s = complete(&c, req(dep("shop", "web"), false)).await;
     assert_eq!(s.namespace, Some(NamespaceState::Active));
     assert_eq!(s.target, TargetState::Missing);
-    c.st()
-        .namespaces
-        .get_mut("shop")
-        .map(|n| n.terminating = true);
+    if let Some(n) = c.st().namespaces.get_mut("shop") {
+        n.terminating = true;
+    }
     let s = complete(&c, req(dep("shop", "web"), false)).await;
     assert_eq!(s.namespace, Some(NamespaceState::Terminating));
 }

@@ -282,7 +282,8 @@ impl KubeCluster {
             Ok(Some(p)) => crate::convert::pod(&p, now())?,
             Err(f) => return Err(format!("get pod {ns}/{name}: {}", f.describe())),
         };
-        // Budgets and ReplicaSets of the namespace; the pods of the owner are read with its selector.
+        // Budgets and ReplicaSets of the namespace. No pods: the selector names a label key no pod
+        // carries; the owner's pods are read below with the owner's own selector.
         let base = self
             .read_surroundings(ns, Some("odys-guard.invalid/none"))
             .await?;

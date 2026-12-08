@@ -208,6 +208,13 @@ pub fn baseline_grants() -> BTreeSet<Grant> {
             &["selfsubjectreviews"],
             &["create"],
         ),
+        // `system:basic-user` on Kubernetes 1.37 also lets every authenticated identity read
+        // ClusterTrustBundles (public CA certificates); observed on kind.
+        rule(
+            "certificates.k8s.io",
+            &["clustertrustbundles"],
+            &["get", "list", "watch"],
+        ),
     ])
 }
 

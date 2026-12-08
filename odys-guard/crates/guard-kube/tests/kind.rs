@@ -1,0 +1,723 @@
+//! Integration tests against a real cluster (the kind cluster `guard`). Skipped unless
+//! `GUARD_KIND_TESTS=1`. Need `kubectl` on PATH; the context is `GUARD_KIND_CONTEXT` (default
+//! `kind-guard`). Every test works in its own namespaces `lane-kube-*`, deleted at the end.
+//!
+//! GUARD_KIND_TESTS=1 cargo test -p guard-kube --test kind -- --test-threads=4
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use guard_core::action::{ActionName, Target, TargetKind};
+use guard_core::mutation::{ExecResult, FIELD_MANAGER, Mutation};
+use guard_core::snapshot::{
+    GitopsDetect, NamespaceState, OwnerKind, PodOwner, RolloutState, Snapshot, SnapshotRequest,
+    SnapshotResult, StopRead, TargetState, WorkloadFacts,
+};
+use guard_kube::kube_cluster::KubeCluster;
+use guard_kube::rbac::{self, RbacSpec};
+use guard_kube::{Cluster, ExecCtx};
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+fn enabled() -> bool {
+    if std::env::var("GUARD_KIND_TESTS").as_deref() == Ok("1") {
+        true
+    } else {
+        eprintln!("skipped: set GUARD_KIND_TESTS=1 to run against the kind cluster");
+        false
+    }
+}
+
+fn context() -> String {
+    std::env::var("GUARD_KIND_CONTEXT").unwrap_or_else(|_| "kind-guard".to_string())
+}
+
+fn kubectl(args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+    let ctx = context();
+    let mut cmd = Command::new("kubectl");
+    cmd.arg("--context").arg(&ctx).args(args);
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("kubectl: {e}"))?;
+    if let Some(input) = stdin {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
+    }
+}
+
+fn k(args: &[&str]) -> String {
+    kubectl(args, None).unwrap_or_else(|e| panic!("kubectl {args:?}: {e}"))
+}
+
+fn apply(yaml: &str) {
+    kubectl(&["apply", "-f", "-"], Some(yaml)).unwrap_or_else(|e| panic!("apply: {e}\n{yaml}"));
+}
+
+/// A namespace for one test, deleted when dropped.
+struct Ns(String);
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+impl Ns {
+    fn new(tag: &str) -> Self {
+        let n = format!(
+            "lane-kube-{tag}-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        );
+        k(&["create", "namespace", &n]);
+        Ns(n)
+    }
+}
+
+impl Drop for Ns {
+    fn drop(&mut self) {
+        let _ = kubectl(&["delete", "namespace", &self.0, "--wait=false"], None);
+    }
+}
+
+fn deployment_yaml(ns: &str, name: &str, replicas: i64) -> String {
+    format!(
+        "apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: {name}, namespace: {ns}}}
+spec:
+  replicas: {replicas}
+  selector: {{matchLabels: {{app: {name}}}}}
+  template:
+    metadata: {{labels: {{app: {name}}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: main
+          image: registry.k8s.io/pause:3.10
+          imagePullPolicy: IfNotPresent
+"
+    )
+}
+
+fn create_deployment(ns: &str, name: &str, replicas: i64) {
+    apply(&deployment_yaml(ns, name, replicas));
+    wait_rollout(ns, name);
+}
+
+fn wait_rollout(ns: &str, name: &str) {
+    k(&[
+        "-n",
+        ns,
+        "rollout",
+        "status",
+        &format!("deployment/{name}"),
+        "--timeout=180s",
+    ]);
+}
+
+async fn admin() -> KubeCluster {
+    KubeCluster::connect_context(None, Some(&context()), "default")
+        .await
+        .expect("connect")
+}
+
+fn dep(ns: &str, name: &str) -> Target {
+    Target {
+        namespace: Some(ns.into()),
+        kind: TargetKind::Deployment,
+        name: name.into(),
+    }
+}
+
+async fn snap(c: &KubeCluster, t: Target, history: bool) -> Snapshot {
+    let req = SnapshotRequest {
+        target: t,
+        with_history: history,
+        gitops: GitopsDetect {
+            argocd: true,
+            flux: true,
+            extra_labels: vec![],
+            extra_annotations: vec![],
+        },
+    };
+    match c.snapshot(&req).await {
+        SnapshotResult::Complete { snapshot } => snapshot,
+        SnapshotResult::Incomplete { what } => panic!("incomplete: {what}"),
+    }
+}
+
+async fn workload(c: &KubeCluster, ns: &str, name: &str, history: bool) -> WorkloadFacts {
+    match snap(c, dep(ns, name), history).await.target {
+        TargetState::Workload(w) => *w,
+        other => panic!("not a workload: {other:?}"),
+    }
+}
+
+fn restart(w: &WorkloadFacts, at: &str) -> Mutation {
+    Mutation::Restart {
+        namespace: w.namespace.clone(),
+        kind: TargetKind::Deployment,
+        name: w.name.clone(),
+        uid: w.uid.clone(),
+        generation: w.generation,
+        restarted_at: at.into(),
+        add_annotations_map: !w.template_has_annotations,
+        field_manager: FIELD_MANAGER.into(),
+    }
+}
+
+fn reason(r: &ExecResult) -> String {
+    match r {
+        ExecResult::Error { reason, .. } => reason.clone(),
+        ExecResult::Ok { .. } => "ok".into(),
+        ExecResult::Forbidden { .. } => "forbidden".into(),
+        ExecResult::Timeout { .. } => "timeout".into(),
+        ExecResult::Indeterminate { .. } => "indeterminate".into(),
+    }
+}
+
+fn ctx() -> ExecCtx {
+    ExecCtx {
+        action_id: Some("01KTESTKUBELANE0000000000".into()),
+    }
+}
+
+async fn wait_until<F: Fn() -> bool>(what: &str, f: F) {
+    for _ in 0..120 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn snapshot_of_a_real_deployment_and_its_pod() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("snap");
+    create_deployment(&ns.0, "web", 2);
+    let c = admin().await;
+
+    let s = snap(&c, dep(&ns.0, "web"), true).await;
+    assert_eq!(s.namespace, Some(NamespaceState::Active));
+    let TargetState::Workload(w) = s.target else {
+        panic!()
+    };
+    assert_eq!(
+        w.uid,
+        k(&[
+            "-n",
+            &ns.0,
+            "get",
+            "deploy",
+            "web",
+            "-o",
+            "jsonpath={.metadata.uid}"
+        ])
+    );
+    assert_eq!((w.desired, w.ready, w.updated, w.available), (2, 2, 2, 2));
+    assert_eq!(w.available_condition, Some(true));
+    assert_eq!(w.rollout, RolloutState::Complete);
+    assert!(w.rollout_completed_at.is_some());
+    assert_eq!(w.revision, Some(1));
+    assert_eq!(w.history.len(), 1);
+    assert!(w.current_template_hash.is_some());
+    assert_eq!(w.problems.not_ready_pods, 0);
+    assert!(!w.hpa && w.pdbs.is_empty());
+
+    let pod = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "pod",
+        "-l",
+        "app=web",
+        "-o",
+        "jsonpath={.items[0].metadata.name}",
+    ]);
+    let s = snap(
+        &c,
+        Target {
+            namespace: Some(ns.0.clone()),
+            kind: TargetKind::Pod,
+            name: pod,
+        },
+        false,
+    )
+    .await;
+    let TargetState::Pod(p) = s.target else {
+        panic!()
+    };
+    assert!(p.ready && p.ip.is_some());
+    assert_eq!(
+        p.owner,
+        PodOwner::Workload {
+            kind: OwnerKind::Deployment,
+            name: "web".into(),
+            uid: w.uid.clone()
+        }
+    );
+    assert_eq!(p.owner_facts.map(|o| o.desired), Some(2));
+
+    // Missing things are reported as missing, not as errors.
+    let s = snap(&c, dep(&ns.0, "nope"), false).await;
+    assert_eq!(s.target, TargetState::Missing);
+    let s = snap(&c, dep("lane-kube-does-not-exist", "web"), false).await;
+    assert_eq!(s.namespace, Some(NamespaceState::Missing));
+
+    // Cluster identity.
+    let uid = c.cluster_uid().await.expect("cluster uid");
+    assert_eq!(
+        uid,
+        k(&["get", "ns", "kube-system", "-o", "jsonpath={.metadata.uid}"])
+    );
+}
+
+#[tokio::test]
+async fn stop_configmap_and_events() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("stop");
+    let c = KubeCluster::connect_context(None, Some(&context()), &ns.0)
+        .await
+        .expect("connect");
+    assert_eq!(c.read_stop("guard-stop").await, StopRead::Absent);
+    k(&["-n", &ns.0, "create", "configmap", "guard-stop"]);
+    assert_eq!(c.read_stop("guard-stop").await, StopRead::Present);
+    assert_eq!(c.read_stop("../x").await, StopRead::Unreadable);
+
+    c.publish_event(&ns.0, "AuditHead", "seq=7 hash=abc").await;
+    let reasons = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "events",
+        "-o",
+        "jsonpath={.items[*].reason}",
+    ]);
+    assert!(reasons.contains("AuditHead"), "{reasons}");
+}
+
+#[tokio::test]
+async fn restart_is_pinned_and_observable() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("restart");
+    create_deployment(&ns.0, "web", 2);
+    let c = admin().await;
+    let w = workload(&c, &ns.0, "web", false).await;
+    assert!(!w.template_has_annotations);
+    let m = restart(&w, "2026-12-08T10:00:00Z");
+
+    // A dry run is answered and changes nothing.
+    let d = c.dry_run(&m, &ctx()).await;
+    assert_eq!(d.http_status, Some(200), "{d:?}");
+    assert_eq!(
+        workload(&c, &ns.0, "web", false).await.generation,
+        w.generation
+    );
+
+    // The patch adding to a missing annotations map does not apply while the pins hold: rejected.
+    let mut no_map = m.clone();
+    if let Mutation::Restart {
+        add_annotations_map,
+        ..
+    } = &mut no_map
+    {
+        *add_annotations_map = false;
+    }
+    assert_eq!(reason(&c.execute(&no_map, &ctx()).await), "rejected");
+
+    assert_eq!(c.execute(&m, &ctx()).await, ExecResult::Ok { attempts: 1 });
+    let managers = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "deploy",
+        "web",
+        "-o",
+        "jsonpath={.metadata.managedFields[*].manager}",
+    ]);
+    assert!(managers.contains("odys-guard"), "{managers}");
+    let seen = c.observe_interrupted(&m).await.expect("observation");
+    assert_eq!(seen["restarted_at_matches"], true, "{seen}");
+    let after = workload(&c, &ns.0, "web", false).await;
+    assert_eq!(after.generation, w.generation + 1);
+    assert_eq!(after.restarted_at.as_deref(), Some("2026-12-08T10:00:00Z"));
+
+    // The same mutation again: the generation pin fails at the API server.
+    assert_eq!(reason(&c.execute(&m, &ctx()).await), "conflict");
+    wait_rollout(&ns.0, "web");
+    let done = workload(&c, &ns.0, "web", true).await;
+    assert_eq!(done.revision, Some(2));
+    assert_eq!(done.history.len(), 2);
+    assert_eq!(done.rollout, RolloutState::Complete);
+}
+
+#[tokio::test]
+async fn scale_through_the_subresource() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("scale");
+    create_deployment(&ns.0, "web", 2);
+    let c = admin().await;
+    let w = workload(&c, &ns.0, "web", false).await;
+    let scale = |uid: &str, from, to| Mutation::Scale {
+        namespace: ns.0.clone(),
+        kind: TargetKind::Deployment,
+        name: "web".into(),
+        uid: uid.into(),
+        from,
+        to,
+    };
+    assert_eq!(
+        c.dry_run(&scale(&w.uid, 2, 3), &ctx()).await.http_status,
+        Some(200)
+    );
+    assert_eq!(
+        c.execute(&scale(&w.uid, 2, 3), &ctx()).await,
+        ExecResult::Ok { attempts: 1 }
+    );
+    assert_eq!(workload(&c, &ns.0, "web", false).await.desired, 3);
+    // Stale replica count and wrong UID: conflicts, nothing changes.
+    assert_eq!(
+        reason(&c.execute(&scale(&w.uid, 2, 5), &ctx()).await),
+        "conflict"
+    );
+    assert_eq!(
+        reason(
+            &c.execute(&scale("00000000-0000-0000-0000-000000000000", 3, 5), &ctx())
+                .await
+        ),
+        "conflict"
+    );
+    assert_eq!(workload(&c, &ns.0, "web", false).await.desired, 3);
+    let seen = c
+        .observe_interrupted(&scale(&w.uid, 2, 3))
+        .await
+        .expect("observation");
+    assert_eq!(seen["replicas_match"], true);
+}
+
+#[tokio::test]
+async fn rollback_after_two_revisions() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("rollback");
+    create_deployment(&ns.0, "web", 1);
+    k(&["-n", &ns.0, "set", "env", "deployment/web", "VERSION=2"]);
+    wait_rollout(&ns.0, "web");
+    let c = admin().await;
+    let w = workload(&c, &ns.0, "web", true).await;
+    assert_eq!(w.revision, Some(2));
+    assert_eq!(w.history.len(), 2);
+    let dest = w
+        .history
+        .iter()
+        .find(|r| r.revision == 1)
+        .cloned()
+        .expect("revision 1");
+    assert!(
+        dest.template
+            .pointer("/metadata/labels/pod-template-hash")
+            .is_none()
+    );
+    let m = Mutation::Rollback {
+        namespace: ns.0.clone(),
+        name: "web".into(),
+        uid: w.uid.clone(),
+        generation: w.generation,
+        from_revision: 2,
+        to_revision: 1,
+        to_template_hash: dest.template_hash.clone(),
+        template: dest.template.clone(),
+    };
+    assert_eq!(c.execute(&m, &ctx()).await, ExecResult::Ok { attempts: 1 });
+    wait_rollout(&ns.0, "web");
+    let after = workload(&c, &ns.0, "web", true).await;
+    // The controller reuses the old ReplicaSet and gives it the next revision.
+    assert_eq!(after.revision, Some(3));
+    assert_eq!(
+        after.current_template_hash.as_deref(),
+        Some(dest.template_hash.as_str())
+    );
+    let seen = c.observe_interrupted(&m).await.expect("observation");
+    assert_eq!(seen["template_hash_matches"], true);
+    // On the old generation pin, a second rollback is a conflict.
+    assert_eq!(reason(&c.execute(&m, &ctx()).await), "conflict");
+}
+
+fn pdb_yaml(ns: &str, min_available: i64) -> String {
+    format!(
+        "apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {{name: web, namespace: {ns}}}
+spec:
+  minAvailable: {min_available}
+  selector: {{matchLabels: {{app: web}}}}
+"
+    )
+}
+
+#[tokio::test]
+async fn eviction_with_and_without_budget_headroom() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("evict");
+    create_deployment(&ns.0, "web", 2);
+    apply(&pdb_yaml(&ns.0, 2));
+    let allowed = |want: &str| {
+        let ns = ns.0.clone();
+        let want = want.to_string();
+        move || {
+            kubectl(
+                &[
+                    "-n",
+                    &ns,
+                    "get",
+                    "pdb",
+                    "web",
+                    "-o",
+                    "jsonpath={.status.observedGeneration}/{.status.disruptionsAllowed}",
+                ],
+                None,
+            )
+            .map(|s| s == want)
+            .unwrap_or(false)
+        }
+    };
+    wait_until("budget status", allowed("1/0")).await;
+    let c = admin().await;
+    let pod = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "pod",
+        "-l",
+        "app=web",
+        "-o",
+        "jsonpath={.items[0].metadata.name}",
+    ]);
+    let pod_target = Target {
+        namespace: Some(ns.0.clone()),
+        kind: TargetKind::Pod,
+        name: pod.clone(),
+    };
+    let TargetState::Pod(p) = snap(&c, pod_target.clone(), false).await.target else {
+        panic!()
+    };
+    assert_eq!(p.pdbs.len(), 1);
+    assert!(p.pdbs[0].reliable());
+    assert_eq!(p.pdbs[0].disruptions_allowed, 0);
+    let evict = |uid: &str| Mutation::EvictPod {
+        namespace: ns.0.clone(),
+        name: pod.clone(),
+        uid: uid.into(),
+        grace_period_seconds: None,
+        evict: true,
+    };
+    assert_eq!(
+        reason(&c.execute(&evict(&p.uid), &ctx()).await),
+        "pdb_refused"
+    );
+
+    apply(&pdb_yaml(&ns.0, 1));
+    wait_until("budget headroom", allowed("2/1")).await;
+    let d = c.dry_run(&evict(&p.uid), &ctx()).await;
+    assert_eq!(d.http_status, Some(201), "{d:?}");
+    assert_eq!(
+        c.execute(&evict(&p.uid), &ctx()).await,
+        ExecResult::Ok { attempts: 1 }
+    );
+    let seen = c
+        .observe_interrupted(&evict(&p.uid))
+        .await
+        .expect("observation");
+    assert!(
+        seen["target"] == "missing" || seen["uid_matches"] == true,
+        "{seen}"
+    );
+
+    // A stale UID is refused by the precondition. (The API server checks the budget first and an
+    // eviction that then fails its precondition still counts against the budget for a while, so this
+    // runs without a budget.)
+    k(&["-n", &ns.0, "delete", "pdb", "web"]);
+    let names = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "pod",
+        "-l",
+        "app=web",
+        "-o",
+        "jsonpath={.items[*].metadata.name}",
+    ]);
+    let other = names
+        .split_whitespace()
+        .find(|n| *n != pod)
+        .expect("another pod")
+        .to_string();
+    let stale = Mutation::EvictPod {
+        namespace: ns.0.clone(),
+        name: other,
+        uid: "00000000-0000-0000-0000-000000000000".into(),
+        grace_period_seconds: None,
+        evict: true,
+    };
+    assert_eq!(reason(&c.execute(&stale, &ctx()).await), "conflict");
+}
+
+/// A client that impersonates a ServiceAccount holding the RBAC generated for `spec`.
+async fn as_service_account(spec: &RbacSpec) -> KubeCluster {
+    apply(&format!(
+        "apiVersion: v1\nkind: ServiceAccount\nmetadata: {{name: {}, namespace: {}}}\n",
+        spec.service_account, spec.guard_namespace
+    ));
+    apply(&rbac::render(spec).expect("rbac"));
+    let opts = kube::config::KubeConfigOptions {
+        context: Some(context()),
+        ..Default::default()
+    };
+    let mut config = kube::Config::from_kubeconfig(&opts)
+        .await
+        .expect("kubeconfig");
+    let ns = &spec.guard_namespace;
+    config.auth_info.impersonate = Some(format!(
+        "system:serviceaccount:{ns}:{}",
+        spec.service_account
+    ));
+    config.auth_info.impersonate_groups = Some(vec![
+        "system:serviceaccounts".into(),
+        format!("system:serviceaccounts:{ns}"),
+        "system:authenticated".into(),
+    ]);
+    let mut c = KubeCluster::from_config(config, ns).expect("client");
+    c.expected_rbac = spec.clone();
+    c
+}
+
+/// Deletes the generated ClusterRole and ClusterRoleBinding when dropped.
+struct ClusterRbac(String);
+
+impl Drop for ClusterRbac {
+    fn drop(&mut self) {
+        let _ = kubectl(&["delete", "clusterrole", &self.0, "--wait=false"], None);
+        let _ = kubectl(
+            &["delete", "clusterrolebinding", &self.0, "--wait=false"],
+            None,
+        );
+    }
+}
+
+#[tokio::test]
+async fn least_privilege_service_account() {
+    if !enabled() {
+        return;
+    }
+    let guard = Ns::new("guard");
+    let work = Ns::new("work");
+    create_deployment(&work.0, "web", 1);
+    let mut spec = RbacSpec::new(&guard.0, std::slice::from_ref(&work.0));
+    spec.name = guard.0.clone();
+    let _rbac = ClusterRbac(spec.name.clone());
+    let c = as_service_account(&spec).await;
+    // RBAC takes a moment to reach the authorizer.
+    let mut clean = c.self_check(&guard.0, std::slice::from_ref(&work.0)).await;
+    for _ in 0..20 {
+        if clean.is_clean() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        clean = c.self_check(&guard.0, std::slice::from_ref(&work.0)).await;
+    }
+    assert!(clean.is_clean(), "{clean:?}");
+
+    // It can read what Guard reads, and STOP.
+    let w = workload(&c, &work.0, "web", true).await;
+    assert_eq!(w.desired, 1);
+    assert_eq!(c.read_stop("guard-stop").await, StopRead::Absent);
+    // A ConfigMap its Role does not name is a 403: unreadable, which counts as STOP engaged.
+    assert_eq!(c.read_stop("other").await, StopRead::Unreadable);
+    // Outside the allow-list it can read nothing.
+    let outside = Ns::new("outside");
+    create_deployment(&outside.0, "web", 1);
+    assert!(matches!(
+        c.snapshot(&SnapshotRequest {
+            target: dep(&outside.0, "web"),
+            with_history: false,
+            gitops: GitopsDetect::default(),
+        })
+        .await,
+        SnapshotResult::Incomplete { .. }
+    ));
+}
+
+#[tokio::test]
+async fn forbidden_write_maps_to_forbidden() {
+    if !enabled() {
+        return;
+    }
+    let guard = Ns::new("guardro");
+    let work = Ns::new("workro");
+    create_deployment(&work.0, "web", 1);
+    let mut spec = RbacSpec::new(&guard.0, std::slice::from_ref(&work.0));
+    spec.name = guard.0.clone();
+    spec.actions = [ActionName::Status].into_iter().collect();
+    let _rbac = ClusterRbac(spec.name.clone());
+    let c = as_service_account(&spec).await;
+    let mut w = None;
+    for _ in 0..20 {
+        if let SnapshotResult::Complete { snapshot } = c
+            .snapshot(&SnapshotRequest {
+                target: dep(&work.0, "web"),
+                with_history: false,
+                gitops: GitopsDetect::default(),
+            })
+            .await
+            && let TargetState::Workload(x) = snapshot.target
+        {
+            w = Some(*x);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let w = w.expect("snapshot as the read-only account");
+    let r = c.execute(&restart(&w, "t"), &ctx()).await;
+    assert!(matches!(r, ExecResult::Forbidden { .. }), "{r:?}");
+}
+
+#[tokio::test]
+async fn admin_self_check_reports_broad_permissions() {
+    if !enabled() {
+        return;
+    }
+    let c = admin().await;
+    let r = c.self_check("default", &[]).await;
+    assert!(!r.forbidden_allowed.is_empty());
+    assert!(
+        r.forbidden_allowed.iter().any(|l| l.contains("secrets")),
+        "{r:?}"
+    );
+    assert!(r.unexpected.iter().any(|l| l.contains("wildcard")), "{r:?}");
+}
