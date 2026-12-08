@@ -205,13 +205,14 @@ async fn failed_authentications_are_limited_per_source_address() {
     let retry = resp.headers()["retry-after"].to_str().unwrap().to_string();
     assert!(retry.parse::<u64>().unwrap() >= 1);
     assert_error(resp, 429, "rate_limited").await;
-    // Even the right token from that address waits for the window.
-    assert_error(
-        send(&app, get(Some(AGENT_TOKEN), "/v1/version")).await,
-        429,
-        "rate_limited",
-    )
-    .await;
+    // The right token from that address still gets through: the limit only slows down failures.
+    assert_eq!(
+        send(&app, get(Some(AGENT_TOKEN), "/v1/version"))
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
 }
 
 #[tokio::test]

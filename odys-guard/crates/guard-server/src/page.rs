@@ -33,6 +33,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -310,22 +311,26 @@ impl IntoResponse for PageError {
     }
 }
 
-fn rate_limited(st: &AdminState, req: &Request) -> Result<(), PageError> {
-    st.auth
-        .check_failures(Listener::Admin, peer_ip(req))
-        .map_err(|e| {
-            let retry_after = match e {
-                ApiError::RateLimited {
-                    retry_after_seconds,
-                } => Some(retry_after_seconds),
-                _ => None,
-            };
-            PageError {
-                status: StatusCode::TOO_MANY_REQUESTS,
-                message: "Too many failed attempts from this address. Wait and run guard ui again.",
-                retry_after,
-            }
-        })
+/// Count a failed page attempt from `peer`; once the address is over its limit, answer 429. A valid
+/// code, session or form always gets through: the limit only slows down failures.
+fn refuse_counted(
+    st: &AdminState,
+    peer: Option<IpAddr>,
+    status: StatusCode,
+    message: &'static str,
+) -> PageError {
+    let over = st.auth.check_failures(Listener::Admin, peer);
+    st.auth.record_failure(Listener::Admin, peer);
+    match over {
+        Err(ApiError::RateLimited {
+            retry_after_seconds,
+        }) => PageError {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            message: "Too many failed attempts from this address. Wait and run guard ui again.",
+            retry_after: Some(retry_after_seconds),
+        },
+        _ => PageError::new(status, message),
+    }
 }
 
 /// A form every page `POST` carries.
@@ -338,16 +343,12 @@ async fn authorise<T: DeserializeOwned + HasCsrf>(
     st: &AdminState,
     req: Request,
 ) -> Result<(Principal, String, String, T), PageError> {
-    rate_limited(st, &req)?;
     let page = st
         .page
         .as_ref()
         .ok_or_else(|| PageError::new(StatusCode::NOT_FOUND, "Not found."))?;
     let peer = peer_ip(&req);
-    let refuse = |status, message| {
-        st.auth.record_failure(Listener::Admin, peer);
-        PageError::new(status, message)
-    };
+    let refuse = |status, message| refuse_counted(st, peer, status, message);
     let host = loopback_host(req.headers()).ok_or_else(|| {
         refuse(
             StatusCode::FORBIDDEN,
@@ -470,16 +471,12 @@ async fn login(State(st): State<AdminState>, req: Request) -> Response {
 }
 
 async fn login_inner(st: &AdminState, req: Request) -> Result<Response, PageError> {
-    rate_limited(st, &req)?;
     let page = st
         .page
         .as_ref()
         .ok_or_else(|| PageError::new(StatusCode::NOT_FOUND, "Not found."))?;
     let peer = peer_ip(&req);
-    let refuse = |status, message| {
-        st.auth.record_failure(Listener::Admin, peer);
-        PageError::new(status, message)
-    };
+    let refuse = |status, message| refuse_counted(st, peer, status, message);
     if loopback_host(req.headers()).is_none() {
         return Err(refuse(
             StatusCode::FORBIDDEN,

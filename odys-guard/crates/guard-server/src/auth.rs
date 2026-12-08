@@ -432,26 +432,38 @@ impl Authenticator {
             })
     }
 
-    /// Authenticate a request on a listener. The failed-authentication limit is applied first, before
-    /// any lookup or TokenReview.
+    /// Authenticate a request on a listener. A credential found in the local token tables always
+    /// gets through, so unauthenticated traffic sharing the caller's address (every port-forward
+    /// arrives from 127.0.0.1) cannot hold off `guard stop` or an approval. Failures are counted per
+    /// source address; once that address is over its limit, failures answer 429 and no TokenReview
+    /// is sent for it.
     pub async fn authenticate(
         &self,
         listener: Listener,
         headers: &HeaderMap,
         peer: Option<IpAddr>,
     ) -> Result<Principal, ApiError> {
-        self.check_failures(listener, peer)?;
-        let result = self.authenticate_inner(listener, headers).await;
-        if result.is_err() {
-            self.record_failure(listener, peer);
+        let result = self.authenticate_inner(listener, headers, peer).await;
+        match result {
+            Ok(p) => Ok(p),
+            Err(ApiError::RateLimited {
+                retry_after_seconds,
+            }) => Err(ApiError::RateLimited {
+                retry_after_seconds,
+            }),
+            Err(e) => {
+                self.check_failures(listener, peer)?;
+                self.record_failure(listener, peer);
+                Err(e)
+            }
         }
-        result
     }
 
     async fn authenticate_inner(
         &self,
         listener: Listener,
         headers: &HeaderMap,
+        peer: Option<IpAddr>,
     ) -> Result<Principal, ApiError> {
         let token = bearer(headers).ok_or(ApiError::Unauthenticated)?;
         let principal = match listener {
@@ -465,6 +477,8 @@ impl Authenticator {
                     // Never sent to TokenReview.
                     return Err(ApiError::Unauthenticated);
                 } else if let Some(sa) = &self.serviceaccount {
+                    // TokenReview is the costly path: refused while this address is over its limit.
+                    self.check_failures(listener, peer)?;
                     let status = sa
                         .reviewer
                         .review(token, &sa.audience)

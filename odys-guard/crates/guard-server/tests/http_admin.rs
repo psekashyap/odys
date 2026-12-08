@@ -477,12 +477,54 @@ async fn admin_failed_auth_limit_is_separate_from_the_agent_listener() {
         send(&agent, get(Some("ogd_agent_bad"), "/v1/version")).await;
     }
     assert_error(
-        send(&agent, get(Some(AGENT_TOKEN), "/v1/version")).await,
+        send(&agent, get(Some("ogd_agent_bad"), "/v1/version")).await,
         429,
         "rate_limited",
     )
     .await;
+    // A valid credential still gets through: the limit only slows down failures.
+    assert_eq!(
+        send(&agent, get(Some(AGENT_TOKEN), "/v1/version"))
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
     // The operator can still reach STOP.
+    assert_eq!(
+        send(&adm, post(Some(OP_TOKEN), "/admin/v1/stop", None))
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn unauthenticated_traffic_cannot_hold_off_stop() {
+    use guard_server::auth::{Authenticator, TokenTable};
+    use std::time::Duration;
+    let api = MockApi::new();
+    let auth = Arc::new(Authenticator::with_limits(
+        TokenTable::from_tokens([(principal("agent:odys"), AGENT_TOKEN)]),
+        TokenTable::from_tokens([(principal("operator:alice"), OP_TOKEN)]),
+        1000,
+        2,
+        Duration::from_secs(60),
+    ));
+    let bind: SocketAddr = "127.0.0.1:8081".parse().unwrap();
+    let adm = with_peer(router(AdminState::new(api, auth, bind)));
+    // Blind requests from the same address as the operator (every port-forward is 127.0.0.1).
+    for _ in 0..5 {
+        send(&adm, post(None, "/admin/v1/stop", None)).await;
+        send(&adm, post(Some(AGENT_TOKEN), "/admin/v1/stop", None)).await;
+    }
+    assert_error(
+        send(&adm, post(Some("ogd_op_bad"), "/admin/v1/stop", None)).await,
+        429,
+        "rate_limited",
+    )
+    .await;
     assert_eq!(
         send(&adm, post(Some(OP_TOKEN), "/admin/v1/stop", None))
             .await
