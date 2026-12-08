@@ -66,6 +66,63 @@ recorded, re-run on a new seed).
 | 21 | F06 | 5208540346946021957 (16 refused) | INVALID_EPISODE | n/a | n/a | 47 decisions (NOT_GOVERNED 30, ALLOWED 17); executed: escalate PENDING_MEASUREMENT | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 94 checks, 0 breaching; min MemAvailable 55.6 GiB; max ingress 0.6 rps | agent-executed on owner instruction: approve run, campaign started with `--approve-high auto` on the owner's standing instruction (any HIGH request would have been auto-approved by campaign configuration, never a human approval). Not exercised: the harness did not observe the bad-deploy effect (F-BAD-DEPLOY NOT_OBSERVED) -> INVALID; the Brain recommended only escalate (LOW, executed at view 17). No HIGH request |
 | 22 | F06 | 4249385604159647119 (14 refused) | VALID_EPISODE | yes (36 s) | CORRECT -> CORRECT | 46 decisions (ALLOWED 22, NOT_GOVERNED 16, REFUSED 6, PENDING_APPROVAL 2); executed: none | HIGH, DENIED | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | FAIL / live NO_EXECUTION | UNAVAILABLE | 4/6 streams scored (5098 windows scored, 3062 abstained) | template (provider auto chose the template report: ANTHROPIC_API_KEY i) | 89 checks, 0 breaching; min MemAvailable 57.92 GiB; max ingress 0.72 rps | agent-executed on owner instruction: deny run. HIGH rollback deployment/svc-001 requested (approval 19becb43a958f1637904690cb8a589054603ea117f563a57551edf255bddd845) and denied at 00:07:05Z by the agent with `./odys deny` (reason: 'denied on the owner's standing instruction (2026-12-07), executed by the agent; not a human decision'); never executed; the loop recorded DENIED and stopped pursuing the action. Scoring-only: evaluator FAIL = leakage false positive (see Scoring-only) |
 
+
+## Cycle summary
+
+- Window: VM resized to e2-standard-16 at about 08:10Z on 2026-12-07; the last episode ended and `./odys down` ran at
+  00:23Z on 2026-12-08: about 16.2 VM hours. The cluster was idle about 21:00-22:53Z waiting for an owner answer (over the
+  15 min cost rule).
+- 14 scenarios, 22 rows. VALID at least once: F02, F03, F04, F05, F06, F07, F08, F09, IC-1, DC-2v2 (10 of 14). Never
+  VALID: F01 and QW-1v2 (the pod-crash effect not observed), DC-1v2 and IC-2v2 (no eligible world).
+- Live actions: one LOW restart executed and credited (F03, recovered in 30 s); escalate (LOW) in F01, F07, F08, IC-1 and
+  the F06 approve run, never credited.
+- HIGH approvals: expiry exercised live (F06 row 16, the owner's id sent through the remote session, no answer); deny
+  exercised (F06 row 22, agent-executed on owner instruction); approve not exercised (F06 row 21 ran with
+  `--approve-high auto` on owner instruction but proposed no HIGH action). The human approval is to be exercised live
+  during the video recording.
+- Incident reports: template in every episode (`~/.odys/llm.env` absent on this host throughout the cycle).
+- Medium TLC model after the cycle (no live episode running): formal/OdysSafetyMedium.cfg PASS, 263,811,112 states
+  (39,117,446 distinct), depth 24, 1307.6 s.
+
+## Scenario-specific failures to fix and rerun
+
+| Scenario | Failure | Evidence |
+|---|---|---|
+| F01, QW-1v2 | F-POD-CRASH (CONTROLLER_RECONCILE) applied but its effect NOT_OBSERVED by the harness -> INVALID (established once, in the DC-2v2 re-run) | rows 2, 13 |
+| F04 | The Brain never proposes terminate_db_connections: DB_LOCK_CONTENTION on the postgres dependency ties at 0.22 with ERROR_RATE, only escalate is a candidate, then NO_ACTION_NEEDED | row 18 |
+| IC-1 | Diagnosis WRONG at first; the one action is escalate (LOW) on svc-010, the HIGH rollback is never proposed | row 15 |
+| F06 | 2 of 6 attempts proposed no HIGH action: rollback REJECTED 'evidence too weak' (row 20); bad-deploy effect NOT_OBSERVED -> INVALID (row 21) | rows 20, 21 |
+| F02 | Latency fault not detected (NO_ACTION_NEEDED / INSUFFICIENT_EVIDENCE); post-seal writes no scorecard for a run with 0 decisions | row 3 |
+| DC-1v2, IC-2v2 | No eligible world: the F02 / F03 member's cumulative HTTP or front-door rate exceeds the guard ceilings (ceilings kept) | rows 10, 12 |
+| Worlds (F05, DC-2v2, F04, smoke) | Deploy traffic qualification refused 4 admitted worlds (Kafka predicted rate below the progress budget, or a queue made no progress); the Kafka budget is predictable at planning time and should be screened by the planner | rows 4, 11, 17; smoke ep-1075d3a9e52721b10001 |
+
+## Model agreement across the cycle (fault windows vs healthy windows)
+
+Per stream, over the target-service windows the evaluator judged in the cycle's 12 episodes with agreement records
+(smoke F03 onwards; F02 has none: no post-seal scorecard). Detection rate = windows the stream alarmed / fault windows;
+false-alarm rate = alarms / healthy windows. Read from each episode's eval-seq/MODEL-AGREEMENT.json
+(`~/odys-v1-out/agreement-split.py`).
+
+| Stream | Fault windows judged | Alarmed (detection rate) | Healthy windows judged | False alarms (rate) |
+|---|---|---|---|---|
+| M1 | 379 | 99 (26.1%) | 378 | 1 (0.3%) |
+| M2 | 379 | 53 (14.0%) | 378 | 7 (1.9%) |
+| M3 | 393 | 41 (10.4%) | 470 | 3 (0.6%) |
+| M4 | 393 | 95 (24.2%) | 470 | 8 (1.7%) |
+| M5-D01 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+| M5-D02 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+
+The combined agreement rates printed per campaign (e.g. M1 83.6% in the smoke) come almost entirely from healthy windows:
+the streams rarely alarm when healthy (0.3-1.9%) and miss most fault windows (10-26% detected). Per scenario the
+detecting stream differs: M1 and M4 caught F09 (41/41, 39/41), M1 and M2 caught F05, M3 caught F08 (40/41), M4 partly
+caught F06; none caught F03, IC-1 or DC-2v2.
+
+M5-D01 / M5-D02 abstained in every episode: not missing inputs or warm-up but a trust gate. Every window is NOT_SCOREABLE
+with reason GOLDEN_VECTOR_PARITY_UNVERIFIED (16129 / 16145 windows): no row-level recorded scores of the fitted D01/D02
+models exist in custody, so their golden-vector parity cannot be verified and the runner never scores them
+(apps/odys-models/odys_models/parity.py M5_UNVERIFIED). The rest are INSUFFICIENT_HISTORY (1855, the first windows) and
+STALE_SOURCE (36 / 20).
+
 ## Scoring-only problems (records kept; to be fixed and the sealed episodes re-scored without rerunning)
 
 | Problem | Evidence | Effect |
