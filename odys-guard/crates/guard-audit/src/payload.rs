@@ -310,6 +310,9 @@ pub struct Read {
     pub target: Option<TargetWire>,
     /// `executed` or `denied`.
     pub status: String,
+    /// Why a read was denied (empty when it was executed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<ReasonWire>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
