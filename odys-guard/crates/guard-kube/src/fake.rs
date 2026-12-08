@@ -1529,7 +1529,10 @@ impl Cluster for FakeCluster {
         else {
             return Err(ClusterError::Api("not a database mutation".into()));
         };
-        let st = self.st();
+        let mut st = self.st();
+        *st.samples
+            .entry(format!("{namespace}/Pod/{pod}"))
+            .or_insert(0) += 1;
         let present = st
             .pods
             .iter()

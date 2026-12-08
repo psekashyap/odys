@@ -1316,7 +1316,7 @@ impl Engine {
             };
             // A read that failed is skipped, not taken as "the target disappeared": one API hiccup
             // must not turn a worsened outcome into `unknown` and suppress its compensation.
-            match e.shell.cluster.sample(&plan.target).await {
+            match e.sample_outcome(id, &plan.target).await {
                 Ok(s) => samples.push(s),
                 Err(err) => tracing::warn!(action = %id, error = %err, "outcome sample failed"),
             }
@@ -1325,6 +1325,21 @@ impl Engine {
             return Ok(());
         };
         e.finish_watch(id, &plan, &samples).await
+    }
+
+    /// One outcome sample of `id`'s target. terminate_db_connections is judged on the database it
+    /// acted on (the entry recorded in its started mutation), every other action on its target.
+    async fn sample_outcome(
+        &self,
+        id: &str,
+        target: &guard_core::action::Target,
+    ) -> Result<Sample, guard_kube::ClusterError> {
+        if let Ok(Some(m @ Mutation::TerminateDb { .. })) =
+            self.with_kernel(|k| k.started_mutation(id))
+        {
+            return self.shell.cluster.sample_database(&m).await;
+        }
+        self.shell.cluster.sample(target).await
     }
 
     async fn finish_watch(
@@ -1433,7 +1448,7 @@ impl Engine {
             let Some(e) = Engine::upgrade(&weak) else {
                 return;
             };
-            match e.shell.cluster.sample(&plan.target).await {
+            match e.sample_outcome(&id, &plan.target).await {
                 Ok(s) => samples.push(s),
                 Err(err) => tracing::warn!(action = %id, error = %err, "re-judge sample failed"),
             }
