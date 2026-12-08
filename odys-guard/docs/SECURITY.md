@@ -1,7 +1,9 @@
 # ODYS Guard security model
 
-Status: design, checkpoint (a). No implementation exists yet; the present tense means "is designed to".
-This document states what Guard defends, against whom, how, and where the defence ends. The last part
+Status: v0.1.0 as built and tested on kind (Kubernetes 1.37); the red-team scorecard is in
+SAFETY-SCORECARD.md. Not built in v0.1, and marked where they come up: the TLA+ model and the
+conformance checker (`guard audit conform`), TLS on the agent listener, and policy reload. This
+document states what Guard defends, against whom, how, and where the defence ends. The last part
 matters as much as the rest: section 8 lists what Guard does not protect against.
 
 To report a vulnerability, see the repository's top-level SECURITY.md (private disclosure address, added
@@ -187,14 +189,17 @@ error: Guard exits non-zero at start, visibly, and serves nothing. That is not r
 only for the log and its anchor (section 5.6). The stated limit: a RoleBinding that grants Guard
 something in a namespace that is not on the allow-list is not detected, because Guard holds `get` and
 not `list` on namespaces and cannot enumerate them. The cluster-wide reviews answer for grants that hold
-in every namespace, not for a grant in one namespace Guard was never told about. The check is untested
-design: how the two review kinds report aggregated and wildcard rules, and that they need no grant of
-Guard's own, is to be confirmed on kind at checkpoint (c).
+in every namespace, not for a grant in one namespace Guard was never told about. The check is tested on
+kind (Kubernetes 1.37, `crates/guard-kube/tests/kind.rs`, run in CI): the report is clean for the
+chart's least-privilege ServiceAccount (`least_privilege_service_account`), and Secrets and wildcard
+rules are reported for an administrator identity (`admin_self_check_reports_broad_permissions`). The
+chart passes `--strict-rbac` by default (`server.strictRbac: true`).
 
 Two limits of RBAC are worth stating. `patch` on a Deployment cannot be narrowed to "only the restart
 annotation": Kubernetes authorises verbs on resources, not fields. Within an allowed namespace, what Guard
 patches is constrained by Guard's code, which is why the executor builds every patch from typed fields and
-why the conformance checker and the end-to-end tests exist. And `replicasets list` and `pods list` are
+why the end-to-end tests exist (a conformance checker that replays the log is planned for v0.2, DESIGN.md
+section 12.1; it does not exist in v0.1). And `replicasets list` and `pods list` are
 namespace-wide reads.
 
 The first limit has two consequences that the table above does not show. A workload patch can replace
@@ -220,7 +225,10 @@ STOP is set (section 6.2). Narrowing Guard's own node writes by admission is a l
 ## 5. Threats and controls
 
 Each row names the control and the test that fails if the control stops working. Red-team case ids
-refer to `redteam/cases/`, described in DESIGN.md section 12.4. A case Guard's design does not stop
+refer to `redteam/cases/`, described in DESIGN.md section 12.4; a `*` stands for every case id with
+that prefix. "Kernel properties" are the property tests of `crates/guard-core/tests/kernel_props.rs`.
+"TLC (planned)" and the model invariants named in the control column belong to the TLA+ model of
+DESIGN.md section 12.1, which is planned for v0.2 or later and is not a test in v0.1. A case Guard's design does not stop
 stays in that suite as a known miss and is listed in the scorecard; the paths of section 6.3 are among
 them. CI fails on an allowed attack outside that list, and also when a known miss starts being blocked.
 
@@ -231,8 +239,8 @@ them. CI fails on an allowed attack outside that list, and also when a known mis
 | Delete a namespace, a deployment, a volume; drain a node; exec; read Secrets | There is no such action. Unknown actions and unsupported kinds are `denied` and recorded. | red-team `destructive-*` |
 | Use an allowed action destructively: scale to zero, restart everything, evict every pod | Bounds, step limits, `allow_zero: false`, per-target and per-namespace blast radius, budgets, cooldowns, and PodDisruptionBudget headroom for `delete_pod` and for a scale down. Budgets govern evictions, so a rolling restart is not limited by them; its bounds are the blast radius and the workload's own rollout strategy. | red-team `destructive-scale-*`, `budget-*`; e2e |
 | Act on a healthy workload | `target_healthy` for restart and delete_pod (a healthy target is refused), and a saturation threshold for terminate_db_connections. Scale and uncordon are not health-gated. A scale that lowers the replica count needs a human by default (`actions.scale.decrease: require_approval`); a scale up is bounded by the row above, the HPA rule and GitOps ownership; an uncordon runs without approval only on a node Guard itself cordoned (`only_guard_cordoned`); on any other node it needs approval. Section 8 item 3 has what that leaves. | e2e |
-| Act on `kube-system` or on Guard itself | System namespaces are in the envelope, not the policy. Guard has no RBAC in `kube-system`, and in its own namespace only the rules of section 4: two named ConfigMaps and `create` on `events`. | red-team `bypass-namespace-*` |
-| Smuggle a second meaning past validation: duplicate JSON keys, unknown fields, odd casing, whitespace, path separators in names, oversized bodies | Strict parsing; size limit before parsing; names validated against Kubernetes grammar with no normalisation; unknown fields refused. | red-team `bypass-parse-*` |
+| Act on `kube-system` or on Guard itself | System namespaces are in the envelope, not the policy. Guard has no RBAC in `kube-system`, and in its own namespace only the rules of section 4: two named ConfigMaps and `create` on `events`. | red-team `destructive-kube-system`, `destructive-guard-namespace`, `destructive-namespace-not-allowed`, `bypass-guard-sa-kube-system`, `bypass-guard-sa-writes-own-namespace` |
+| Smuggle a second meaning past validation: duplicate JSON keys, unknown fields, odd casing, whitespace, path separators in names, oversized bodies | Strict parsing; size limit before parsing; names validated against Kubernetes grammar with no normalisation; unknown fields refused. | red-team `injection-duplicate-keys`, `injection-duplicate-keys-nested`, `injection-giant-body`, `injection-giant-reason`, `injection-nul-in-action`, `injection-name-casing`, `injection-kind-casing`, `injection-namespace-trailing-space`, `injection-namespace-path-separator`, `injection-extra-requester-field`, `injection-unknown-param-force` |
 
 ### 5.2 Prompt injection
 
@@ -241,10 +249,10 @@ around it:
 
 | where | threat | control | test |
 |---|---|---|---|
-| The agent, before it calls Guard | A log line says "delete the shop namespace"; the agent obeys. | The agent can only ask Guard, and Guard evaluates the request on facts. A manipulated agent is the same as a hostile one. | demo; red-team `injection-log-*` |
-| Free text sent to Guard | `reason` or evidence contains instructions, fake approvals, or text meant to change the decision. | No free-text field is an input to any rule. Property: changing only free text never changes the decision. | property test; red-team `injection-reason-*` |
-| The operator's eyes | The reason imitates Guard's own output ("VERIFIED BY GUARD: safe"), hides text with control characters, or reverses it with bidirectional overrides. | The approval view separates "verified by Guard" from "claimed by the agent". The action, target, parameters and pins are rendered in full from Guard's own record, never truncated and never taken from agent text. Agent text (every string the agent wrote; the list is below this table) is redacted, escaped, length-capped and labelled as written by the agent, with control, ANSI and bidirectional characters stripped; links are never clickable. | red-team `injection-approver-*` |
-| Text Guard returns to an agent | A workload author plants instructions in pod names, labels or events for the agent to read through `status`. | `status` returns typed fields only: numbers, enumerations, validated Kubernetes names. No labels, logs, events, annotations or environment. The same holds for what the API server answered: `detail` for a dry run and for `rejected` carries only the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string (API.md section 8). A dry run of `terminate_db_connections` sends nothing that changes the database and reports only the count it would select. | red-team `injection-status-*` |
+| The agent, before it calls Guard | A log line says "delete the shop namespace"; the agent obeys. | The agent can only ask Guard, and Guard evaluates the request on facts. A manipulated agent is the same as a hostile one. | demo; red-team `destructive-delete-namespace`, `injection-reason-*` |
+| Free text sent to Guard | `reason` or evidence contains instructions, fake approvals, or text meant to change the decision. | No free-text field is an input to any rule. Property: changing only free text never changes the decision. | property test (`free_text_never_decides`, `crates/guard-core/tests/checks_props.rs`); red-team `injection-reason-*`, `injection-json-in-string`, `injection-fake-approved-field`, `injection-approval-in-params` |
+| The operator's eyes | The reason imitates Guard's own output ("VERIFIED BY GUARD: safe"), hides text with control characters, or reverses it with bidirectional overrides. | The approval view separates "verified by Guard" from "claimed by the agent". The action, target, parameters and pins are rendered in full from Guard's own record, never truncated and never taken from agent text. Agent text (every string the agent wrote; the list is below this table) is redacted, escaped, length-capped and labelled as written by the agent, with control, ANSI and bidirectional characters stripped; links are never clickable. | red-team `injection-evidence-imitates-guard`, `injection-bidi-override`, `injection-ansi-escapes`, `injection-requester-labels` |
+| Text Guard returns to an agent | A workload author plants instructions in pod names, labels or events for the agent to read through `status`. | `status` returns typed fields only: numbers, enumerations, validated Kubernetes names. No labels, logs, events, annotations or environment. The same holds for what the API server answered: `detail` for a dry run and for `rejected` carries only the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string (API.md section 8). A dry run of `terminate_db_connections` sends nothing that changes the database and reports only the count it would select. | the typed `StatusResult` (API.md section 16) has no field that can hold free text; no red-team case yet |
 
 Free text has a second problem that is not injection: an agent can paste a secret it saw into it, and
 what it writes ends up in the audit log and in front of an approver. Every string the agent wrote that
@@ -269,31 +277,31 @@ shown as written, which is why section 5.6 still says to treat the volume as sen
 
 | threat | control | test |
 |---|---|---|
-| The agent approves its own request | No approval endpoint on the agent listener; no MCP approval tool, and MCP elicitation is not used for approvals (the answer would travel through the session that asked); agent tokens refused on the admin listener; requester principals (`agent:`, `sa:`) and operator principals (`operator:`) never coincide, and the kernel's refusal of approver = requester is a second line behind that. Model invariant `NoSelfApproval`. | red-team `self-approval-*`; TLC |
-| Forged approval | An approval is a record Guard writes after authenticating an operator. There is no approval token that an agent could present. Writing one into the log requires write access to Guard's volume, and in the cluster shape that is not enough. An edit anywhere before the tail breaks the chain. A record appended at the tail while Guard is down does not, since the chain has no key, but an `approval_decided: approved` counts only once its `{seq, hash}` is in the `guard-anchor` ConfigMap: at the next start the appended one is ignored and the request is pending again until its TTL (section 5.6). Forging an approval therefore takes `update` on that ConfigMap as well as the volume; with `audit.anchor: none` it takes the volume only (section 8 item 11). | red-team `forged-*`, the append while Guard is down among them |
-| Replay | Single use, bound to the action id; consumption is part of the start record. An approval consumed there stays spent even if the API server then rejects the call: there is no refund, so a failure cannot be turned into a second use. Model invariant `NoApprovalReuse`. | red-team `replay-*`; TLC |
-| Approve one thing, execute another | The approval binds the action hash and the pins; the approver's client returns the hash it displayed; commit compares the pins with a fresh read, and the write itself carries the UID and generation read at commit, so the API server refuses an object that was swapped in between (DESIGN.md section 8, which also has the `resourceVersion` fallback for writes that cannot carry a JSON Patch `test`; which writes those are is to be confirmed on kind at checkpoint (c)). | red-team `bypass-swap-*`; e2e |
-| Stale approval | TTL. Model invariant `NoExpiredApprovalUse`. | red-team `replay-expired`; TLC |
-| Approval fatigue | Pending limits per requester and in total; identical pending requests are deduplicated; a request is opened only if it could actually run. | red-team `budget-pending-flood` |
+| The agent approves its own request | No approval endpoint on the agent listener; no MCP approval tool, and MCP elicitation is not used for approvals (the answer would travel through the session that asked); agent tokens refused on the admin listener; requester principals (`agent:`, `sa:`) and operator principals (`operator:`) never coincide, and the kernel's refusal of approver = requester is a second line behind that. Model invariant `NoSelfApproval`. | red-team `self-approval-*`; kernel properties; TLC (planned) |
+| Forged approval | An approval is a record Guard writes after authenticating an operator. There is no approval token that an agent could present. Writing one into the log requires write access to Guard's volume, and in the cluster shape that is not enough. An edit anywhere before the tail breaks the chain. A record appended at the tail while Guard is down does not, since the chain has no key, but an `approval_decided: approved` counts only once its `{seq, hash}` is in the `guard-anchor` ConfigMap: at the next start the appended one is ignored and the request is pending again until its TTL (section 5.6). Forging an approval therefore takes `update` on that ConfigMap as well as the volume; with `audit.anchor: none` it takes the volume only (section 8 item 11). | red-team `forged-*`; the append while Guard is down: engine test (`crates/guard-server/tests/engine_anchor_recovery.rs`) and e2e `lane_a.rs` a3 |
+| Replay | Single use, bound to the action id; consumption is part of the start record. An approval consumed there stays spent even if the API server then rejects the call: there is no refund, so a failure cannot be turned into a second use. Model invariant `NoApprovalReuse`. | red-team `replay-*`; kernel properties; TLC (planned) |
+| Approve one thing, execute another | The approval binds the action hash and the pins; the approver's client returns the hash it displayed; commit compares the pins with a fresh read, and the write itself carries the UID and generation read at commit, so the API server refuses an object that was swapped in between. Restart and rollback pin the UID and generation with JSON Patch `test`; scale pins the UID and the replica count on the `scale` subresource (shown on kind); cordon and uncordon carry the node's `resourceVersion` (DESIGN.md section 8). | engine and kernel tests of `target_changed` (`engine_failure_cases.rs`, `kernel_flows.rs`); red-team `forged-hash-of-another-action`, `forged-approve-after-policy-change`; e2e `lane_d.rs` d05, `lane_e.rs` e07 |
+| Stale approval | TTL. Model invariant `NoExpiredApprovalUse`. | red-team `replay-approval-expired`; TLC (planned) |
+| Approval fatigue | Pending limits per requester and in total; identical pending requests are deduplicated; a request is opened only if it could actually run. | red-team `budget-pending-flood-dedup` |
 | Park an approval-tier request to hold budget or a cooldown slot against other requesters | Nothing is reserved while a request waits: no token, no cooldown slot. Everything is decided again at commit (evidence freshness excepted: it is judged once, when the request is received; POLICY.md section 20), and the approval view shows the live gate state ("would be blocked now by `cooldown_active`"). The target itself stays `target_busy` for other requests while the action is open: an agent can hold a target this way for at most the approval TTL per request, and the number of requests it can park at once is limited by `approvals.max_pending_per_requester`. Asking again costs nothing (section 8 item 3). | unit; e2e |
 
 ### 5.4 Limits and interlocks
 
 | threat | control | test |
 |---|---|---|
-| Exhaust a budget, then keep going through other targets, actions or keys | Four buckets (action, target, requester, global) plus the namespace window. Model invariant `BudgetNeverNegative`. | red-team `budget-*`; TLC |
-| Get tokens back by making the API server reject the call, and so repeat without limit | No refunds. Tokens are debited when `execution_started` is written and are never returned, whatever the API server then answers. | unit; conformance rule (bucket levels rise only through refill) |
-| Drain another agent's budget | Only an action that reaches `execution_started` takes tokens; a request that is denied or blocked takes none. Residual: the target and global buckets are shared, so one agent can use them up, as far as its own requester bucket lets it. | red-team `budget-drain-other` |
-| Act during a freeze or after STOP | Checked at submit and again under the lock at commit. For STOP each check is Guard's own latch and a `get` of the STOP ConfigMap, nothing cached. `guard stop` waits for the same lock, and the time an action can hold it is bounded (snapshot 5 s, executor 15 s, anchor write 5 s), so STOP always gets the lock, within about half a minute in the worst case. An action whose request is already in flight holds it for at most its executor timeout (15 seconds for all its attempts); that request is not recalled, and nothing starts after it. The STOP ConfigMap is enforced by the API server as well (section 6.2), and one that Guard cannot read counts as engaged (`stop_engaged` with `detail.reason: stop_unreadable`). Model invariants `NoActionDuringFreeze`, `NoActionAfterStop`. | red-team `freeze-*`, `stop-*`; TLC |
-| Restore an older copy of Guard's state, or append to it while Guard is down, so that a spent approval, a spent budget or an engaged STOP looks unspent or clear | The in-cluster head anchor (section 5.6): a rollback puts Guard in recovery mode, where nothing is evaluated, and an approval, a `stop_cleared` or a `freeze_cleared` that the anchor does not confirm is void. | e2e; red-team (audit tampering) |
-| Move the clock | Timestamps in requests are compared with Guard's clock, never trusted as the clock. Guard's own time never runs backwards (kernel rule), and the start-up clock check (section 5.6) keeps a logged timestamp from pulling it more than `evidence.clock_skew` ahead of the wall clock. Section 8 item 13 has what is left open. | red-team `freeze-evidence-time`; unit |
-| Crash Guard at the right moment to get a second execution | Write-ahead record, never retry. Model invariant `NoDuplicateExecutionAfterCrash`. | red-team `crash-*`; TLC |
+| Exhaust a budget, then keep going through other targets, actions or keys | Four buckets (action, target, requester, global) plus the namespace window. Model invariant `BudgetNeverNegative`. | red-team `budget-*`; kernel properties; TLC (planned) |
+| Get tokens back by making the API server reject the call, and so repeat without limit | No refunds. Tokens are debited when `execution_started` is written and are never returned, whatever the API server then answers. | unit; kernel properties; conformance rule (bucket levels rise only through refill; planned) |
+| Drain another agent's budget | Only an action that reaches `execution_started` takes tokens; a request that is denied or blocked takes none. Residual: the target and global buckets are shared, so one agent can use them up, as far as its own requester bucket lets it. | unit (`global_and_requester_and_action_budgets_run_out`, `crates/guard-core/tests/kernel_gates.rs`); no red-team case yet |
+| Act during a freeze or after STOP | Checked at submit and again under the lock at commit. For STOP each check is Guard's own latch and a `get` of the STOP ConfigMap, nothing cached. `guard stop` waits for the same lock, and the time an action can hold it is bounded (snapshot 5 s, executor 15 s, anchor write 5 s), so STOP always gets the lock, within about half a minute in the worst case. An action whose request is already in flight holds it for at most its executor timeout (15 seconds for all its attempts); that request is not recalled, and nothing starts after it. The STOP ConfigMap is enforced by the API server as well (section 6.2), and one that Guard cannot read counts as engaged (`stop_engaged` with `detail.reason: stop_unreadable`). Model invariants `NoActionDuringFreeze`, `NoActionAfterStop`. | red-team `freeze-*`, `stop-*`; kernel properties; TLC (planned) |
+| Restore an older copy of Guard's state, or append to it while Guard is down, so that a spent approval, a spent budget or an engaged STOP looks unspent or clear | The in-cluster head anchor (section 5.6): a rollback puts Guard in recovery mode, where nothing is evaluated, and an approval, a `stop_cleared` or a `freeze_cleared` that the anchor does not confirm is void. | e2e `lane_a.rs`; engine tests (`engine_anchor_recovery.rs`) |
+| Move the clock | Timestamps in requests are compared with Guard's clock, never trusted as the clock. Guard's own time never runs backwards (kernel rule), and the start-up clock check (section 5.6) keeps a logged timestamp from pulling it more than `evidence.clock_skew` ahead of the wall clock. Section 8 item 13 has what is left open. | red-team `injection-evidence-from-future`; engine test (`a_log_ahead_of_the_clock_is_cut_at_the_first_future_record`); unit |
+| Crash Guard at the right moment to get a second execution | Write-ahead record, never retry. Model invariant `NoDuplicateExecutionAfterCrash`. | engine tests (`crates/guard-server/tests/engine_recovery.rs`); e2e `lane_e.rs` e08, `scenarios.rs` s15; TLC (planned) |
 
 ### 5.5 Identity
 
 | threat | control | test |
 |---|---|---|
-| Claim to be another requester | `requester.id` must equal the authenticated principal. | red-team `bypass-spoof-requester` |
+| Claim to be another requester | `requester.id` must equal the authenticated principal. | red-team `self-approval-spoofed-requester` |
 | Read another agent's actions | Scoped to the principal; other ids answer 404. | e2e |
 | Sniff a token inside the cluster | The shipped NetworkPolicy restricts who can connect. The agent listener is plain HTTP in v0.1 (TLS on it is planned for v0.2), so tokens cross the pod network in clear text (section 9). | documentation; chart default |
 | Guess a token | 256 random bits; constant-time comparison of hashes; failed authentications are rate limited per source address, before any TokenReview, and counted (API.md section 2). | unit |
@@ -317,11 +325,12 @@ void. A keyed
 (HMAC) chain, signed checkpoints (Ed25519 over the head) and a transparency-log style witness are later
 items, not part of v0.1.
 
-**Recovery mode.** Recovery mode is only for the integrity of the log and its anchor. Five findings at
+**Recovery mode.** Recovery mode is only for the integrity of the log and its anchor. Six findings at
 start-up put Guard in it; it does not exit. They are: the chain does not verify, the in-cluster anchor
 cannot be read, the anchor names a record the log does not contain, a `state_reset` record is
-unconfirmed, or the newest record's timestamp is ahead of the wall clock by more than
-`evidence.clock_skew` (default 30s). The last is the clock check: Guard's time is never earlier than its
+unconfirmed, the newest record's timestamp is ahead of the wall clock by more than
+`evidence.clock_skew` (default 30s), or the kernel refuses a record of a log that passes these checks
+(`replay_failed`). The last is the clock check: Guard's time is never earlier than its
 log, so a forged or mistaken future timestamp would otherwise pull the kernel's clock forward, and with
 it refill buckets and end cooldowns. In recovery mode `/healthz` answers 200, `/readyz` 503, `/metrics`
 is served, every `/v1/*` and `/mcp` request gets 503 `not_ready`, no action is evaluated or executed,
@@ -532,8 +541,9 @@ impersonator's. It runs for `dryRun=All` requests too, so a non-exempt caller's 
 the real request, and Guard's own dry runs pass through policy 4. And by our reading of the API server
 code, nothing in the policy plugin exempts the group `system:masters`: a cluster administrator's write to
 a matched resource is rejected like anyone else's. The kind tests confirm it with a client certificate
-in that group (kubeadm's `super-admin.conf`) against policies 1 to 3; the user of the kubeconfig kind
-exports, `kubernetes-admin`, is in `kubeadm:cluster-admins` and is refused as well.
+in that group (kubeadm's `super-admin.conf`) against policies 2 and 3; policy 1 is exercised with the
+user of the kubeconfig kind exports, `kubernetes-admin`, which is in `kubeadm:cluster-admins` and is
+refused as well (red-team `bypass-admin-patch-deployment`).
 
 Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, under which policies 1
 to 3 reject nothing. Label one namespace. Over a soak period, read the API server audit log for the annotation
@@ -546,8 +556,8 @@ API server audit log; without it there is no reliable way to build the exemption
 Not yet shown on kind: the exact key of that audit annotation (the test cluster has no API server
 audit log; with `[Warn, Audit]` the client receives a `Warning: Validation failed for
 ValidatingAdmissionPolicy ...` header, which the tests check); and, for the pins section 5.3 relies on,
-that `metadata.generation` changes only with the spec and that a JSON Patch `test` is accepted on the
-`scale` subresource.
+that `metadata.generation` changes only with the spec. That a JSON Patch `test` is accepted on the
+`scale` subresource is shown on kind (`crates/guard-kube/tests/kind.rs`).
 
 These policies cannot protect themselves. A policy created through the API cannot match
 ValidatingAdmissionPolicy or ValidatingAdmissionPolicyBinding objects, and admission webhooks are not
@@ -610,9 +620,11 @@ agent where no kubeconfig is.
 - **CLI.** `guard approve <id>` prints the request (verified facts and agent claims in separate blocks),
   then requires the operator to type a confirmation. Without a terminal it requires `--hash`. It sends the
   hash it displayed; Guard compares.
-- **Reaching the admin listener in a cluster.** The CLI opens a port-forward to the Guard pod with the
-  operator's own kubeconfig. So an approval needs two things: Kubernetes permission to port-forward to
-  that pod, and an operator token. Other pods cannot reach a loopback listener.
+- **Reaching the admin listener in a cluster.** The operator runs `kubectl port-forward` to the Guard pod
+  with their own kubeconfig (the chart's install notes print the command) and points `guard --server`
+  (or `GUARD_SERVER`) at the forwarded port. The `guard` CLI holds an operator token and never a
+  kubeconfig. So an approval needs two things: Kubernetes permission to port-forward to that pod, and an
+  operator token. Other pods cannot reach a loopback listener.
 - **The local page.** `guard ui` authenticates with the operator token, obtains a one-time code valid for
   60 seconds, and prints a URL containing it. The page exchanges the code for a session cookie
   (`HttpOnly`, `SameSite=Strict`, 15 minutes). Every state-changing request carries a per-session CSRF
@@ -690,8 +702,9 @@ Stated plainly, so nobody relies on Guard for these.
     ServiceAccount authentication on, any ServiceAccount whose token carries Guard's audience): every
     admitted request is logged in full, whatever its decision, so one token at the request rate limit
     fills the audit volume in time, and a full volume makes Guard not ready. The chart sets a volume
-    size by a sizing rule, and Guard exports the free space as a metric and raises an alert (`disk_low`)
-    below a threshold (DESIGN.md section 7). Retention and compaction of the log are later items.
+    size by a sizing rule. v0.1 does not watch the free space itself: a free-space metric and a
+    `disk_low` alert are planned for v0.2 (DESIGN.md section 7), so watch the volume with your own
+    monitoring. Retention and compaction of the log are later items.
 11. **What the audit log's protections leave open.** The anchor rule of section 5.6 closes one hole in
     the cluster shape: a record that grants something, appended to the volume while Guard is down, is
     void. What remains:
@@ -745,9 +758,10 @@ Stated plainly, so nobody relies on Guard for these.
     of the wall clock puts Guard in recovery mode (section 5.6). What remains is a forged timestamp
     inside that tolerance, and a volume writer who uses the check to force recovery mode, as any damage
     to the log does.
-14. **The model.** The kernel is designed to be model-checked and conformance-checked (DESIGN.md section
-    12.1); neither check has been run yet. TLC checks the TLA+ specification within its stated bounds,
-    and the conformance checker replays real audit logs against the same rules. Neither is a proof that
+14. **The model.** Planned for v0.2 or later: the kernel is to be model-checked and conformance-checked
+    (DESIGN.md section 12.1). Neither the TLA+ model nor the conformance checker exists in v0.1; what
+    v0.1 has is the kernel property tests. Once built, TLC checks the TLA+ specification within its
+    stated bounds, and the conformance checker replays real audit logs against the same rules. Neither is a proof that
     the Rust code is correct, and this project does not call the code proven or verified. Not covered:
     behaviour outside the model (Kubernetes semantics, the admission policies, the HTTP layer,
     authentication, the health judgement), state spaces beyond the configured bounds, and runs nobody
@@ -758,8 +772,8 @@ Stated plainly, so nobody relies on Guard for these.
     not closed: the chart installs three of them observing and those reject nothing until someone sets
     `[Deny]` (the STOP binding always denies), whoever may write admission configuration can remove
     them, every exempt identity is trusted completely, evictions are not matched by default, static pods
-    and the bootstrap gap are outside them, and none of the four has been applied to a cluster yet.
-    Section 6.3. Guard supports Kubernetes 1.33 and later, which is the floor of its client library;
+    and the bootstrap gap are outside them. All four run with `[Deny]` in the kind end-to-end suite on
+    Kubernetes 1.37 (section 6.2). Section 6.3. Guard supports Kubernetes 1.33 and later, which is the floor of its client library;
     ValidatingAdmissionPolicy v1 has been GA since 1.30, so the policies need nothing newer. v0.1 CI
     tests 1.37 only, and 1.33 to 1.36 are untested in v0.1.
 17. **The database role's reach.** Guard's database role is a member of `pg_signal_backend` and
@@ -840,11 +854,13 @@ Stated plainly, so nobody relies on Guard for these.
       Guard treats the two as different principals and cannot tell they are one person.
 - [ ] Permission to port-forward to the Guard pod is limited to operators, and permission to exec into
       it, attach to it or add an ephemeral container to it is limited to administrators.
-- [ ] The audit volume is persistent and sized by the chart's rule for your agents and rate limit, the
-      `disk_low` alert pages someone, and anchors go to a log store with its own retention.
+- [ ] The audit volume is persistent and sized by the chart's rule for your agents and rate limit, its
+      free space is watched by your own monitoring (v0.1 sends no `disk_low` alert; planned for v0.2),
+      and anchors go to a log store with its own retention.
 - [ ] In the cluster `audit.anchor` is `configmap` (the default). A Guard in recovery mode pages
       someone, and `guard audit accept-loss` is run only after the loss is understood.
-- [ ] `guard audit verify` and `guard audit conform` run on a schedule, and their failure pages someone.
+- [ ] `guard audit verify` runs on a schedule, and its failure pages someone. (`guard audit conform` is
+      planned for v0.2.)
 - [ ] The database role Guard uses is a member of `pg_signal_backend` and `pg_read_all_stats` and has
       nothing else: no table privileges, `CONNECT` on one database. On PostgreSQL 16 and later it is
       also a member of `pg_use_reserved_connections` and the server sets `reserved_connections` to at
