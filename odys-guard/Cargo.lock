@@ -967,6 +967,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "rmcp",
+ "rustls",
  "schemars",
  "serde",
  "serde-saphyr 3.0.0",
