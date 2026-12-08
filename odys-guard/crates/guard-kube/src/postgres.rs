@@ -52,6 +52,8 @@ pub enum DbFailure {
     GuardRoleSuperuser,
     /// The pod is gone or is not the one read at commit (UID or IP differ).
     PodChanged,
+    /// The parameters fail Guard's own re-check of the selection; nothing was sent.
+    InvalidSelection,
     /// The server answered with an error: its SQLSTATE.
     Rejected(String),
     /// No answer in time after a statement was sent: it may have run.
@@ -73,6 +75,7 @@ impl DbFailure {
             DbFailure::PasswordMethodRefused => "password_method_refused",
             DbFailure::GuardRoleSuperuser => "guard_role_superuser",
             DbFailure::PodChanged => "pod_changed",
+            DbFailure::InvalidSelection => "invalid_selection",
             DbFailure::Rejected(_) => "rejected",
             DbFailure::Broken => "broken",
         }
@@ -90,6 +93,7 @@ impl DbFailure {
             DbFailure::PasswordMethodRefused => "PasswordMethodRefused",
             DbFailure::GuardRoleSuperuser => "GuardRoleSuperuser",
             DbFailure::PodChanged => "PodChanged",
+            DbFailure::InvalidSelection => "InvalidSelection",
             DbFailure::Rejected(code) => code,
             DbFailure::Timeout => "Timeout",
             DbFailure::Broken => "Broken",
@@ -103,9 +107,9 @@ impl DbFailure {
         let sr = Some(self.status_reason());
         match self {
             DbFailure::PodChanged => results::error("conflict", None, sr, &[]),
-            DbFailure::Rejected(_) | DbFailure::GuardRoleSuperuser => {
-                results::error("rejected", None, sr, &[])
-            }
+            DbFailure::Rejected(_)
+            | DbFailure::GuardRoleSuperuser
+            | DbFailure::InvalidSelection => results::error("rejected", None, sr, &[]),
             DbFailure::Timeout => ExecResult::Timeout { attempts: 1 },
             DbFailure::Broken => ExecResult::Indeterminate {
                 detail: "database connection lost after the statement was sent".into(),

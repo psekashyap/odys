@@ -42,6 +42,8 @@ pub struct KubeCluster {
     /// What the chart should have granted, for the self-check. `KubeCluster::connect` sets the Phase 1
     /// defaults; the server replaces it with the policy's actions.
     pub expected_rbac: RbacSpec,
+    /// Where each registered database's credentials are mounted (terminate_db_connections).
+    pub db_credentials_dir: std::path::PathBuf,
 }
 
 fn now() -> UnixMillis {
@@ -109,6 +111,7 @@ impl KubeCluster {
             client,
             guard_namespace: guard_namespace.to_string(),
             expected_rbac: RbacSpec::new(guard_namespace, &[]),
+            db_credentials_dir: crate::postgres::CREDENTIALS_DIR.into(),
         })
     }
 
@@ -307,6 +310,18 @@ impl KubeCluster {
                 }
             },
             _ => self.read_pod_target(ns, &t.name, &req.gitops).await?,
+        };
+        // terminate_db_connections: measure the registered database the pod runs.
+        let target = match (target, &req.database) {
+            (TargetState::Pod(mut p), Some(db))
+                if db.namespace == p.namespace && db.pod == p.name =>
+            {
+                if let Some(ip) = p.ip.clone() {
+                    p.db = Some(self.measure_db(db, &ip).await);
+                }
+                TargetState::Pod(p)
+            }
+            (other, _) => other,
         };
         Ok(Snapshot {
             read_at: now(),
@@ -894,10 +909,31 @@ impl Cluster for KubeCluster {
 
     async fn execute(&self, mutation: &Mutation, ctx: &ExecCtx) -> ExecResult {
         let deadline = Instant::now() + EXECUTOR_TIMEOUT;
+        if let Mutation::TerminateDb { .. } = mutation {
+            return match self.run_db(mutation, deadline, true).await {
+                Ok(n) => {
+                    tracing::info!(action = ?ctx.action_id, terminated = n, "database sessions terminated");
+                    ExecResult::Ok { attempts: 1 }
+                }
+                Err(f) => f.exec_result(),
+            };
+        }
         self.run(mutation, ctx, deadline).await
     }
 
     async fn dry_run(&self, mutation: &Mutation, ctx: &ExecCtx) -> DryRunAnswer {
+        if let Mutation::TerminateDb { .. } = mutation {
+            let deadline = Instant::now() + EXECUTOR_TIMEOUT;
+            return match self.run_db(mutation, deadline, false).await {
+                Ok(n) => DryRunAnswer {
+                    http_status: None,
+                    status_reason: None,
+                    causes: vec![],
+                    would_select: Some(n),
+                },
+                Err(f) => f.dry_run(),
+            };
+        }
         let write = match self.build_write(mutation, true) {
             Ok(w) => w,
             Err(ExecResult::Error { status_reason, .. }) => {
@@ -944,7 +980,36 @@ impl Cluster for KubeCluster {
         observe::sample_of(self.snapshot(&req).await)
     }
 
+    async fn sample_database(
+        &self,
+        mutation: &Mutation,
+    ) -> Result<Option<HealthSnapshot>, ClusterError> {
+        let Mutation::TerminateDb {
+            namespace,
+            pod,
+            pod_uid,
+            db,
+            ..
+        } = mutation
+        else {
+            return Err(ClusterError::Api("not a database mutation".into()));
+        };
+        let deadline = Instant::now() + SNAPSHOT_TIMEOUT;
+        let ip = match self.read_db_pod(namespace, pod, deadline).await {
+            Err(crate::postgres::DbFailure::PodChanged) => return Ok(None),
+            Err(crate::postgres::DbFailure::ConnectTimeout) => return Err(ClusterError::Timeout),
+            Err(f) => return Err(ClusterError::Api(f.code().to_string())),
+            Ok((uid, _)) if uid != *pod_uid => return Ok(None),
+            Ok((_, None)) => return Ok(None),
+            Ok((_, Some(ip))) => ip,
+        };
+        observe::database_sample(&self.measure_db(db, &ip).await).map(Some)
+    }
+
     async fn observe_interrupted(&self, mutation: &Mutation) -> Option<Value> {
+        if let Mutation::TerminateDb { .. } = mutation {
+            return Some(observe::database_unobservable());
+        }
         match observe::target_of(mutation)? {
             ObserveTarget::Workload(t) => Some(self.observe_workload(mutation, t).await),
             ObserveTarget::Pod { namespace, name } => {
@@ -1021,6 +1086,117 @@ impl Cluster for KubeCluster {
         }
     }
 }
+
+/// terminate_db_connections over the PostgreSQL protocol ([`crate::postgres`]).
+impl KubeCluster {
+    /// The pod's UID and IP as the API server has them now; `PodChanged` when it is gone.
+    async fn read_db_pod(
+        &self,
+        ns: &str,
+        name: &str,
+        deadline: Instant,
+    ) -> Result<(String, Option<String>), crate::postgres::DbFailure> {
+        use crate::postgres::DbFailure;
+        if !wire::valid_namespace(ns) || !wire::valid_name(name) {
+            return Err(DbFailure::InvalidSelection);
+        }
+        let path = format!("{}/{name}", wire::collection("v1", Some(ns), "pods"));
+        match tokio::time::timeout_at(deadline, self.get::<Pod>(&path, "pods")).await {
+            Err(_) => Err(DbFailure::ConnectTimeout),
+            Ok(Err(_)) => Err(DbFailure::ConnectFailed),
+            Ok(Ok(None)) => Err(DbFailure::PodChanged),
+            Ok(Ok(Some(p))) if p.metadata.deletion_timestamp.is_some() => {
+                Err(DbFailure::PodChanged)
+            }
+            Ok(Ok(Some(p))) => Ok((
+                p.metadata.uid.unwrap_or_default(),
+                p.status.and_then(|s| s.pod_ip),
+            )),
+        }
+    }
+
+    /// Connect to the database at `ip` and authenticate, before `deadline`.
+    async fn db_session(
+        &self,
+        db: &guard_core::policy::Database,
+        ip: &str,
+        deadline: Instant,
+    ) -> Result<crate::postgres::Session, crate::postgres::DbFailure> {
+        use crate::postgres::{self, DbFailure};
+        let creds = postgres::read_credentials(&self.db_credentials_dir, db)?;
+        let port = u16::try_from(db.port).map_err(|_| DbFailure::ConnectFailed)?;
+        let ip: std::net::IpAddr = ip.parse().map_err(|_| DbFailure::ConnectFailed)?;
+        let addr = std::net::SocketAddr::new(ip, port);
+        tokio::time::timeout_at(deadline, postgres::connect(addr, db, &creds))
+            .await
+            .map_err(|_| DbFailure::ConnectTimeout)?
+    }
+
+    /// The measurement a snapshot carries: client backends and `max_connections`, within a part of
+    /// the snapshot timeout.
+    async fn measure_db(
+        &self,
+        db: &guard_core::policy::Database,
+        ip: &str,
+    ) -> guard_core::snapshot::DbRead {
+        use guard_core::snapshot::DbRead;
+        let deadline = Instant::now() + DB_MEASURE_TIMEOUT;
+        let measured = async {
+            let session = self.db_session(db, ip, deadline).await?;
+            tokio::time::timeout_at(deadline, session.measure())
+                .await
+                .map_err(|_| crate::postgres::DbFailure::Timeout)?
+        };
+        match measured.await {
+            Ok((connections, max_connections)) => DbRead::Measured {
+                connections,
+                max_connections,
+            },
+            Err(f) => DbRead::Unmeasured {
+                reason: f.code().to_string(),
+            },
+        }
+    }
+
+    /// Check the pod pins, connect, then terminate the selection (`apply`) or count it (dry run).
+    async fn run_db(
+        &self,
+        m: &Mutation,
+        deadline: Instant,
+        apply: bool,
+    ) -> Result<i64, crate::postgres::DbFailure> {
+        use crate::postgres::{DbFailure, Selection};
+        let Mutation::TerminateDb {
+            namespace,
+            pod,
+            pod_uid,
+            pod_ip,
+            db,
+            params,
+        } = m
+        else {
+            return Err(DbFailure::InvalidSelection);
+        };
+        if db.namespace != *namespace || db.pod != *pod {
+            return Err(DbFailure::InvalidSelection);
+        }
+        let selection = Selection::new(db, params).map_err(|_| DbFailure::InvalidSelection)?;
+        let (uid, ip) = self.read_db_pod(namespace, pod, deadline).await?;
+        if uid != *pod_uid || ip.as_deref() != Some(pod_ip.as_str()) {
+            return Err(DbFailure::PodChanged);
+        }
+        let session = self.db_session(db, pod_ip, deadline).await?;
+        let sent = if apply {
+            tokio::time::timeout_at(deadline, session.terminate(&selection)).await
+        } else {
+            tokio::time::timeout_at(deadline, session.count(&selection)).await
+        };
+        sent.map_err(|_| DbFailure::Timeout)?
+    }
+}
+
+/// The share of [`SNAPSHOT_TIMEOUT`] a database measurement may take.
+const DB_MEASURE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The `guard-anchor` ConfigMap; its protocol lives in [`crate::anchor`].
 pub use crate::anchor::ConfigMapAnchor;
