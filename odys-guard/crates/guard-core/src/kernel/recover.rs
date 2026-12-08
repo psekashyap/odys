@@ -39,6 +39,17 @@ impl Kernel {
         )
     }
 
+    /// Close a compensation that was received but never started (recovery decided not to run it).
+    /// Its original closes with it.
+    pub fn compensation_interrupted(
+        &self,
+        comp_id: &str,
+        why: &str,
+        now: UnixMillis,
+    ) -> RecordBody {
+        self.interrupted(comp_id, why, self.t(now))
+    }
+
     /// What start-up must do after replay (DESIGN.md section 11).
     pub fn recover(&self, now: UnixMillis) -> RecoveryPlan {
         let t = self.t(now);
@@ -60,6 +71,24 @@ impl Kernel {
                 // Died while evaluating, or between an automatic decision and its commit: an auto-tier
                 // action is never committed at recovery.
                 Step::Received | Step::Allowed => {
+                    // A compensation that was received but never started: its original keeps the
+                    // worsened outcome, so it is re-judged rather than dropped (DESIGN.md section 11).
+                    let orig = e
+                        .compensates
+                        .as_deref()
+                        .and_then(|o| self.state.actions.get(o));
+                    if let Some(o) = orig.filter(|o| {
+                        o.step == Step::Compensating && o.compensation_id.as_deref() == Some(id)
+                    }) {
+                        if o.compensation_deadline.is_some_and(|d| t < d) {
+                            plan.resume_compensation
+                                .push((o.id.clone(), id.to_string()));
+                        } else {
+                            plan.records.push(self.interrupted(id, "restart", t));
+                            plan.unresolved_worsened.push(o.id.clone());
+                        }
+                        continue;
+                    }
                     plan.records.push(self.interrupted(id, "restart", t));
                 }
                 Step::AwaitingApproval | Step::Approved if voided => {
@@ -110,9 +139,12 @@ impl Kernel {
                     }
                 }
                 Step::Compensating => {
-                    if e.compensation_id.is_none() && e.compensation_deadline.is_some_and(|d| t < d)
-                    {
-                        plan.rejudge_worsened.push(id.to_string());
+                    if e.compensation_id.is_none() {
+                        if e.compensation_deadline.is_some_and(|d| t < d) {
+                            plan.rejudge_worsened.push(id.to_string());
+                        } else {
+                            plan.unresolved_worsened.push(id.to_string());
+                        }
                     }
                 }
                 Step::Closed => {}

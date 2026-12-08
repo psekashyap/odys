@@ -139,6 +139,12 @@ pub struct RecoveryPlan {
     /// A `worsened` outcome without its compensation, inside the compensation window: re-judge from live
     /// state (two samples) before compensating.
     pub rejudge_worsened: Vec<String>,
+    /// A compensation received but not started, inside its window, as `(original, compensation)`:
+    /// re-judge the original from live state, then commit that compensation or close it with
+    /// [`Kernel::compensation_interrupted`].
+    pub resume_compensation: Vec<(String, String)>,
+    /// A `worsened` outcome left without a compensation whose window has passed: alert a human.
+    pub unresolved_worsened: Vec<String>,
 }
 
 /// Filters of `GET /v1/actions`.

@@ -464,3 +464,59 @@ fn the_approval_card_separates_verified_from_claimed_and_shows_live_gates() {
     assert_eq!(codes, vec![C::StopEngaged]);
     assert_eq!(s.k.verified_view("act_nope"), serde_json::Value::Null);
 }
+
+#[test]
+fn a_compensation_received_before_a_crash_is_rejudged_not_dropped() {
+    let mut s = Shell::new(policy());
+    let id = worsened_scale(&mut s);
+    let cid = s.new_id();
+    let b = s.k.compensation_received(&id, &cid, s.now);
+    s.write(b);
+    // Guard dies here, before the compensation's execution_started.
+    let k = Kernel::replay(&s.log, Some(s.log.last().unwrap().seq)).unwrap();
+    let plan = k.recover(s.now);
+    assert!(
+        plan.records.is_empty(),
+        "nothing is closed: {:?}",
+        plan.records
+    );
+    assert_eq!(plan.resume_compensation, vec![(id.clone(), cid.clone())]);
+    assert!(
+        k.outcome_plan(&id).is_some(),
+        "the original can be re-judged"
+    );
+    // Re-judged as worsened: the received compensation commits.
+    s.k = k;
+    let snap = well("checkout", 5, s.now.0);
+    let started = matches!(
+        s.k.commit_compensation(&cid, &snap, StopRead::Absent, &s.ctx()),
+        Committed::Start { .. }
+    );
+    assert!(started);
+}
+
+#[test]
+fn a_received_compensation_that_is_no_longer_needed_closes_both() {
+    let mut s = Shell::new(policy());
+    let id = worsened_scale(&mut s);
+    let cid = s.new_id();
+    let b = s.k.compensation_received(&id, &cid, s.now);
+    s.write(b);
+    let b =
+        s.k.compensation_interrupted(&cid, "not_worsened_after_restart", s.now);
+    s.write(b);
+    assert_eq!(s.codes(&cid), vec![C::Interrupted]);
+    assert!(s.k.recover(s.now).resume_compensation.is_empty());
+    assert!(s.k.recover(s.now).unresolved_worsened.is_empty());
+    s.assert_replay_matches();
+}
+
+#[test]
+fn a_worsened_outcome_past_its_window_is_raised_after_a_restart() {
+    let mut s = Shell::new(policy());
+    let id = worsened_scale(&mut s);
+    s.advance(24 * 3_600_000);
+    let plan = s.k.recover(s.now);
+    assert!(plan.rejudge_worsened.is_empty());
+    assert_eq!(plan.unresolved_worsened, vec![id]);
+}

@@ -35,7 +35,13 @@ impl Kernel {
         let e = self.state.actions.get(action_id)?;
         let watching = match e.step {
             Step::Verifying => true,
-            Step::Compensating => e.compensation_id.is_none(),
+            // Also while its compensation was received but has not started (recovery re-judges).
+            Step::Compensating => e.compensation_id.as_ref().is_none_or(|c| {
+                self.state
+                    .actions
+                    .get(c)
+                    .is_some_and(|ce| matches!(ce.step, Step::Received | Step::Allowed))
+            }),
             _ => false,
         };
         if !watching {
