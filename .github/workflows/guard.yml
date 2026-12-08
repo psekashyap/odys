@@ -164,18 +164,16 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
-      - name: Create the kind cluster
-        run: tests/e2e/scripts/kind-up.sh
-      - name: Build the image and load it into kind
-        run: tests/e2e/scripts/build-load.sh
-      - name: Install Guard and the demo namespace
-        run: tests/e2e/scripts/install.sh
       - name: End-to-end and red-team tests
+        # One step: e2e-up.sh starts the port-forwards the tests use (cluster, image, workloads, Guard,
+        # tokens, tests/e2e/out/e2e.env); --no-fail-fast so both suites always run.
         run: |
+          cargo build --locked -p guard
+          tests/e2e/scripts/e2e-up.sh
           set -a
-          . tests/e2e/out/env
+          . tests/e2e/out/e2e.env
           set +a
-          GUARD_E2E=1 cargo test --locked -p guard-e2e -- --test-threads=1
+          cargo test --locked -p guard-e2e --no-fail-fast -- --test-threads=1
       - name: Collect the audit log and logs
         if: always()
         run: tests/e2e/scripts/collect.sh
