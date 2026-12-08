@@ -15,6 +15,22 @@ pub struct SnapshotRequest {
     pub with_history: bool,
     /// The GitOps markers to look for (from the policy).
     pub gitops: GitopsDetect,
+    /// terminate_db_connections: the registered database the target pod runs, to be measured over
+    /// the PostgreSQL protocol (DESIGN.md section 9). `None` for every other action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<crate::policy::Database>,
+}
+
+impl SnapshotRequest {
+    /// Whether the target is the pod of the registered database to measure: that pod is read without
+    /// resolving its owner (terminate_db_connections acts on sessions, not on the controller).
+    pub fn targets_database(&self) -> bool {
+        let t = &self.target;
+        t.kind == crate::action::TargetKind::Pod
+            && self.database.as_ref().is_some_and(|d| {
+                Some(d.namespace.as_str()) == t.namespace.as_deref() && d.pod == t.name
+            })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -213,6 +229,26 @@ pub struct PodFacts {
     pub owner_facts: Option<Box<WorkloadFacts>>,
     /// Every budget whose selector matches the pod.
     pub pdbs: Vec<PdbFacts>,
+    /// terminate_db_connections: what Guard measured on the database the pod runs. `None` when the
+    /// snapshot was not asked to measure it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db: Option<DbRead>,
+}
+
+/// A measurement of a registered PostgreSQL instance, taken by Guard itself over the PostgreSQL
+/// protocol: client backends (Guard's own connection excluded) and the `max_connections` setting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum DbRead {
+    Measured {
+        connections: i64,
+        max_connections: i64,
+    },
+    /// Guard could not measure. `reason` is one of Guard's own codes (`unreachable`, `timeout`,
+    /// `credentials_unreadable`, `tls_refused`, `tls_verification_failed`, `tls_failed`,
+    /// `password_method_refused`, `guard_role_superuser`, `too_many_connections`, `rejected`,
+    /// `broken`; API.md section 6), never text the server sent.
+    Unmeasured { reason: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

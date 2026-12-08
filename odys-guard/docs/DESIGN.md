@@ -795,7 +795,7 @@ query string other than the validated namespace and name.
 | rollback | JSON Patch replacing the Deployment's `/spec/template` with the pod template of the destination ReplicaSet (without the `pod-template-hash` label) | `test` on UID and generation; the current revision and the destination template hash are re-checked at commit, before the patch is built |
 | delete_pod | create an Eviction for the pod (or delete it, when `evict: false`) | `preconditions.uid` |
 | cordon / uncordon | patch `spec.unschedulable`, and add or remove Guard's cordon annotation (`guard.odys.dev/cordoned-by`, value the action id) | UID and current value: by `test` if it can be used on nodes, otherwise by `resourceVersion` (below) |
-| terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: select backends, then `pg_terminate_backend` for each | the pod UID and IP read at commit |
+| terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: one statement that selects the backends and calls `pg_terminate_backend` on each | the pod UID and IP read at commit, read again just before connecting; the `databases` entry is copied into the recorded mutation, so a policy change cannot redirect a started execution |
 
 **Pins.** The pin is enforced by the API server, not only checked beforehand. Every workload write is a
 JSON Patch whose first operations are `test` on `/metadata/uid` and `/metadata/generation`, with the
@@ -839,6 +839,9 @@ those too, the `outcome` field is present for `executed` actions and for `failed
 `execution_timeout` or `execution_indeterminate`. `terminate_db_connections` uses the same codes
 (API.md section 8): a PostgreSQL error answer is `execution_error` with `rejected`, no answer is
 `execution_timeout`, and a connection lost after a statement was sent is `execution_indeterminate`.
+A failure before any statement is sent (credentials, connection, TLS, a refused password method) is
+`execution_error` with `unreachable`, and a pod whose UID or IP changed is `conflict`; `detail.status_reason`
+names the cause.
 
 **Attempts.** One action, one mutation. The executor repeats a request in one case only: a write pinned
 by `resourceVersion` that the API server answers with 409. That is a definite non-application, so Guard
@@ -908,7 +911,21 @@ Per action:
   roles' sessions in `pg_stat_activity` are null and the `state` and `min_duration_seconds` filters
   could not work. Guard selects only pid, user, database, state and timestamps, and never reads or
   stores the `query` column. SECURITY.md section 4
-  states what those two roles can reach beyond this.
+  states what those two roles can reach beyond this. Each measurement and execution opens a connection,
+  so on PostgreSQL 16+ the role should also hold `pg_use_reserved_connections` with
+  `reserved_connections` set: a role without a reserved slot is refused (53300) on a full instance, and
+  Guard reports `too_many_connections` instead of acting. The termination is prepared before it is
+  executed, so a database error before it starts is `rejected` and one while it runs is
+  `execution_indeterminate`.
+  Guard performs the `SSLRequest` and the TLS handshake itself (rustls, certificates checked against
+  `ca.crt` and `server_name`) and hands the PostgreSQL client a stream that reads every authentication
+  request first: anything but SCRAM, including a login that asks for no password, ends the connection
+  before the client can answer. After login Guard checks that its role is not a superuser. Every
+  statement runs under a 10 s `statement_timeout`; the measurement has a 3 s budget inside the 5 s
+  snapshot. The selection is one fixed SQL text with six bound parameters (protected users, database,
+  user, states, minimum seconds, limit); it excludes non-client backends, Guard's own pid and role,
+  superusers and protected users, orders by `state_change` then pid, and terminates in the same
+  statement. PostgreSQL 12 or later.
 
 Other rules:
 
@@ -970,6 +987,10 @@ does not support.
 | delete_pod | the pod is unmanaged (owned by a Job, by anything else that is not an owning workload of section 8, or by nothing) and `actions.delete_pod.unmanaged_pods` is `deny`, the default | `unmanaged_pod` |
 | cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
 | terminate_db_connections | connections measured by Guard are below the saturation threshold | `target_healthy` |
+
+The snapshot of a `terminate_db_connections` target reads the registered pod (UID, IP) without resolving
+its owner and without its budgets: the action ends sessions, not the pod, so a database run by an
+operator's custom kind, or one whose owner cannot be read, is measured and acted on like any other.
 
 The `rollout_in_progress` rows apply while `rollout.suppress` is on, the default (POLICY.md section 13),
 and `control_plane_node` while `nodes.allow_control_plane` is `false`, the default.
@@ -1043,7 +1064,15 @@ Two consecutive samples are required so a pod that happened to be restarting at 
 flip the verdict. `unknown` never triggers a compensation.
 
 For `cordon` and `uncordon` the tuple is built from the node's conditions; for
-`terminate_db_connections` it is the connection count against the threshold.
+`terminate_db_connections` it is one value, whether the connection count is at or above the saturation
+threshold of the entry recorded in the started mutation (`db_threshold`); the count itself does not
+enter it. Guard acts only on a saturated database, so its verdict is `improved` when the last two
+samples are below the threshold and `no_change` otherwise: a purge that leaves the database saturated
+has not helped, and a calm database whose pool reconnects a few sessions has not got worse. Its
+samples are taken on the database recorded in the started mutation (a pod that is gone or replaced
+samples as gone), and
+`terminate_db_connections` has no compensation. Recovery records an interrupted one as not observable:
+a terminated session leaves nothing Guard can read.
 
 **On `worsened`.** Guard appends the `outcome` record, raises an alert through the notifier (event
 `outcome_worsened`) and a Kubernetes Event, and, when `compensate: auto` and the action has an inverse,
@@ -1520,7 +1549,7 @@ is written.
 | serialisation | serde, with serde_json |
 | policy file (YAML) | serde-saphyr, at the major version kube depends on (2.x today) |
 | hashing, HMAC | sha2 0.11, hmac 0.13 |
-| PostgreSQL | tokio-postgres 0.7 with tokio-postgres-rustls 0.14 |
+| PostgreSQL | tokio-postgres 0.7 (no default features) over tokio-rustls 0.26; Guard runs TLS itself so it can read the authentication exchange (section 8) |
 | TLS | rustls with the `ring` provider only |
 | HTTP client (CLI, `guard mcp` bridge, notifier) and TLS acceptor for `listen.agent_tls` | to be chosen at checkpoint (c) from what kube already brings (hyper, hyper-rustls, tokio-rustls); public roots from the image's `ca-certificates`; not part of the research build |
 
@@ -1765,6 +1794,19 @@ anchor-before-execute (an approval refused while the anchor cannot be written, a
 when the `execution_started` anchor write is refused after the approval was anchored), a rolled-back
 volume, a torn tail, a forged approval and an unreadable anchor.
 The chart default stays `none` until the full kind run passes with the anchor (safety valve, below).
+
+Lane D status (`terminate_db_connections`): built end to end behind
+`experimental.terminate_db_connections`, which stays off by default (POLICY.md section 21). The
+PostgreSQL client and selection are in `crates/guard-kube/src/postgres.rs`; the checks in
+`crates/guard-core/src/preconditions/database.rs`. `tests/e2e/tests/lane_db.rs` runs against PostgreSQL 17
+on kind (`tests/e2e/fixtures/postgres.yaml`): an unregistered pod and an oversized purge refused, MD5 and
+a wrong `server_name` refused before anything is sent, a calm database left alone, a dry run that counts,
+an approved purge that terminates only the selected sessions (the protected and superuser sessions are
+the oldest, so only the SQL's exclusions keep them out), an `improved` outcome measured on the database,
+a full instance purged through Guard's reserved slot with its approval pending across a Guard restart,
+and no `pods/exec` permission. An execution interrupted by a restart, and failures at execution, are
+covered on the fake cluster (`crates/guard-server/tests/engine_database.rs`) and against a scripted
+PostgreSQL server (`crates/guard-kube/tests/postgres.rs`), not on kind.
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 

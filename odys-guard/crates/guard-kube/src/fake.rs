@@ -126,7 +126,24 @@ pub struct FakeState {
     pub dry_runs: Vec<(Mutation, DryRunAnswer)>,
     pub events: Vec<FakeEvent>,
     pub self_check: SelfCheckReport,
+    /// PostgreSQL instances, each in one pod (terminate_db_connections).
+    pub databases: Vec<FakeDb>,
+    /// Snapshots that measured a database (each is a connection the real reader would open).
+    pub db_measurements: u32,
     next_uid: u64,
+}
+
+/// A PostgreSQL instance in a pod: its sessions and how it answers Guard.
+#[derive(Clone, Debug)]
+pub struct FakeDb {
+    pub namespace: String,
+    pub pod: String,
+    pub max_connections: i64,
+    /// Guard's role on this server (`current_user`).
+    pub guard_user: String,
+    pub backends: Vec<crate::postgres::Backend>,
+    /// When set, connecting fails this way (TLS, password method, ...); nothing is sent.
+    pub refuse: Option<crate::postgres::DbFailure>,
 }
 
 impl Default for FakeState {
@@ -150,6 +167,8 @@ impl Default for FakeState {
             dry_runs: Vec::new(),
             events: Vec::new(),
             self_check: SelfCheckReport::default(),
+            databases: Vec::new(),
+            db_measurements: 0,
             next_uid: 0,
         }
     }
@@ -341,6 +360,95 @@ impl FakeState {
         self.regenerate_template_pods(namespace, name, true, nodes, PodProblems::default());
         self.age_pods_of(namespace, name);
         uid
+    }
+
+    /// A PostgreSQL StatefulSet `name` with one pod and no sessions; returns the pod's name.
+    pub fn add_database(&mut self, namespace: &str, name: &str, max_connections: i64) -> String {
+        self.add_statefulset(namespace, name, 1);
+        let pod = format!("{name}-0");
+        self.databases.push(FakeDb {
+            namespace: namespace.to_string(),
+            pod: pod.clone(),
+            max_connections,
+            guard_user: "guard".to_string(),
+            backends: Vec::new(),
+            refuse: None,
+        });
+        pod
+    }
+
+    pub fn database_mut(&mut self, namespace: &str, pod: &str) -> Option<&mut FakeDb> {
+        self.databases
+            .iter_mut()
+            .find(|d| d.namespace == namespace && d.pod == pod)
+    }
+
+    fn database(&self, namespace: &str, pod: &str) -> Option<&FakeDb> {
+        self.databases
+            .iter()
+            .find(|d| d.namespace == namespace && d.pod == pod)
+    }
+
+    /// What Guard would measure on the database in this pod.
+    fn measure(&self, namespace: &str, pod: &str) -> guard_core::snapshot::DbRead {
+        use guard_core::snapshot::DbRead;
+        match self.database(namespace, pod) {
+            None => DbRead::Unmeasured {
+                reason: crate::postgres::DbFailure::ConnectFailed.code().to_string(),
+            },
+            Some(FakeDb {
+                refuse: Some(f), ..
+            }) => DbRead::Unmeasured {
+                reason: f.code().to_string(),
+            },
+            Some(d) => DbRead::Measured {
+                connections: i64::try_from(d.backends.iter().filter(|b| b.client).count())
+                    .unwrap_or(i64::MAX),
+                max_connections: d.max_connections,
+            },
+        }
+    }
+
+    /// `terminate_db_connections`: the pod pins, the connection, then the selection (`apply`: the
+    /// termination). The number of backends selected.
+    fn terminate_db(
+        &mut self,
+        m: &Mutation,
+        apply: bool,
+    ) -> Result<i64, crate::postgres::DbFailure> {
+        use crate::postgres::{DbFailure, Selection};
+        let Mutation::TerminateDb {
+            namespace,
+            pod,
+            pod_uid,
+            pod_ip,
+            db,
+            params,
+        } = m
+        else {
+            return Err(DbFailure::InvalidSelection);
+        };
+        let same = self.pods.iter().any(|p| {
+            p.namespace == *namespace
+                && p.name == *pod
+                && p.uid == *pod_uid
+                && p.ip.as_deref() == Some(pod_ip.as_str())
+        });
+        if !same {
+            return Err(DbFailure::PodChanged);
+        }
+        let sel = Selection::new(db, params).map_err(|_| DbFailure::InvalidSelection)?;
+        let Some(d) = self.database_mut(namespace, pod) else {
+            return Err(DbFailure::ConnectFailed);
+        };
+        if let Some(f) = &d.refuse {
+            return Err(f.clone());
+        }
+        let picked = sel.pick(&d.backends, &d.guard_user);
+        if apply {
+            d.backends.retain(|b| !picked.contains(&b.pid));
+        }
+        Ok(i64::try_from(picked.len()).unwrap_or(i64::MAX))
     }
 
     pub fn statefulset_mut(&mut self, namespace: &str, name: &str) -> Option<&mut StatefulSetObs> {
@@ -763,9 +871,18 @@ impl FakeState {
                         },
                     };
                 }
+                Some(_) if req.targets_database() => self.db_pod_state(ns, &t.name, &req.gitops),
                 Some(_) => self.target_state(ns, t, req.with_history, &req.gitops),
             },
             other => Err(format!("{other} targets are not supported yet")),
+        };
+        // terminate_db_connections: measure the database the pod runs.
+        let target = match (target, &req.database) {
+            (Ok(TargetState::Pod(mut p)), Some(_)) => {
+                p.db = Some(self.measure(&p.namespace, &p.name));
+                Ok(TargetState::Pod(p))
+            }
+            (other, _) => other,
         };
         match target {
             Ok(target) => SnapshotResult::Complete {
@@ -781,6 +898,29 @@ impl FakeState {
             },
             Err(what) => SnapshotResult::Incomplete { what },
         }
+    }
+
+    /// The registered database pod as the real reader reads it: no owner resolution.
+    fn db_pod_state(
+        &self,
+        ns: &str,
+        name: &str,
+        gitops: &GitopsDetect,
+    ) -> Result<TargetState, String> {
+        let Some(pod) = self
+            .pods
+            .iter()
+            .find(|p| p.namespace == ns && p.name == name)
+        else {
+            return Ok(TargetState::Missing);
+        };
+        Ok(TargetState::Pod(Box::new(model::pod_facts(
+            pod,
+            &ResolvedOwner::Unmanaged,
+            None,
+            &[],
+            gitops,
+        )?)))
     }
 
     fn target_state(
@@ -1040,17 +1180,22 @@ impl FakeState {
                 }
                 Answer::Ok(201)
             }
-            Mutation::SetUnschedulable { .. } | Mutation::TerminateDb { .. } => Answer::Unsupported,
+            Mutation::TerminateDb { .. } => Answer::Db(self.terminate_db(m, apply)),
+            Mutation::SetUnschedulable { .. } => Answer::Unsupported,
         }
     }
 
     fn observe(&self, m: &Mutation) -> Option<Value> {
+        if let Mutation::TerminateDb { .. } = m {
+            return Some(crate::observe::database_unobservable());
+        }
         match crate::observe::target_of(m)? {
             crate::observe::ObserveTarget::Workload(target) => {
                 let req = SnapshotRequest {
                     target,
                     with_history: false,
                     gitops: GitopsDetect::default(),
+                    database: None,
                 };
                 Some(crate::observe::describe(m, &self.build_snapshot(&req)))
             }
@@ -1075,6 +1220,8 @@ enum Answer {
     TestFailed,
     Status(u16, &'static str, Vec<&'static str>),
     Unsupported,
+    /// terminate_db_connections: the backends selected, or why nothing was done.
+    Db(Result<i64, crate::postgres::DbFailure>),
 }
 
 impl Answer {
@@ -1088,6 +1235,8 @@ impl Answer {
                 crate::results::from_status(code, Some(reason), &causes, false)
             }
             Answer::Unsupported => crate::results::unsupported(),
+            Answer::Db(Ok(_)) => ExecResult::Ok { attempts: 1 },
+            Answer::Db(Err(f)) => f.exec_result(),
         }
     }
     fn dry_run(self) -> DryRunAnswer {
@@ -1116,6 +1265,13 @@ impl Answer {
                 causes: vec![],
                 would_select: None,
             },
+            Answer::Db(Ok(n)) => DryRunAnswer {
+                http_status: None,
+                status_reason: None,
+                causes: vec![],
+                would_select: Some(n),
+            },
+            Answer::Db(Err(f)) => f.dry_run(),
         }
     }
 }
@@ -1216,15 +1372,25 @@ impl Cluster for FakeCluster {
     }
 
     async fn snapshot(&self, req: &SnapshotRequest) -> SnapshotResult {
+        let build = |st: &mut FakeState| {
+            let r = st.build_snapshot(req);
+            if let SnapshotResult::Complete { snapshot } = &r
+                && let TargetState::Pod(p) = &snapshot.target
+                && p.db.is_some()
+            {
+                st.db_measurements += 1;
+            }
+            r
+        };
         match self.fault(FakeOp::Snapshot) {
-            None => self.st().build_snapshot(req),
+            None => build(&mut self.st()),
             Some(Fault::Slow(d)) => {
                 if slow(d, SNAPSHOT_TIMEOUT).await {
                     SnapshotResult::Incomplete {
                         what: crate::observe::SNAPSHOT_TIMED_OUT.to_string(),
                     }
                 } else {
-                    self.st().build_snapshot(req)
+                    build(&mut self.st())
                 }
             }
             Some(f) => SnapshotResult::Incomplete {
@@ -1372,8 +1538,48 @@ impl Cluster for FakeCluster {
             target: target.clone(),
             with_history: false,
             gitops: GitopsDetect::default(),
+            database: None,
         };
         crate::observe::sample_of(st.build_snapshot(&req))
+    }
+
+    async fn sample_database(
+        &self,
+        mutation: &Mutation,
+    ) -> Result<Option<HealthSnapshot>, ClusterError> {
+        match self.fault(FakeOp::Sample) {
+            None => {}
+            Some(Fault::Slow(d)) => {
+                if slow(d, SNAPSHOT_TIMEOUT).await {
+                    return Err(ClusterError::Timeout);
+                }
+            }
+            Some(Fault::Timeout | Fault::TimeoutLanded) => return Err(ClusterError::Timeout),
+            Some(f) => return Err(ClusterError::Api(read_fault_text(&f))),
+        }
+        let Mutation::TerminateDb {
+            namespace,
+            pod,
+            pod_uid,
+            db,
+            ..
+        } = mutation
+        else {
+            return Err(ClusterError::Api("not a database mutation".into()));
+        };
+        let mut st = self.st();
+        *st.samples
+            .entry(format!("{namespace}/Pod/{pod}"))
+            .or_insert(0) += 1;
+        let present = st
+            .pods
+            .iter()
+            .any(|p| p.namespace == *namespace && p.name == *pod && p.uid == *pod_uid);
+        if !present {
+            return Ok(None);
+        }
+        crate::observe::database_sample(&st.measure(namespace, pod), db.saturation_percent)
+            .map(Some)
     }
 
     async fn observe_interrupted(&self, mutation: &Mutation) -> Option<Value> {

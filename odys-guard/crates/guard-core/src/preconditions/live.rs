@@ -96,6 +96,12 @@ pub(super) fn live_checks(
         (TargetState::Pod(p), Params::DeletePod { .. }) => {
             delete_pod(policy, p, evidence, now, &mut f, &mut facts)
         }
+        (
+            TargetState::Pod(p),
+            Params::TerminateDbConnections {
+                max_connections, ..
+            },
+        ) => super::database::live(policy, p, *max_connections, evidence, &mut f, &mut facts),
         _ => f.block.push(unknown(
             "snapshot_mismatch",
             "the snapshot does not describe a target of this action",

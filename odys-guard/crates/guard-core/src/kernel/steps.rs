@@ -412,13 +412,13 @@ impl Kernel {
             "causes": answer.causes,
             "would_select": answer.would_select,
         });
-        let mut reasons = vec![
-            reason(
-                C::DryRun,
-                "dry run: the change was sent with dryRun=All and not applied",
-            )
-            .detail(detail.clone()),
-        ];
+        // terminate_db_connections has no server-side dry run: Guard ran its selection only.
+        let message = if answer.would_select.is_some() {
+            "dry run: Guard ran its selection of backends and terminated nothing"
+        } else {
+            "dry run: the change was sent with dryRun=All and not applied"
+        };
+        let mut reasons = vec![reason(C::DryRun, message).detail(detail.clone())];
         if let Some(e) = e {
             reasons.extend(e.reasons.iter().cloned());
         }
@@ -749,7 +749,7 @@ impl Kernel {
         }
         let common = policy.common(*name);
         let namespace = key.namespace().map(str::to_string);
-        let before = crate::health::outcome_baseline(&s.target)
+        let before = crate::health::outcome_baseline(&s.target, mutation.database())
             .map(|h| to_value(&h))
             .unwrap_or(Value::Null);
         let data = p::ExecutionStarted {
@@ -1100,7 +1100,7 @@ impl Kernel {
         };
         let key = orig.target_key.clone().unwrap_or_else(|| target.key());
         let common = policy.common(comp_action);
-        let before = crate::health::outcome_baseline(&s.target)
+        let before = crate::health::outcome_baseline(&s.target, mutation.database())
             .map(|h| to_value(&h))
             .unwrap_or(Value::Null);
         let data = p::ExecutionStarted {
@@ -1416,10 +1416,18 @@ impl Kernel {
                 })
                 .collect(),
         };
+        // terminate_db_connections measures the registered database the pod runs (DESIGN.md section 9).
+        let database = match (name, target.namespace.as_deref()) {
+            (ActionName::TerminateDbConnections, Some(ns)) => {
+                policy.database_for_pod(ns, &target.name).cloned()
+            }
+            _ => None,
+        };
         Some(SnapshotRequest {
             target: target.clone(),
             with_history: *name == ActionName::Rollback,
             gitops,
+            database,
         })
     }
 

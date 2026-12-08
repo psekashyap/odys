@@ -235,9 +235,12 @@ fn a_managed_pods_outcome_baseline_is_its_owner() {
     let owner = p.owner_facts.as_deref().cloned().expect("managed pod");
     let t = TargetState::Pod(Box::new(p));
     assert_eq!(
-        guard_core::health::outcome_baseline(&t),
+        guard_core::health::outcome_baseline(&t, None),
         Some(workload_snapshot(&owner))
     );
     let w = TargetState::Workload(Box::new(owner.clone()));
-    assert_eq!(guard_core::health::outcome_baseline(&w), snapshot_of(&w));
+    assert_eq!(
+        guard_core::health::outcome_baseline(&w, None),
+        snapshot_of(&w)
+    );
 }

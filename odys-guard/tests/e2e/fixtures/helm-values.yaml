@@ -8,6 +8,10 @@ server:
   extraMcpAllowedHosts: ["127.0.0.1", "localhost"]
   # Every suite runs with the in-cluster anchor (DESIGN.md section 7); tests/lane_a.rs tests it.
   auditAnchor: configmap
+# The Secret scripts/postgres.sh creates for the `databases` entries of the policy below.
+databaseCredentials:
+  - name: pg
+    existingSecret: pg-guard-db
 admission:
   validationActions: [Deny]
 policy:
@@ -51,6 +55,29 @@ policy:
   outcome:
     window: 30s
     compensate: auto
+  databases:
+    - name: pg
+      namespace: guard-e2e
+      pod: pg-0
+      port: 5432
+      credentials: pg
+      tls: require
+      server_name: pg.guard-e2e.svc
+      saturation_percent: 50
+      max_terminate: 10
+      protected_users: [keeper]
+    - name: pg-md5
+      namespace: guard-e2e
+      pod: pg-1
+      credentials: pg
+      tls: require
+      server_name: pg.guard-e2e.svc
+    - name: pg-wrong-name
+      namespace: guard-e2e
+      pod: pg-2
+      credentials: pg
+      tls: require
+      server_name: wrong.guard-e2e.svc
   actions:
     restart:
       tier: auto
@@ -74,5 +101,10 @@ policy:
       when_healthy: block
       cooldown: 45s
       budget: { capacity: 100, refill_every: 10s }
+    terminate_db_connections:
+      cooldown: 45s
+      budget: { capacity: 100, refill_every: 10s }
+      outcome: { window: 30s }
   experimental:
     statefulset_daemonset: true
+    terminate_db_connections: true

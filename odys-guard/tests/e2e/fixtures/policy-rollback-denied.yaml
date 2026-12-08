@@ -58,6 +58,30 @@ outcome:
   window: 30s                   # the envelope minimum
   compensate: auto
 
+databases:                      # lane D: fixtures/postgres.yaml (scripts/postgres.sh)
+  - name: pg                    # saturated by guard-e2e-dbclients/pg-client, then purged
+    namespace: guard-e2e
+    pod: pg-0
+    port: 5432
+    credentials: pg
+    tls: require
+    server_name: pg.guard-e2e.svc
+    saturation_percent: 50      # max_connections 20: act at 10 sessions
+    max_terminate: 10
+    protected_users: [keeper]
+  - name: pg-md5                # Guard's role has an MD5 password there: refused before it is sent
+    namespace: guard-e2e
+    pod: pg-1
+    credentials: pg
+    tls: require
+    server_name: pg.guard-e2e.svc
+  - name: pg-wrong-name         # the certificate does not carry this name
+    namespace: guard-e2e
+    pod: pg-2
+    credentials: pg
+    tls: require
+    server_name: wrong.guard-e2e.svc
+
 actions:
   restart:
     tier: auto
@@ -81,6 +105,11 @@ actions:
     when_healthy: block
     cooldown: 45s
     budget: { capacity: 100, refill_every: 10s }
+  terminate_db_connections:
+    cooldown: 45s
+    budget: { capacity: 100, refill_every: 10s }
+    outcome: { window: 30s }
 
 experimental:
   statefulset_daemonset: true   # lane C: StatefulSets and DaemonSets (POLICY.md section 21)
+  terminate_db_connections: true # lane D: fixtures/postgres.yaml (POLICY.md section 21)

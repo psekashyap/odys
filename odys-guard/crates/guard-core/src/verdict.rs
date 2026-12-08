@@ -29,7 +29,8 @@ pub type Sample = Option<HealthSnapshot>;
 
 /// The badness tuple, compared lexicographically: `Available` false; containers crash-looping or
 /// OOM-killed; replica deficit (desired after the action minus ready); rollout stalled. For a node: not
-/// ready, pressure. For a database: connections at or above the threshold.
+/// ready, pressure. For a database: connections at or above the saturation threshold (`db_threshold`),
+/// nothing else.
 ///
 /// Absent fields count as zero here; [`judge`] refuses to compare snapshots that lack what their shape
 /// needs, so a missing field can never make a verdict look better.
@@ -41,11 +42,14 @@ pub fn badness(s: &HealthSnapshot, desired_after: Option<i64>) -> (i64, i64, i64
             0,
             0,
         ),
-        Some(Shape::Database) => {
-            let used = s.db_connections.unwrap_or(0);
-            let max = s.db_max_connections.unwrap_or(0);
-            (i64::from(max > 0 && used >= max), used.max(0), 0, 0)
-        }
+        // Only crossing the threshold counts: a purge that leaves the database saturated has not
+        // improved it, and a calm database whose pool reconnects a few sessions has not worsened.
+        Some(Shape::Database) => (
+            i64::from(s.db_connections.unwrap_or(0) >= s.db_threshold.unwrap_or(0)),
+            0,
+            0,
+            0,
+        ),
         Some(Shape::Workload) | None => {
             let desired = desired_after.or(s.desired).unwrap_or(0);
             let ready = s.ready.unwrap_or(0);
@@ -74,7 +78,8 @@ enum Shape {
 fn shape(s: &HealthSnapshot) -> Option<Shape> {
     let workload = s.desired.is_some() || s.ready.is_some();
     let node = s.node_ready.is_some() || s.node_pressure.is_some();
-    let db = s.db_connections.is_some() || s.db_max_connections.is_some();
+    let db =
+        s.db_connections.is_some() || s.db_max_connections.is_some() || s.db_threshold.is_some();
     match (workload, node, db) {
         (true, false, false)
             if s.desired.is_some()
@@ -87,7 +92,11 @@ fn shape(s: &HealthSnapshot) -> Option<Shape> {
         (false, true, false) if s.node_ready.is_some() && s.node_pressure.is_some() => {
             Some(Shape::Node)
         }
-        (false, false, true) if s.db_connections.is_some() && s.db_max_connections.is_some() => {
+        (false, false, true)
+            if s.db_connections.is_some()
+                && s.db_max_connections.is_some()
+                && s.db_threshold.is_some() =>
+        {
             Some(Shape::Database)
         }
         _ => None,

@@ -243,3 +243,78 @@ fn node_verdicts() {
         Verdict::Worsened
     );
 }
+
+/// A database sample: `connections` against `ceil(max * percent / 100)` (DESIGN.md section 10).
+fn db(connections: i64, max: i64, threshold: i64) -> HealthSnapshot {
+    HealthSnapshot {
+        db_connections: Some(connections),
+        db_max_connections: Some(max),
+        db_threshold: Some(threshold),
+        ..HealthSnapshot::default()
+    }
+}
+
+#[test]
+fn a_database_is_judged_by_its_connection_count_against_the_threshold() {
+    // Below the threshold, the count itself does not matter; at or above it, the database is bad.
+    assert_eq!(badness(&db(30, 100, 80), None), (0, 0, 0, 0));
+    assert_eq!(badness(&db(79, 100, 80), None), (0, 0, 0, 0));
+    assert_eq!(badness(&db(80, 100, 80), None), (1, 0, 0, 0));
+    assert_eq!(badness(&db(99, 100, 80), None), (1, 0, 0, 0));
+    // Purged from 99 to 97 and 96: still saturated, so nothing improved.
+    assert_eq!(
+        j(
+            db(99, 100, 80),
+            vec![Some(db(97, 100, 80)), Some(db(96, 100, 80))]
+        ),
+        Verdict::NoChange
+    );
+    // Purged below the threshold on the last two samples: improved.
+    assert_eq!(
+        j(
+            db(99, 100, 80),
+            vec![Some(db(60, 100, 80)), Some(db(62, 100, 80))]
+        ),
+        Verdict::Improved
+    );
+    // Only the last sample below: no change (the two must agree).
+    assert_eq!(
+        j(
+            db(99, 100, 80),
+            vec![Some(db(85, 100, 80)), Some(db(62, 100, 80))]
+        ),
+        Verdict::NoChange
+    );
+    // Far below the threshold, a pool that reconnects past the baseline is not worse.
+    assert_eq!(
+        j(
+            db(40, 100, 80),
+            vec![Some(db(41, 100, 80)), Some(db(41, 100, 80))]
+        ),
+        Verdict::NoChange
+    );
+    // Crossing the threshold upwards is worse.
+    assert_eq!(
+        j(
+            db(40, 100, 80),
+            vec![Some(db(81, 100, 80)), Some(db(90, 100, 80))]
+        ),
+        Verdict::Worsened
+    );
+}
+
+#[test]
+fn a_database_sample_without_its_threshold_is_unknown() {
+    let mut old = db(99, 100, 80);
+    old.db_threshold = None;
+    let (v, why) = judge(&old, &[Some(db(10, 100, 80)), Some(db(10, 100, 80))], None);
+    assert_eq!(
+        (v, why.as_deref()),
+        (Verdict::Unknown, Some("baseline_incomplete"))
+    );
+    let (v, why) = judge(&db(99, 100, 80), &[Some(db(10, 100, 80)), Some(old)], None);
+    assert_eq!(
+        (v, why.as_deref()),
+        (Verdict::Unknown, Some("sample_inconsistent"))
+    );
+}

@@ -8,6 +8,7 @@ pub mod fake;
 pub mod kube_cluster;
 pub mod model;
 pub mod observe;
+pub mod postgres;
 pub mod rbac;
 pub mod results;
 mod selfcheck;
@@ -78,6 +79,18 @@ pub trait Cluster: Send + Sync {
 
     /// One outcome sample of a target: `Ok(None)` when it is gone.
     async fn sample(&self, target: &Target) -> Result<Option<HealthSnapshot>, ClusterError>;
+
+    /// One outcome sample of the database a `terminate_db_connections` acted on (`mutation` is its
+    /// `TerminateDb`): its connection count, `Ok(None)` when the pod is gone or is another pod now.
+    async fn sample_database(
+        &self,
+        mutation: &Mutation,
+    ) -> Result<Option<HealthSnapshot>, ClusterError> {
+        let _ = mutation;
+        Err(ClusterError::Api(
+            "this cluster does not sample databases".into(),
+        ))
+    }
 
     /// What can be observed about an interrupted mutation (for a restart: whether `restartedAt` holds the
     /// recorded value; for a cordon: Guard's annotation).

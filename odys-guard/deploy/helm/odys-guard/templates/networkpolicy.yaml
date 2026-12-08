@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 # Ingress: the agent listener, from the agents' pods only (SECURITY.md section 9). Egress: DNS and the API
-# server, plus what networkPolicy.extraEgress adds.
+# server, each registered database (policy `databases`), plus what networkPolicy.extraEgress adds.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -39,6 +39,16 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+    {{- range ((.Values.policy).databases | default list) }}
+    # terminate_db_connections: the registered database's namespace and port.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .port | default 5432 }}
+    {{- end }}
     {{- with .Values.networkPolicy.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

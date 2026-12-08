@@ -130,6 +130,9 @@ pub(super) fn plan_mutation(
                 evict: policy.actions.delete_pod.evict,
             })
         }
+        Params::TerminateDbConnections { .. } => {
+            super::database::plan(policy, pod(snapshot)?, params)
+        }
         _ => Err(not_implemented_action(action)),
     }
 }

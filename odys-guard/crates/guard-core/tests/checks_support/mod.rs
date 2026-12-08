@@ -230,6 +230,7 @@ pub fn crashing_pod() -> PodFacts {
         },
         owner_facts: Some(Box::new(crashing_deploy())),
         pdbs: vec![pdb(Some(IntOrPercent::Int(1)), 1)],
+        db: None,
     }
 }
 

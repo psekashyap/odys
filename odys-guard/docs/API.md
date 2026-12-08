@@ -408,6 +408,25 @@ count Guard measures itself is above the policy threshold (`target_healthy` othe
 is not above `databases[].max_terminate` (`denied` with `param_out_of_bounds` otherwise). When more
 backends match than `max_connections`, Guard terminates at most that many, longest-running first. Guard's
 own connection, replication connections and superuser backends are never selected.
+Neither are the backends of Guard's own role or of `databases[].protected_users`. A backend's duration is
+the time since its last state change (`state_change`); ties go to the lower pid. Selection and termination
+are one statement, so the backends terminated are exactly those selected. Guard needs PostgreSQL 12 or
+later and will not act through a role that is a superuser. It measures the connection count (client
+backends other than its own) when the request is evaluated and again at commit; a measurement that fails
+is `blocked` with `precondition_unknown`, `detail.reason: db_unreadable` and `detail.db` naming the cause
+(`unreachable`, `timeout`, `credentials_unreadable`, `tls_refused`, `tls_verification_failed`,
+`tls_failed`, `password_method_refused`, `guard_role_superuser`, `too_many_connections`, `rejected`, or
+`broken` when the connection was lost after login). A dry run reports the count it would select in
+`detail.would_select`.
+
+Every measurement, dry run and termination opens a new connection, so Guard needs a free slot on the very
+instance it is asked to relieve. PostgreSQL refuses a non-superuser login once the instance is at
+`max_connections` minus its reserved slots (SQLSTATE 53300, `detail.db: too_many_connections`), and Guard
+will not use a superuser. On PostgreSQL 16 and later, make Guard's role a member of
+`pg_use_reserved_connections` and set `reserved_connections` to at least 1 (2 leaves room for a measurement
+and an execution at once); Guard can then act on an instance whose ordinary slots are all taken. On older
+versions, or without that, Guard cannot measure or act once the ordinary slots are full: the request is
+`blocked` with `precondition_unknown` and nothing is terminated.
 
 `pg_read_all_stats` is needed because, with `pg_signal_backend`
 alone, the `state` and timing columns of other roles' sessions in `pg_stat_activity` are null, and the
@@ -610,6 +629,16 @@ again; the outcome watcher establishes what happened and reports it in `outcome`
 `terminate_db_connections` talks to PostgreSQL, not to the API server, and uses the same codes: an error
 the database returns is `execution_error` with `detail.reason: rejected`, no answer in time is
 `execution_timeout`, and a connection lost after a statement was sent is `execution_indeterminate`.
+`detail.status_reason` names the cause in place of a Status reason. Before any statement is sent:
+`unreachable` with `CredentialsUnreadable`, `ConnectFailed`, `ConnectTimeout`, `TlsRefused`,
+`TlsVerificationFailed`, `TlsFailed`, `PasswordMethodRefused` or `TooManyConnections` (no connection slot
+for Guard's role, above), and `conflict` with `PodChanged` when the pod's UID or IP is no longer the one
+pinned at commit. `rejected` carries the SQLSTATE of an error before the termination statement started
+(when it was parsed and described), or `GuardRoleSuperuser`. An error the database returns once the
+statement has started is `execution_indeterminate`: `pg_terminate_backend` runs row by row, so the
+sessions before the failing row may already have been terminated. After a restart, an interrupted execution is recorded with
+`observed: {"target": "database", "observable": false}`: a terminated session leaves no trace Guard can
+read, so it is never retried.
 
 A `failed` action has started, so its budget tokens and its cooldown stand and its approval, if it had
 one, is spent, whichever of these codes it carries (section 10).
@@ -1166,7 +1195,8 @@ Rules the schema language cannot express, enforced by Guard:
         "node_pressure": { "type": "boolean" },
         "unschedulable": { "type": "boolean" },
         "db_connections": { "type": "integer", "minimum": 0 },
-        "db_max_connections": { "type": "integer", "minimum": 0 }
+        "db_max_connections": { "type": "integer", "minimum": 0 },
+        "db_threshold": { "type": "integer", "minimum": 0 }
       }
     }
   }
@@ -1177,7 +1207,10 @@ Clients must ignore fields they do not know and must treat an unknown reason cod
 
 A `HealthSnapshot` holds numbers, booleans and enumerations only. The replica, crash-loop, rollout and
 revision fields are present for a workload or a pod, the `node_*` fields and `unschedulable` for a Node,
-and the `db_*` fields for `terminate_db_connections`.
+and the `db_*` fields for `terminate_db_connections`: the client backends Guard measured, the server's
+`max_connections`, and `db_threshold`, the saturation threshold of the registry entry recorded in the
+started mutation (`ceil(db_max_connections * saturation_percent / 100)`), which the outcome verdict
+compares the count against.
 
 ### StatusResult
 

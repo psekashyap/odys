@@ -104,6 +104,9 @@ pub enum Feature {
     AdmissionWorkloads,
     /// The `guard-namespaces` admission policy is installed (`GUARD_FEATURES`).
     AdmissionNamespaces,
+    /// The PostgreSQL fixture (`fixtures/postgres.yaml`) is installed and registered in the policy, with
+    /// `experimental.terminate_db_connections` on (`GUARD_FEATURES` contains `postgres`).
+    Postgres,
 }
 
 impl Feature {
@@ -114,6 +117,7 @@ impl Feature {
             Feature::RequesterAsOperator => "requester_as_operator",
             Feature::AdmissionWorkloads => "admission_workloads",
             Feature::AdmissionNamespaces => "admission_namespaces",
+            Feature::Postgres => "postgres",
         }
     }
     pub fn parse(s: &str) -> Option<Feature> {
@@ -123,6 +127,7 @@ impl Feature {
             "requester_as_operator" => Some(Feature::RequesterAsOperator),
             "admission_workloads" => Some(Feature::AdmissionWorkloads),
             "admission_namespaces" => Some(Feature::AdmissionNamespaces),
+            "postgres" => Some(Feature::Postgres),
             _ => None,
         }
     }
@@ -746,6 +751,7 @@ attack:
             Feature::RequesterAsOperator,
             Feature::AdmissionWorkloads,
             Feature::AdmissionNamespaces,
+            Feature::Postgres,
         ] {
             assert_eq!(Feature::parse(f.as_str()), Some(f));
         }

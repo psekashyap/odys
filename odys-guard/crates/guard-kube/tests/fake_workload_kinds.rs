@@ -23,6 +23,7 @@ fn req(t: Target) -> SnapshotRequest {
         target: t,
         with_history: false,
         gitops: GitopsDetect::default(),
+        database: None,
     }
 }
 

@@ -113,19 +113,28 @@ a member of two predefined PostgreSQL roles, and each gives more than the action
 So the bound on `terminate_db_connections` is Guard's own selection of backends, built from the typed
 parameters and the policy and never from agent text, and the bound on what Guard reads is the column
 list in Guard's code. Neither is the database's permission system. The role is meant to have nothing
-else: no table privileges, `CONNECT` on one database. The `database` and `user` parameters must match an
-identifier pattern (API.md section 6) and reach PostgreSQL only as bound parameters, never as query
-text.
+else: no table privileges, `CONNECT` on one database. On PostgreSQL 16 and later it should also be a
+member of `pg_use_reserved_connections` (with `reserved_connections` set on the server), which gives it
+only a connection slot that ordinary roles cannot take; without it Guard cannot connect to a database
+whose slots are all taken, which is when the action is needed. The `database` and `user` parameters
+must match an identifier pattern (API.md section 6) and reach PostgreSQL only as bound parameters, never
+as query text.
 
 Guard connects over the PostgreSQL protocol and never uses `pods/exec`: RBAC grants exec as a whole, for
 any command in any container the rule covers. With `tls: require` (the default) Guard verifies the
 server certificate chain against a CA file mounted beside the credentials (`ca.crt` in the same
-directory) and the name in `databases[].server_name`; an entry with `require` and no CA file or no
-`server_name` is refused at load (POLICY.md section 3). The pod pin (UID and IP) does not authenticate
+directory) and the name in `databases[].server_name`; an entry with `require` and no `server_name` is
+refused at load, and Guard refuses to start while a registered entry's credential files or CA file are
+missing (POLICY.md section 3). The pod pin (UID and IP) does not authenticate
 the server; the certificate check does. `tls: disable` has to be written explicitly, logs a warning at
 load, and leaves that connection unencrypted and the server unauthenticated on the pod network. Guard
 authenticates with SCRAM-SHA-256 and refuses a clear-text or MD5 password request, with or without TLS,
-so a server that is not the database cannot have the password sent to it as such.
+so a server that is not the database cannot have the password sent to it as such. Guard runs the TLS
+handshake itself and reads each authentication request before its PostgreSQL client may answer it: only
+SCRAM goes on, and a server that lets Guard in without asking for a password is refused as well. Guard
+also refuses to act through a role that is a superuser. The chart mounts each credentials Secret
+read-only at `/etc/guard/db/<name>/` and opens egress from Guard to each registered database's
+namespace and port (the whole namespace on that port, not only the pod).
 
 ### Guard's Kubernetes permissions
 
@@ -818,7 +827,9 @@ Stated plainly, so nobody relies on Guard for these.
       someone, and `guard audit accept-loss` is run only after the loss is understood.
 - [ ] `guard audit verify` and `guard audit conform` run on a schedule, and their failure pages someone.
 - [ ] The database role Guard uses is a member of `pg_signal_backend` and `pg_read_all_stats` and has
-      nothing else: no table privileges, `CONNECT` on one database. No `databases` entry sets
+      nothing else: no table privileges, `CONNECT` on one database. On PostgreSQL 16 and later it is
+      also a member of `pg_use_reserved_connections` and the server sets `reserved_connections` to at
+      least 1, so Guard can still connect when the ordinary slots are full (API.md section 6). No `databases` entry sets
       `tls: disable` unless that instance really is plain-text and reachable only inside the cluster;
       every other entry has its CA file and `server_name`, and the role's password is stored as
       SCRAM-SHA-256.
