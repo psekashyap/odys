@@ -108,10 +108,18 @@ CLUSTERS_FILE = 'CLUSTERS.json'
 
 
 def scenario_ids():
-    """The scenarios `odys run` offers (planner.OFFERED), by code: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2. The code is
-    a scenario's identity in every record; what users see and type is its plain name (scenario_names)."""
+    """The scenarios `odys run --all` runs (planner.OFFERED), by code: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2. The code
+    is a scenario's identity in every record; what users see and type is its plain name (scenario_names)."""
     from . import planner
     return list(planner.OFFERED)
+
+
+def runnable_ids():
+    """Every scenario `odys run <NAME>` takes and `odys scenarios` lists (planner.RUNNABLE): the 14 of scenario_ids() and
+    the three healthy controls (HC-1..HC-3: healthy, healthy-harmless-deploy, healthy-traffic-surge), which run by name
+    only and never with --all."""
+    from . import planner
+    return list(planner.RUNNABLE)
 
 
 def cluster_name(index):
@@ -2662,10 +2670,10 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     else:
         # a plain name is taken for its code: the code is what the campaign record, the seed and the evidence carry
         scenarios = [scenario_names.resolve(x) or x for x in (scenarios or [])]
-    unknown = [x for x in (scenarios or []) if x not in planner.OFFERED]
+    unknown = [x for x in (scenarios or []) if x not in planner.RUNNABLE]
     if unknown or not scenarios:
         raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(
-            '%s (%s)' % (scenario_names.label(c), c) for c in planner.OFFERED)), 64)
+            '%s (%s)' % (scenario_names.label(c), c) for c in planner.RUNNABLE)), 64)
     if profile is not None and profile not in planner.RUN_PROFILES:
         raise LocalRefused('unknown profile %r (one of: %s)' % (profile, ', '.join(planner.RUN_PROFILES)), 64)
     if mode not in REMEDIATION_MODES or approve_high not in (None, 'auto'):

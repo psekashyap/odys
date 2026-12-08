@@ -141,6 +141,15 @@ def episode_metrics(out, cid, ep, scen):
     m = {'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'scored': bool(sc and se)}
     if not m['scored']:
         return m
+    if se.get('control'):
+        # a healthy control (no fault): every incident the Brain opened is a false one (factory/control_eval.py)
+        c = se['control'].get('counts') or {}
+        m.update(control=True, detection=None, delay_s=None, detected=False, top1_first=False, top1_any=False, action_correct=False,
+                 false_incident=bool(c.get('false_incidents_post_seal_sequence')),
+                 pre_fault_incident_decisions=c.get('false_incidents_post_seal_sequence', 0),
+                 false_actions=c.get('false_actions_post_seal_sequence', 0), decisions=c.get('decisions_post_seal_sequence', 0),
+                 verdict=sc.get('verdict'), reasons=sc.get('reasons'))
+        return m
     det = sc.get('detection') or {}
     decs = se.get('decisions') or []
     fault = [d for d in decs if d.get('phase') == 'FAULT_ACTIVE']
@@ -315,6 +324,8 @@ def _ts(s):
 def live_truth(psr, store, cid, ep):
     """{'onset', 'removed', 'targets', 'expected', 'source'} of one episode (scoring only; never a Brain input)."""
     se = _load(os.path.join(psr, cid, 'run', ep, 'eval-seq', 'SEQUENCE-EVALUATION.json'))
+    if se and se.get('control'):
+        return {'onset': None, 'removed': None, 'targets': [], 'expected': [], 'control': True, 'source': 'SEQUENCE-EVALUATION'}
     if se and (se.get('truth') or {}).get('onset_at'):
         tr = se['truth']
         exp = {(x.get('expected_action'), x.get('target')) for d in se.get('decisions') or []
@@ -337,6 +348,14 @@ def live_metrics(out, psr, store, cid, ep, scen):
     rp = _load(os.path.join(out, cid, 'live', ep, 'LIVE-REPLAY.json'))
     tr = live_truth(psr, store, cid, ep)
     m = {'campaign_id': cid, 'episode_id': ep, 'scenario': scen, 'scored': False, 'truth': tr}
+    if rp is not None and tr.get('control'):
+        # a healthy control: any live incident is a false one, any recommended action a false action
+        inc = [r for r in rp['decisions'] if r['incident']]
+        m.update(scored=True, control=True, decisions=len(rp['decisions']), incident_decisions=len(inc),
+                 opened_cutoff=inc[0]['cutoff'] if inc else None, delay_s=None, detected=False, false_incident=bool(inc),
+                 top1_first=False, top1_any=False, action_correct=False,
+                 false_actions=sum(1 for r in rp['decisions'] if r['outcome'] == 'RECOMMEND'), ticks=rp.get('ticks'))
+        return m
     if rp is None or tr['onset'] is None:
         return m
     on, rm = tr['onset'], tr['removed'] or float('inf')

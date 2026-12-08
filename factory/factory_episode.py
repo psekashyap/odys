@@ -62,6 +62,19 @@ def spec_route(spec, targets, scenario=None):
     admission judges, so the executed faults, services and parameters must be the spec's). 1 step: E2 (or E5 if asked);
     2 steps: E4 when the second starts `after` the first (causal chain, cause first), E3 when both start `at_s`."""
     steps = [st for st in (spec.get('steps') or []) if isinstance(st, dict)]
+    if not spec.get('steps') and isinstance(spec.get('control'), dict):
+        # a healthy control: no step, its exact executor token (E1/v15..17) bound by the spec, and no fault in the targets
+        c, token = spec['control'], spec.get('executor_scenario')
+        cs = family_inputs.CONTROL_SCENARIOS.get(token)
+        if not cs or c.get('executor_scenario') != token or c.get('kind') != cs['control']:
+            raise FactoryEpisodeRefused('the control spec names executor scenario %r / control %r, not one of %s' % (
+                token, c.get('kind'), sorted(family_inputs.CONTROL_SCENARIOS)))
+        if scenario not in (None, token):
+            raise FactoryEpisodeRefused('the control spec binds executor scenario %s, not %s' % (token, scenario))
+        if ((targets.get('episode') or {}).get('faults')) or {}:
+            raise FactoryEpisodeRefused('a healthy control binds no fault, the targets document names %s' % sorted(
+                targets['episode']['faults']))
+        return token, []
     if not 1 <= len(steps) <= 2 or len(steps) != len(spec.get('steps') or []):
         raise FactoryEpisodeRefused('FACTORY runs a spec of one or two steps, not %d' % len(spec.get('steps') or []))
     acts = []
