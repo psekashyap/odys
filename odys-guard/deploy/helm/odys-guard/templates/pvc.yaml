@@ -1,0 +1,19 @@
+# The audit log volume (DESIGN.md section 7). Kept on `helm uninstall`: the log is the record.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "odys-guard.fullname" . }}-audit
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ include "odys-guard.pvcSize" . }}

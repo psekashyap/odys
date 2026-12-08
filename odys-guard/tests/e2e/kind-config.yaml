@@ -1,0 +1,15 @@
+# kind cluster for the ODYS Guard end-to-end tests (node image kindest/node:v1.37.0, set by kind-up.sh).
+#
+# The two patches below are only needed on hosts that still run cgroup v1 or where a pod sandbox may not
+# lower oom_score_adj (some container-in-container sandboxes): without them kubeadm init fails there. On a
+# standard cgroup v2 host such as a GitHub runner they change nothing that the tests rely on.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+containerdConfigPatches:
+- |-
+  [plugins."io.containerd.cri.v1.runtime"]
+    restrict_oom_score_adj = true
+kubeadmConfigPatches:
+- |
+  kind: KubeletConfiguration
+  failCgroupV1: false

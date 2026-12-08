@@ -1,0 +1,84 @@
+{{- $fullname := include "odys-guard.fullname" . -}}
+{{- $policy := deepCopy .Values.policy -}}
+{{- $stop := dig "stop" "configmap" "" $policy -}}
+{{- if and $stop (ne $stop .Values.stop.configmap) -}}
+{{- fail (printf "policy.stop.configmap (%q) must name the chart's stop.configmap (%q)" $stop .Values.stop.configmap) -}}
+{{- end -}}
+{{- $_ := set $policy "stop" (merge (dict "configmap" .Values.stop.configmap) (default (dict) (get $policy "stop"))) -}}
+{{- $_ := include "odys-guard.allowedNamespaces" . -}}
+{{- $svc := printf "%s.%s.svc" $fullname .Release.Namespace -}}
+{{- $mode := .Values.server.modeOverride -}}
+{{- if not (has $mode (list "" "shadow" "dry_run")) -}}
+{{- fail (printf "server.modeOverride: %q can only be shadow or dry_run (or empty)" $mode) -}}
+{{- end -}}
+{{- if not (has .Values.server.auditAnchor (list "none" "configmap")) -}}
+{{- fail (printf "server.auditAnchor: %q is neither none nor configmap" .Values.server.auditAnchor) -}}
+{{- end -}}
+{{- $server := dict
+  "listen" (dict
+    "agent" (printf "0.0.0.0:%d" (int .Values.server.agentPort))
+    "admin" (printf "127.0.0.1:%d" (int .Values.server.adminPort)))
+  "state_dir" "/var/lib/odys-guard"
+  "policy_file" "/etc/guard/policy/policy.yaml"
+  "tokens" (dict)
+  "auth" (dict "serviceaccount" (dict
+    "enabled" .Values.server.serviceAccountAuth.enabled
+    "audience" .Values.server.serviceAccountAuth.audience))
+  "audit" (dict "anchor" .Values.server.auditAnchor)
+  "mcp" (dict "allowed_hosts" (concat (list $svc (printf "%s.cluster.local" $svc)) .Values.server.extraMcpAllowedHosts))
+  "guard_namespace" .Release.Namespace
+  "admission_validation_actions" (ternary (include "odys-guard.validationActions" . | fromJsonArray) (list) .Values.admission.enabled)
+-}}
+{{- if .Values.tokens.existingSecret -}}
+{{- $_ := set $server "tokens" (dict
+    "agents_file" "/etc/guard/tokens/agents"
+    "operators_file" "/etc/guard/tokens/operators") -}}
+{{- end -}}
+{{- if .Values.server.agentTls.existingSecret -}}
+{{- $_ := set $server.listen "agent_tls" (dict "cert" "/etc/guard/tls/tls.crt" "key" "/etc/guard/tls/tls.key") -}}
+{{- end -}}
+{{- if .Values.server.notifier.url -}}
+{{- $n := dict "url" .Values.server.notifier.url "kind" .Values.server.notifier.kind -}}
+{{- if .Values.server.notifier.signingSecret.existingSecret -}}
+{{- $_ := set $n "signing_secret_file" "/etc/guard/notifier/signing-secret" -}}
+{{- end -}}
+{{- if .Values.server.notifier.clusterName -}}
+{{- $_ := set $n "cluster_name" .Values.server.notifier.clusterName -}}
+{{- end -}}
+{{- $_ := set $server "notifier" $n -}}
+{{- end -}}
+# The policy (POLICY.md). Guard reads it through a volume and holds no permission to change it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+data:
+  policy.yaml: |
+    {{- toYaml $policy | nindent 4 }}
+---
+# The server configuration (DESIGN.md section 14): where Guard listens and where its files are.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+data:
+  server.yaml: |
+    {{- toYaml $server | nindent 4 }}
+---
+# The in-cluster audit anchor (DESIGN.md section 7). Created empty; Guard writes it. The chart never sets
+# its data, so an upgrade leaves what Guard wrote, and `helm uninstall` keeps it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guard-anchor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
