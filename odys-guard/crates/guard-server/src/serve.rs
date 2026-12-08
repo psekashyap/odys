@@ -159,6 +159,9 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
     if let Some(i) = cfg.outcome_sample_interval {
         eopts.sample_interval = i;
     }
+    if let Some(w) = admission_observing_warning(&cfg.admission_validation_actions) {
+        tracing::warn!("{w}");
+    }
     eopts.admission_validation_actions = cfg.admission_validation_actions.clone();
     eopts.admission_stop = cfg.admission_stop;
     eopts.policy_source = source;
@@ -206,6 +209,20 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// The start-up warning when the admission policies `guard-workloads`, `guard-namespaces` and
+/// `guard-nodes` only observe (DESIGN.md section 12.5): no `Deny` in `admission.validationActions`.
+/// `guard-stop` always denies, so it is not part of this.
+pub fn admission_observing_warning(actions: &[String]) -> Option<String> {
+    if actions.iter().any(|a| a == "Deny") {
+        return None;
+    }
+    Some(format!(
+        "admission: guard-workloads, guard-namespaces and guard-nodes only observe \
+         (validationActions [{}]); they reject nothing until admission.validationActions is [Deny]",
+        actions.join(", ")
+    ))
 }
 
 async fn shutdown() {
@@ -264,6 +281,17 @@ pub fn expected_rbac(cfg: &ServerConfig, policy: &Policy, allowed: &[String]) ->
 mod tests {
     use super::*;
     use guard_core::action::ActionName;
+
+    #[test]
+    fn the_start_up_log_says_when_the_admission_policies_only_observe() {
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let w = admission_observing_warning(&v(&["Warn", "Audit"])).unwrap();
+        assert!(w.contains("only observe"), "{w}");
+        assert!(w.contains("Warn, Audit"), "{w}");
+        assert!(admission_observing_warning(&v(&[])).is_some());
+        assert_eq!(admission_observing_warning(&v(&["Deny"])), None);
+        assert_eq!(admission_observing_warning(&v(&["Deny", "Audit"])), None);
+    }
 
     #[test]
     fn expected_rbac_follows_the_policy_and_config() {
