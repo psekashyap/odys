@@ -1,20 +1,822 @@
-//! An in-memory cluster for unit, engine and red-team tests. Holds workloads, pods and nodes as typed
-//! facts, applies mutations to them, and can be scripted to fail (timeouts, 403, 409, 5xx, unreadable
-//! STOP ConfigMap, incomplete snapshots).
+//! An in-memory cluster for unit, engine and red-team tests. Holds namespaces, Deployments, ReplicaSets,
+//! pods, PodDisruptionBudgets and autoscalers as the same reduced objects the real reader produces
+//! (`crate::model`), so snapshots are built by the same code. Mutations are checked against their pins
+//! the way the API server checks them and are then applied. It can be scripted to fail (timeouts, 403,
+//! 409, 429, 5xx, slow answers, unreadable STOP ConfigMap, incomplete snapshots) and to change a
+//! Deployment's health after a number of samples. Everything is deterministic: UIDs come from a counter
+//! and the clock is `FakeState::now`.
 
-use crate::{Anchor, Cluster, ClusterError, ExecCtx, SelfCheckReport};
+use crate::model::{
+    self, DeploymentObs, HpaObs, NamespaceObs, OwnerRef, PdbObs, PodObs, ProgressingObs,
+    ReplicaSetObs, ResolvedOwner, Selector, Surroundings,
+};
+use crate::{
+    Anchor, Cluster, ClusterError, EXECUTOR_TIMEOUT, ExecCtx, SNAPSHOT_TIMEOUT, SelfCheckReport,
+};
 use async_trait::async_trait;
 use guard_audit::AnchorHead;
-use guard_core::action::Target;
+use guard_core::UnixMillis;
+use guard_core::action::{Target, TargetKind};
 use guard_core::health::HealthSnapshot;
-use guard_core::mutation::{DryRunAnswer, ExecResult, Mutation};
-use guard_core::snapshot::{SnapshotRequest, SnapshotResult, StopRead};
-use std::sync::Mutex;
+use guard_core::mutation::{DryRunAnswer, ExecResult, Mutation, RESTARTED_AT};
+use guard_core::snapshot::{
+    GitopsDetect, NamespaceState, PodProblems, Snapshot, SnapshotRequest, SnapshotResult, StopRead,
+    TargetState,
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+/// Which trait method a scripted fault applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FakeOp {
+    Any,
+    ClusterUid,
+    Snapshot,
+    ReadStop,
+    Execute,
+    DryRun,
+    Sample,
+    Observe,
+}
+
+/// A scripted answer for the next call of an operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// No answer within the operation's timeout. For `Execute` the mutation is not applied.
+    Timeout,
+    /// No answer within the timeout, but the mutation landed (the request reached the API server).
+    TimeoutLanded,
+    /// Answer after this delay, then behave normally (bounded by the operation's timeout; past it, a
+    /// slow `Execute` lands and reports a timeout).
+    Slow(Duration),
+    /// HTTP 403.
+    Forbidden,
+    /// HTTP 409.
+    Conflict,
+    /// HTTP 429 with a DisruptionBudget cause.
+    PdbRefused,
+    /// HTTP 429 without one.
+    RateLimited,
+    /// Any other HTTP status (a 5xx is indeterminate for `Execute`).
+    Status(u16),
+    /// A 5xx after which the mutation did land.
+    ServerErrorLanded,
+    /// No connection could be opened.
+    Unreachable,
+}
+
+/// A Deployment health change that the fake's "controller" applies after some samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HealthChange {
+    /// Rollout complete: every replica ready, updated and available.
+    Healthy,
+    /// Every pod crash-looping and not ready.
+    CrashLooping,
+    /// `ProgressDeadlineExceeded`.
+    Stalled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HealthTransition {
+    pub namespace: String,
+    pub name: String,
+    /// Applied before the sample whose ordinal (1-based) is greater than this.
+    pub after_samples: u32,
+    pub change: HealthChange,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FakeEvent {
+    pub namespace: String,
+    pub reason: String,
+    pub message: String,
+}
 
 /// Scripted state of the fake cluster. Fields are public so tests can arrange any situation.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FakeState {
-    // lane kube: namespaces, workloads, pods, nodes, stop configmap, scripted failures, executed log.
+    pub cluster_uid: String,
+    /// The fake's clock (`read_at` of snapshots, condition times).
+    pub now: UnixMillis,
+    pub namespaces: BTreeMap<String, NamespaceObs>,
+    pub deployments: Vec<DeploymentObs>,
+    pub replicasets: Vec<ReplicaSetObs>,
+    pub pods: Vec<PodObs>,
+    pub pdbs: Vec<PdbObs>,
+    pub hpas: Vec<HpaObs>,
+    /// STOP ConfigMaps that exist in Guard's namespace.
+    pub stop_configmaps: BTreeSet<String>,
+    /// Faults for the next calls, consumed in order by the first call whose operation matches.
+    pub faults: VecDeque<(FakeOp, Fault)>,
+    pub transitions: Vec<HealthTransition>,
+    /// Samples taken per target key.
+    pub samples: BTreeMap<String, u32>,
+    /// Every `execute` call and what it answered.
+    pub executed: Vec<(Mutation, ExecResult)>,
+    pub dry_runs: Vec<(Mutation, DryRunAnswer)>,
+    pub events: Vec<FakeEvent>,
+    pub self_check: SelfCheckReport,
+    next_uid: u64,
+}
+
+impl Default for FakeState {
+    fn default() -> Self {
+        FakeState {
+            cluster_uid: "fake-cluster-uid".to_string(),
+            now: UnixMillis(1_765_000_000_000),
+            namespaces: BTreeMap::new(),
+            deployments: Vec::new(),
+            replicasets: Vec::new(),
+            pods: Vec::new(),
+            pdbs: Vec::new(),
+            hpas: Vec::new(),
+            stop_configmaps: BTreeSet::new(),
+            faults: VecDeque::new(),
+            transitions: Vec::new(),
+            samples: BTreeMap::new(),
+            executed: Vec::new(),
+            dry_runs: Vec::new(),
+            events: Vec::new(),
+            self_check: SelfCheckReport::default(),
+            next_uid: 0,
+        }
+    }
+}
+
+impl FakeState {
+    pub fn new_uid(&mut self) -> String {
+        self.next_uid += 1;
+        format!("00000000-0000-4000-8000-{:012}", self.next_uid)
+    }
+
+    pub fn add_namespace(&mut self, name: &str) {
+        let uid = self.new_uid();
+        self.namespaces.insert(
+            name.to_string(),
+            NamespaceObs {
+                name: name.to_string(),
+                uid,
+                terminating: false,
+            },
+        );
+    }
+
+    /// A healthy Deployment at revision 1 with `replicas` ready pods (namespace created if missing).
+    /// Returns its UID.
+    pub fn add_deployment(&mut self, namespace: &str, name: &str, replicas: i64) -> String {
+        if !self.namespaces.contains_key(namespace) {
+            self.add_namespace(namespace);
+        }
+        let uid = self.new_uid();
+        let template = json!({
+            "metadata": {"labels": {"app": name}},
+            "spec": {"containers": [{"name": "main", "image": "registry.example/app:1"}]}
+        });
+        self.deployments.push(DeploymentObs {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            uid: uid.clone(),
+            generation: 1,
+            observed_generation: Some(1),
+            replicas,
+            status_replicas: replicas,
+            ready: replicas,
+            updated: replicas,
+            available: replicas,
+            available_condition: Some(true),
+            progressing: Some(ProgressingObs {
+                status: true,
+                reason: "NewReplicaSetAvailable".to_string(),
+                last_update: Some(self.now.saturating_sub(guard_core::Dur(3_600_000))),
+            }),
+            paused: false,
+            revision: None,
+            revision_history_limit: Some(10),
+            selector: Selector::labels(&[("app", name)]),
+            template,
+            labels: BTreeMap::new(),
+            annotations: BTreeMap::new(),
+            managers: vec!["kubectl-create".to_string()],
+        });
+        self.controller_sync(namespace, name);
+        self.regenerate_pods(namespace, name, true, PodProblems::default());
+        uid
+    }
+
+    pub fn deployment_mut(&mut self, namespace: &str, name: &str) -> Option<&mut DeploymentObs> {
+        self.deployments
+            .iter_mut()
+            .find(|d| d.namespace == namespace && d.name == name)
+    }
+
+    pub fn deployment(&self, namespace: &str, name: &str) -> Option<&DeploymentObs> {
+        self.deployments
+            .iter()
+            .find(|d| d.namespace == namespace && d.name == name)
+    }
+
+    /// The pods currently owned by the Deployment, by name.
+    pub fn pods_of(&self, namespace: &str, name: &str) -> Vec<String> {
+        let Some(d) = self.deployment(namespace, name) else {
+            return Vec::new();
+        };
+        let owned: Vec<String> = model::owned_replicasets(d, &self.replicasets)
+            .iter()
+            .map(|rs| rs.uid.clone())
+            .collect();
+        self.pods
+            .iter()
+            .filter(|p| {
+                p.namespace == namespace
+                    && p.controller
+                        .as_ref()
+                        .is_some_and(|o| owned.contains(&o.uid))
+            })
+            .map(|p| p.name.clone())
+            .collect()
+    }
+
+    pub fn pod_mut(&mut self, namespace: &str, name: &str) -> Option<&mut PodObs> {
+        self.pods
+            .iter_mut()
+            .find(|p| p.namespace == namespace && p.name == name)
+    }
+
+    /// A PodDisruptionBudget on `app=<app>` with the given headroom (status current).
+    pub fn add_pdb(&mut self, namespace: &str, name: &str, app: &str, disruptions_allowed: i64) {
+        self.pdbs.push(PdbObs {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            selector: Some(Selector::labels(&[("app", app)])),
+            min_available: Some(guard_core::snapshot::IntOrPercent::Int(1)),
+            max_unavailable: None,
+            disruptions_allowed,
+            current_healthy: 1 + disruptions_allowed,
+            desired_healthy: 1,
+            generation: 1,
+            observed_generation: Some(1),
+            sync_failed: false,
+        });
+    }
+
+    /// Change the Deployment's spec generation without anything else (breaks a generation pin).
+    pub fn bump_generation(&mut self, namespace: &str, name: &str) {
+        if let Some(d) = self.deployment_mut(namespace, name) {
+            d.generation += 1;
+        }
+    }
+
+    /// Replace the Deployment's UID, as a delete and re-create would (breaks a UID pin).
+    pub fn recreate_deployment(&mut self, namespace: &str, name: &str) -> Option<String> {
+        let uid = self.new_uid();
+        let d = self.deployment_mut(namespace, name)?;
+        let old = std::mem::replace(&mut d.uid, uid.clone());
+        for rs in &mut self.replicasets {
+            if let Some(o) = rs.controller.as_mut()
+                && o.uid == old
+            {
+                o.uid = uid.clone();
+            }
+        }
+        Some(uid)
+    }
+
+    pub fn fail_next(&mut self, op: FakeOp, fault: Fault) {
+        self.faults.push_back((op, fault));
+    }
+
+    pub fn after_samples(&mut self, namespace: &str, name: &str, n: u32, change: HealthChange) {
+        self.transitions.push(HealthTransition {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            after_samples: n,
+            change,
+        });
+    }
+
+    fn take_fault(&mut self, op: FakeOp) -> Option<Fault> {
+        let i = self
+            .faults
+            .iter()
+            .position(|(o, _)| *o == op || *o == FakeOp::Any)?;
+        self.faults.remove(i).map(|(_, f)| f)
+    }
+
+    /// What the deployment controller does on a spec change: the ReplicaSet whose template equals the
+    /// Deployment's becomes the newest revision (created when none matches).
+    fn controller_sync(&mut self, namespace: &str, name: &str) {
+        let Some(d) = self.deployment(namespace, name).cloned() else {
+            return;
+        };
+        let template = model::strip_template_hash(d.template.clone());
+        let owned: Vec<usize> = self
+            .replicasets
+            .iter()
+            .enumerate()
+            .filter(|(_, rs)| {
+                rs.namespace == namespace
+                    && rs
+                        .controller
+                        .as_ref()
+                        .is_some_and(|o| o.kind == "Deployment" && o.uid == d.uid)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let max_rev = owned
+            .iter()
+            .filter_map(|&i| self.replicasets[i].revision)
+            .max()
+            .unwrap_or(0);
+        let existing = owned
+            .iter()
+            .copied()
+            .find(|&i| self.replicasets[i].template == template);
+        let rev = match existing {
+            Some(i) if self.replicasets[i].revision == Some(max_rev) => max_rev,
+            Some(i) => {
+                self.replicasets[i].revision = Some(max_rev + 1);
+                max_rev + 1
+            }
+            None => {
+                let hash = template_hash(&template);
+                let uid = self.new_uid();
+                self.replicasets.push(ReplicaSetObs {
+                    namespace: namespace.to_string(),
+                    name: format!("{name}-{hash}"),
+                    uid,
+                    controller: Some(OwnerRef {
+                        kind: "Deployment".to_string(),
+                        name: name.to_string(),
+                        uid: d.uid.clone(),
+                    }),
+                    revision: Some(max_rev + 1),
+                    template_hash: Some(hash),
+                    template,
+                    workload: model::ReplicaSetWorkload::default(),
+                });
+                max_rev + 1
+            }
+        };
+        if let Some(d) = self.deployment_mut(namespace, name) {
+            d.revision = Some(rev);
+        }
+    }
+
+    /// Replace the Deployment's pods by `replicas` pods of its current ReplicaSet.
+    fn regenerate_pods(&mut self, namespace: &str, name: &str, ready: bool, problems: PodProblems) {
+        let Some(d) = self.deployment(namespace, name).cloned() else {
+            return;
+        };
+        let owned: Vec<ReplicaSetObs> = model::owned_replicasets(&d, &self.replicasets)
+            .into_iter()
+            .cloned()
+            .collect();
+        self.pods.retain(|p| {
+            !(p.namespace == namespace
+                && p.controller
+                    .as_ref()
+                    .is_some_and(|o| owned.iter().any(|rs| rs.uid == o.uid)))
+        });
+        let Some(current) = owned
+            .iter()
+            .find(|rs| rs.revision.is_some() && rs.revision == d.revision)
+        else {
+            return;
+        };
+        let mut labels = d.template_labels();
+        if let Some(h) = &current.template_hash {
+            labels.insert(model::POD_TEMPLATE_HASH.to_string(), h.clone());
+        }
+        for i in 0..d.replicas.max(0) {
+            let uid = self.new_uid();
+            self.pods.push(PodObs {
+                namespace: namespace.to_string(),
+                name: format!("{}-p{i}", current.name),
+                uid,
+                ip: Some(format!("10.0.0.{}", (i % 250) + 1)),
+                labels: labels.clone(),
+                ready,
+                controller: Some(OwnerRef {
+                    kind: "ReplicaSet".to_string(),
+                    name: current.name.clone(),
+                    uid: current.uid.clone(),
+                }),
+                problems: problems.clone(),
+            });
+        }
+    }
+
+    /// Apply a health change to a Deployment and its pods.
+    pub fn apply_health(&mut self, namespace: &str, name: &str, change: HealthChange) {
+        let now = self.now;
+        let Some(d) = self.deployment_mut(namespace, name) else {
+            return;
+        };
+        match change {
+            HealthChange::Healthy => {
+                d.observed_generation = Some(d.generation);
+                d.status_replicas = d.replicas;
+                d.updated = d.replicas;
+                d.ready = d.replicas;
+                d.available = d.replicas;
+                d.available_condition = Some(true);
+                d.progressing = Some(ProgressingObs {
+                    status: true,
+                    reason: "NewReplicaSetAvailable".to_string(),
+                    last_update: Some(now),
+                });
+                self.regenerate_pods(namespace, name, true, PodProblems::default());
+            }
+            HealthChange::CrashLooping => {
+                d.observed_generation = Some(d.generation);
+                d.status_replicas = d.replicas;
+                d.updated = d.replicas;
+                d.ready = 0;
+                d.available = 0;
+                d.available_condition = Some(false);
+                d.progressing = Some(ProgressingObs {
+                    status: true,
+                    reason: "ReplicaSetUpdated".to_string(),
+                    last_update: Some(now),
+                });
+                let problems = PodProblems {
+                    crashlooping: 1,
+                    oom_killed_recent: 0,
+                    restarted_recent: 1,
+                    not_ready_pods: 0,
+                };
+                self.regenerate_pods(namespace, name, false, problems);
+            }
+            HealthChange::Stalled => {
+                d.observed_generation = Some(d.generation);
+                d.ready = 0;
+                d.available = 0;
+                d.available_condition = Some(false);
+                d.progressing = Some(ProgressingObs {
+                    status: false,
+                    reason: "ProgressDeadlineExceeded".to_string(),
+                    last_update: Some(now),
+                });
+            }
+        }
+    }
+
+    fn surroundings(&self, namespace: &str) -> Surroundings {
+        Surroundings {
+            replicasets: self
+                .replicasets
+                .iter()
+                .filter(|r| r.namespace == namespace)
+                .cloned()
+                .collect(),
+            pods: self
+                .pods
+                .iter()
+                .filter(|p| p.namespace == namespace)
+                .cloned()
+                .collect(),
+            pdbs: self
+                .pdbs
+                .iter()
+                .filter(|p| p.namespace == namespace)
+                .cloned()
+                .collect(),
+            hpas: self
+                .hpas
+                .iter()
+                .filter(|h| h.namespace == namespace)
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// The snapshot the real reader would produce for this state.
+    pub fn build_snapshot(&self, req: &SnapshotRequest) -> SnapshotResult {
+        let t = &req.target;
+        let Some(ns) = t.namespace.as_deref() else {
+            return SnapshotResult::Incomplete {
+                what: format!("{} targets are not supported yet", t.kind),
+            };
+        };
+        let target = match t.kind {
+            TargetKind::Deployment | TargetKind::Pod => {
+                match self.namespaces.get(ns).map(|n| n.terminating) {
+                    None => {
+                        return SnapshotResult::Complete {
+                            snapshot: Snapshot {
+                                read_at: self.now,
+                                namespace: Some(NamespaceState::Missing),
+                                target: TargetState::Missing,
+                            },
+                        };
+                    }
+                    Some(_) => self.target_state(ns, t, req.with_history, &req.gitops),
+                }
+            }
+            other => Err(format!("{other} targets are not supported yet")),
+        };
+        match target {
+            Ok(target) => SnapshotResult::Complete {
+                snapshot: Snapshot {
+                    read_at: self.now,
+                    namespace: Some(if self.namespaces.get(ns).is_some_and(|n| n.terminating) {
+                        NamespaceState::Terminating
+                    } else {
+                        NamespaceState::Active
+                    }),
+                    target,
+                },
+            },
+            Err(what) => SnapshotResult::Incomplete { what },
+        }
+    }
+
+    fn target_state(
+        &self,
+        ns: &str,
+        t: &Target,
+        with_history: bool,
+        gitops: &GitopsDetect,
+    ) -> Result<TargetState, String> {
+        let around = self.surroundings(ns);
+        match t.kind {
+            TargetKind::Deployment => match self.deployment(ns, &t.name) {
+                None => Ok(TargetState::Missing),
+                Some(d) => Ok(TargetState::Workload(Box::new(model::deployment_facts(
+                    d,
+                    &around,
+                    with_history,
+                    gitops,
+                )?))),
+            },
+            TargetKind::Pod => {
+                let Some(pod) = self
+                    .pods
+                    .iter()
+                    .find(|p| p.namespace == ns && p.name == t.name)
+                else {
+                    return Ok(TargetState::Missing);
+                };
+                let owner = match model::resolve_owner(pod, &around.replicasets)? {
+                    model::OwnerStep::Unmanaged => ResolvedOwner::Unmanaged,
+                    model::OwnerStep::BareReplicaSet(rs) => {
+                        ResolvedOwner::BareReplicaSet(Box::new(rs.clone()))
+                    }
+                    model::OwnerStep::Deployment { name, uid } => {
+                        match self.deployment(ns, &name) {
+                            Some(d) if d.uid == uid => {
+                                ResolvedOwner::Deployment(Box::new(d.clone()))
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "the Deployment that owns pod {} was not found",
+                                    pod.name
+                                ));
+                            }
+                        }
+                    }
+                };
+                Ok(TargetState::Pod(Box::new(model::pod_facts(
+                    pod,
+                    &owner,
+                    Some(&around),
+                    &around.pdbs,
+                    gitops,
+                )?)))
+            }
+            other => Err(format!("{other} targets are not supported yet")),
+        }
+    }
+
+    /// Check the mutation's pins and, when `apply`, apply it. The answer mirrors the API server's.
+    fn mutate(&mut self, m: &Mutation, apply: bool) -> Answer {
+        match m {
+            Mutation::Restart {
+                namespace,
+                kind,
+                name,
+                uid,
+                generation,
+                restarted_at,
+                add_annotations_map,
+                ..
+            } => {
+                if *kind != TargetKind::Deployment {
+                    return Answer::Status(404, "NotFound", vec![]);
+                }
+                let Some(d) = self.deployment_mut(namespace, name) else {
+                    return Answer::Status(404, "NotFound", vec![]);
+                };
+                if d.uid != *uid || d.generation != *generation {
+                    return Answer::TestFailed;
+                }
+                let has_map = d.template_annotations().is_some();
+                if !add_annotations_map && !has_map {
+                    return Answer::Status(422, "Invalid", vec![]);
+                }
+                if apply {
+                    let Some(meta) = d
+                        .template
+                        .pointer_mut("/metadata")
+                        .and_then(Value::as_object_mut)
+                    else {
+                        return Answer::Status(422, "Invalid", vec![]);
+                    };
+                    if *add_annotations_map {
+                        meta.insert("annotations".to_string(), json!({}));
+                    }
+                    if let Some(a) = meta.get_mut("annotations").and_then(Value::as_object_mut) {
+                        a.insert(RESTARTED_AT.to_string(), json!(restarted_at));
+                    }
+                    d.generation += 1;
+                    self.controller_sync(namespace, name);
+                }
+                Answer::Ok(200)
+            }
+            Mutation::Scale {
+                namespace,
+                kind,
+                name,
+                uid,
+                from,
+                to,
+            } => {
+                if *kind != TargetKind::Deployment {
+                    return Answer::Status(404, "NotFound", vec![]);
+                }
+                let Some(d) = self.deployment_mut(namespace, name) else {
+                    return Answer::Status(404, "NotFound", vec![]);
+                };
+                if d.uid != *uid || d.replicas != *from {
+                    return Answer::TestFailed;
+                }
+                if apply {
+                    d.replicas = *to;
+                    d.generation += 1;
+                }
+                Answer::Ok(200)
+            }
+            Mutation::Rollback {
+                namespace,
+                name,
+                uid,
+                generation,
+                template,
+                ..
+            } => {
+                let Some(d) = self.deployment_mut(namespace, name) else {
+                    return Answer::Status(404, "NotFound", vec![]);
+                };
+                if d.uid != *uid || d.generation != *generation {
+                    return Answer::TestFailed;
+                }
+                if apply {
+                    d.template = template.clone();
+                    d.generation += 1;
+                    self.controller_sync(namespace, name);
+                }
+                Answer::Ok(200)
+            }
+            Mutation::EvictPod {
+                namespace,
+                name,
+                uid,
+                evict,
+                ..
+            } => {
+                let Some(i) = self
+                    .pods
+                    .iter()
+                    .position(|p| p.namespace == *namespace && p.name == *name)
+                else {
+                    return Answer::Status(404, "NotFound", vec![]);
+                };
+                let labels = self.pods[i].labels.clone();
+                let mut budget = None;
+                if *evict {
+                    let matching: Vec<usize> = self
+                        .pdbs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, b)| b.namespace == *namespace && b.matches(&labels))
+                        .map(|(i, _)| i)
+                        .collect();
+                    if matching.len() > 1 {
+                        return Answer::Status(500, "InternalError", vec![]);
+                    }
+                    if let Some(&b) = matching.first() {
+                        if self.pdbs[b].disruptions_allowed <= 0 {
+                            return Answer::Status(
+                                429,
+                                "TooManyRequests",
+                                vec!["DisruptionBudget"],
+                            );
+                        }
+                        budget = Some(b);
+                    }
+                }
+                if self.pods[i].uid != *uid {
+                    return Answer::Status(409, "Conflict", vec![]);
+                }
+                if apply {
+                    self.pods.remove(i);
+                    if let Some(b) = budget {
+                        self.pdbs[b].disruptions_allowed -= 1;
+                    }
+                }
+                Answer::Ok(201)
+            }
+            Mutation::SetUnschedulable { .. } | Mutation::TerminateDb { .. } => Answer::Unsupported,
+        }
+    }
+
+    fn observe(&self, m: &Mutation) -> Option<Value> {
+        match crate::observe::target_of(m)? {
+            crate::observe::ObserveTarget::Workload(target) => {
+                let req = SnapshotRequest {
+                    target,
+                    with_history: false,
+                    gitops: GitopsDetect::default(),
+                };
+                Some(crate::observe::describe(m, &self.build_snapshot(&req)))
+            }
+            crate::observe::ObserveTarget::Pod { namespace, name } => {
+                let pod = self
+                    .pods
+                    .iter()
+                    .find(|p| p.namespace == namespace && p.name == name);
+                Some(crate::observe::describe_pod(
+                    m,
+                    Ok(pod.map(|p| p.uid.as_str())),
+                ))
+            }
+        }
+    }
+}
+
+/// What the fake API server answered.
+enum Answer {
+    Ok(u16),
+    /// A failed JSON Patch `test` (422, generic body; the pins no longer hold).
+    TestFailed,
+    Status(u16, &'static str, Vec<&'static str>),
+    Unsupported,
+}
+
+impl Answer {
+    fn exec_result(self) -> ExecResult {
+        match self {
+            Answer::Ok(_) => ExecResult::Ok { attempts: 1 },
+            Answer::TestFailed => {
+                crate::results::error("conflict", Some(422), Some("Invalid"), &[])
+            }
+            Answer::Status(code, reason, causes) => {
+                crate::results::from_status(code, Some(reason), &causes, false)
+            }
+            Answer::Unsupported => crate::results::unsupported(),
+        }
+    }
+    fn dry_run(self) -> DryRunAnswer {
+        match self {
+            Answer::Ok(code) => DryRunAnswer {
+                http_status: Some(code),
+                status_reason: None,
+                causes: vec![],
+                would_select: None,
+            },
+            Answer::TestFailed => DryRunAnswer {
+                http_status: Some(422),
+                status_reason: Some("Invalid".to_string()),
+                causes: vec![],
+                would_select: None,
+            },
+            Answer::Status(code, reason, causes) => DryRunAnswer {
+                http_status: Some(code),
+                status_reason: Some(reason.to_string()),
+                causes: causes.into_iter().map(String::from).collect(),
+                would_select: None,
+            },
+            Answer::Unsupported => DryRunAnswer {
+                http_status: None,
+                status_reason: Some(crate::results::UNSUPPORTED.to_string()),
+                causes: vec![],
+                would_select: None,
+            },
+        }
+    }
+}
+
+/// A deterministic stand-in for the controller's template hash (FNV-1a over the canonical JSON).
+fn template_hash(template: &Value) -> String {
+    let s = template.to_string();
+    let mut h: u32 = 0x811c_9dc5;
+    for b in s.bytes() {
+        h ^= u32::from(b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{h:08x}")
 }
 
 #[derive(Debug, Default)]
@@ -22,39 +824,240 @@ pub struct FakeCluster {
     pub state: Mutex<FakeState>,
 }
 
+impl FakeCluster {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The state, also after a panic in another test thread.
+    pub fn st(&self) -> MutexGuard<'_, FakeState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn fault(&self, op: FakeOp) -> Option<Fault> {
+        self.st().take_fault(op)
+    }
+}
+
+/// Sleep for a slow fault; `true` when the delay reaches `limit`.
+async fn slow(d: Duration, limit: Duration) -> bool {
+    if d >= limit {
+        tokio::time::sleep(limit).await;
+        true
+    } else {
+        tokio::time::sleep(d).await;
+        false
+    }
+}
+
+fn read_fault_text(f: &Fault) -> String {
+    match f {
+        Fault::Timeout | Fault::TimeoutLanded | Fault::Slow(_) => "timed out".to_string(),
+        Fault::Forbidden => "HTTP 403 Forbidden".to_string(),
+        Fault::Conflict => "HTTP 409 Conflict".to_string(),
+        Fault::PdbRefused | Fault::RateLimited => "HTTP 429 TooManyRequests".to_string(),
+        Fault::Status(c) => format!("HTTP {c}"),
+        Fault::ServerErrorLanded => "HTTP 500".to_string(),
+        Fault::Unreachable => "unreachable".to_string(),
+    }
+}
+
 #[async_trait]
 impl Cluster for FakeCluster {
     async fn cluster_uid(&self) -> Result<String, ClusterError> {
-        Ok("fake-cluster-uid".to_string())
+        match self.fault(FakeOp::ClusterUid) {
+            None => Ok(self.st().cluster_uid.clone()),
+            Some(Fault::Slow(d)) => {
+                if slow(d, SNAPSHOT_TIMEOUT).await {
+                    Err(ClusterError::Timeout)
+                } else {
+                    Ok(self.st().cluster_uid.clone())
+                }
+            }
+            Some(Fault::Timeout | Fault::TimeoutLanded) => Err(ClusterError::Timeout),
+            Some(f) => Err(ClusterError::Api(read_fault_text(&f))),
+        }
     }
+
     async fn snapshot(&self, req: &SnapshotRequest) -> SnapshotResult {
-        let _ = req;
-        unimplemented!("lane kube: fake snapshot")
+        match self.fault(FakeOp::Snapshot) {
+            None => self.st().build_snapshot(req),
+            Some(Fault::Slow(d)) => {
+                if slow(d, SNAPSHOT_TIMEOUT).await {
+                    SnapshotResult::Incomplete {
+                        what: crate::observe::SNAPSHOT_TIMED_OUT.to_string(),
+                    }
+                } else {
+                    self.st().build_snapshot(req)
+                }
+            }
+            Some(f) => SnapshotResult::Incomplete {
+                what: format!("read failed: {}", read_fault_text(&f)),
+            },
+        }
     }
+
     async fn read_stop(&self, configmap: &str) -> StopRead {
-        let _ = configmap;
-        unimplemented!("lane kube: fake stop")
+        let read = |s: &FakeState| {
+            if s.stop_configmaps.contains(configmap) {
+                StopRead::Present
+            } else {
+                StopRead::Absent
+            }
+        };
+        match self.fault(FakeOp::ReadStop) {
+            None => read(&self.st()),
+            Some(Fault::Slow(d)) => {
+                if slow(d, SNAPSHOT_TIMEOUT).await {
+                    StopRead::Unreadable
+                } else {
+                    read(&self.st())
+                }
+            }
+            Some(_) => StopRead::Unreadable,
+        }
     }
-    async fn execute(&self, mutation: &Mutation, ctx: &ExecCtx) -> ExecResult {
-        let _ = (mutation, ctx);
-        unimplemented!("lane kube: fake execute")
+
+    async fn execute(&self, mutation: &Mutation, _ctx: &ExecCtx) -> ExecResult {
+        let fault = self.fault(FakeOp::Execute);
+        let result = match fault {
+            None => self.st().mutate(mutation, true).exec_result(),
+            Some(Fault::Slow(d)) => {
+                let timed_out = slow(d, EXECUTOR_TIMEOUT).await;
+                let r = self.st().mutate(mutation, true).exec_result();
+                if timed_out {
+                    ExecResult::Timeout { attempts: 1 }
+                } else {
+                    r
+                }
+            }
+            Some(Fault::Timeout) => {
+                tokio::time::sleep(EXECUTOR_TIMEOUT).await;
+                ExecResult::Timeout { attempts: 1 }
+            }
+            Some(Fault::TimeoutLanded) => {
+                tokio::time::sleep(EXECUTOR_TIMEOUT).await;
+                let _ = self.st().mutate(mutation, true);
+                ExecResult::Timeout { attempts: 1 }
+            }
+            Some(Fault::ServerErrorLanded) => {
+                let _ = self.st().mutate(mutation, true);
+                crate::results::from_status(500, Some("InternalError"), &[], false)
+            }
+            Some(Fault::Forbidden) => {
+                crate::results::from_status(403, Some("Forbidden"), &[], false)
+            }
+            Some(Fault::Conflict) => crate::results::from_status(409, Some("Conflict"), &[], false),
+            Some(Fault::PdbRefused) => crate::results::from_status(
+                429,
+                Some("TooManyRequests"),
+                &["DisruptionBudget"],
+                false,
+            ),
+            Some(Fault::RateLimited) => {
+                crate::results::from_status(429, Some("TooManyRequests"), &[], false)
+            }
+            Some(Fault::Status(c)) => crate::results::from_status(c, None, &[], false),
+            Some(Fault::Unreachable) => crate::results::unreachable(),
+        };
+        self.st().executed.push((mutation.clone(), result.clone()));
+        result
     }
-    async fn dry_run(&self, mutation: &Mutation, ctx: &ExecCtx) -> DryRunAnswer {
-        let _ = (mutation, ctx);
-        unimplemented!("lane kube: fake dry run")
+
+    async fn dry_run(&self, mutation: &Mutation, _ctx: &ExecCtx) -> DryRunAnswer {
+        let answer = match self.fault(FakeOp::DryRun) {
+            None => self.st().mutate(mutation, false).dry_run(),
+            Some(Fault::Slow(d)) => {
+                if slow(d, EXECUTOR_TIMEOUT).await {
+                    crate::results::dry_run_failed("Timeout")
+                } else {
+                    self.st().mutate(mutation, false).dry_run()
+                }
+            }
+            Some(Fault::Timeout | Fault::TimeoutLanded) => {
+                tokio::time::sleep(EXECUTOR_TIMEOUT).await;
+                crate::results::dry_run_failed("Timeout")
+            }
+            Some(Fault::Unreachable) => crate::results::dry_run_failed("Unreachable"),
+            Some(Fault::Forbidden) => Answer::Status(403, "Forbidden", vec![]).dry_run(),
+            Some(Fault::Conflict) => Answer::Status(409, "Conflict", vec![]).dry_run(),
+            Some(Fault::PdbRefused) => {
+                Answer::Status(429, "TooManyRequests", vec!["DisruptionBudget"]).dry_run()
+            }
+            Some(Fault::RateLimited) => Answer::Status(429, "TooManyRequests", vec![]).dry_run(),
+            Some(Fault::Status(c)) => DryRunAnswer {
+                http_status: Some(c),
+                status_reason: None,
+                causes: vec![],
+                would_select: None,
+            },
+            Some(Fault::ServerErrorLanded) => {
+                Answer::Status(500, "InternalError", vec![]).dry_run()
+            }
+        };
+        self.st().dry_runs.push((mutation.clone(), answer.clone()));
+        answer
     }
+
     async fn sample(&self, target: &Target) -> Result<Option<HealthSnapshot>, ClusterError> {
-        let _ = target;
-        unimplemented!("lane kube: fake sample")
+        match self.fault(FakeOp::Sample) {
+            None => {}
+            Some(Fault::Slow(d)) => {
+                if slow(d, SNAPSHOT_TIMEOUT).await {
+                    return Err(ClusterError::Timeout);
+                }
+            }
+            Some(Fault::Timeout | Fault::TimeoutLanded) => return Err(ClusterError::Timeout),
+            Some(f) => return Err(ClusterError::Api(read_fault_text(&f))),
+        }
+        let mut st = self.st();
+        let key = target.key().0;
+        let n = {
+            let c = st.samples.entry(key).or_insert(0);
+            *c += 1;
+            *c
+        };
+        let due: Vec<HealthTransition> = st
+            .transitions
+            .iter()
+            .filter(|t| {
+                n > t.after_samples
+                    && target.kind == TargetKind::Deployment
+                    && target.namespace.as_deref() == Some(t.namespace.as_str())
+                    && target.name == t.name
+            })
+            .cloned()
+            .collect();
+        st.transitions.retain(|t| !due.contains(t));
+        for t in &due {
+            st.apply_health(&t.namespace, &t.name, t.change);
+        }
+        let req = SnapshotRequest {
+            target: target.clone(),
+            with_history: false,
+            gitops: GitopsDetect::default(),
+        };
+        crate::observe::sample_of(st.build_snapshot(&req))
     }
-    async fn observe_interrupted(&self, mutation: &Mutation) -> Option<serde_json::Value> {
-        let _ = mutation;
-        None
+
+    async fn observe_interrupted(&self, mutation: &Mutation) -> Option<Value> {
+        match self.fault(FakeOp::Observe) {
+            None => self.st().observe(mutation),
+            Some(f) => Some(crate::observe::unreadable(&read_fault_text(&f))),
+        }
     }
+
     async fn self_check(&self, _guard_namespace: &str, _allowed: &[String]) -> SelfCheckReport {
-        SelfCheckReport::default()
+        self.st().self_check.clone()
     }
-    async fn publish_event(&self, _guard_namespace: &str, _reason: &str, _message: &str) {}
+
+    async fn publish_event(&self, guard_namespace: &str, reason: &str, message: &str) {
+        self.st().events.push(FakeEvent {
+            namespace: guard_namespace.to_string(),
+            reason: reason.to_string(),
+            message: message.to_string(),
+        });
+    }
 }
 
 /// An anchor in memory, with a switch to make writes fail (for anchor tests).

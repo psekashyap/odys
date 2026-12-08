@@ -928,6 +928,7 @@ dependencies = [
  "futures",
  "guard-audit",
  "guard-core",
+ "http",
  "k8s-openapi",
  "kube",
  "serde",
