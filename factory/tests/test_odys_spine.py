@@ -460,7 +460,9 @@ class RunProfiles(Tmp):
         with mock.patch('sys.stdout', out):
             self.assertEqual(ol.main(['scenarios', '--json']), 0)
         s = json.loads(out.getvalue())
-        self.assertEqual([e['alias'] for e in s['scenario_details']], SCENARIOS)
+        # the 14 scenarios, then the 3 healthy controls (kind control, run by name only, never by --all)
+        self.assertEqual([e['alias'] for e in s['scenario_details']], SCENARIOS + ['HC-1', 'HC-2', 'HC-3'])
+        self.assertEqual([e['kind'] for e in s['scenario_details']][-3:], ['control'] * 3)
         self.assertEqual(s['scenarios'], [e['name'] for e in s['scenario_details']])
         self.assertEqual(s['scenarios'][:2], ['pod-crash', 'service-latency'])
         out = io.StringIO()
