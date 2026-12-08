@@ -845,12 +845,17 @@ those too, the `outcome` field is present for `executed` actions and for `failed
 
 **Attempts.** One action, one mutation. The executor repeats a request in one case only: a write pinned
 by `resourceVersion` that the API server answers with 409. That is a definite non-application, so Guard
-reads the object again, re-checks everything, and may send the request again, at most three attempts in
-total, inside the lock. The 15 second executor timeout covers all attempts of one action. If the
-re-check fails or the third attempt conflicts, the result is `conflict`. For a node the re-check is that
-the node still has the UID read at commit, is still not in the state the patch sets, and still carries
-the cordon annotation read at commit (an action id, or none); the `execution_result` records the
-number of attempts. The Kubernetes client
+reads the object again, re-checks what the write pins, and may send the request again, at most three
+attempts in total, inside the lock. The 15 second executor timeout covers all attempts of one action. If
+the re-check fails or the third attempt conflicts, the result is `conflict`. For a node the re-check is
+that the node still has the UID read at commit, is still not in the state the patch sets, and is still
+cordoned by Guard's action read at commit, or by none (Guard's annotation counts only while Guard's
+field manager alone owns `spec.unschedulable`); the `execution_result` records the number of attempts.
+The cluster-wide node counts (`nodes.max_cordoned`, `nodes.min_schedulable`) and STOP are not judged
+again on a retry: they were judged at commit, under the lock that every Guard action commits under; a
+409 says only that this node changed, and a change to another node causes none, so re-reading the
+counts on a retry would not close the gap between commit and write. STOP set in that gap is the
+`guard-stop` admission policy's to refuse (section 12.5). The Kubernetes client
 library's own automatic retry is switched off for Guard's writes (section 13).
 
 **Identification.** Every Kubernetes write Guard sends carries `fieldManager=odys-guard` where the

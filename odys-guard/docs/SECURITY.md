@@ -640,8 +640,12 @@ Stated plainly, so nobody relies on Guard for these.
    damage; it does not judge intent. Scale is bounded, not health-gated: the same attacker can scale a
    healthy Deployment up to its bounds, and where the policy sets `actions.scale.decrease: allow`, down
    as well (from 4 to 1 in one action where no PodDisruptionBudget stops it; outcome verification
-   reports `no_change`). And a requester that keeps asking for approval keeps its targets `target_busy`
-   for other requesters until an operator removes it from the policy.
+   reports `no_change`). An uncordon runs without approval on a node Guard cordoned: Guard counts a
+   cordon as its own only while its annotation is there and Guard's field manager (`odys-guard`) alone
+   owns `spec.unschedulable`, so `kubectl cordon` over an old Guard annotation still needs approval. Both
+   marks can be forged by any identity allowed to patch nodes (a write may name any field manager); the
+   optional `guard-nodes` policy is what narrows who can. And a requester that keeps asking for approval
+   keeps its targets `target_busy` for other requesters until an operator removes it from the policy.
 4. **A wrong diagnosis.** Guard checks that the target of a restart or an eviction is unhealthy and that
    the action is permitted, not that the action is the right fix. Outcome verification reports what
    happened and can undo some actions. It cannot undo a restart or a terminated database session.
