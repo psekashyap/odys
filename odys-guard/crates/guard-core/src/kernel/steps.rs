@@ -113,6 +113,23 @@ impl Kernel {
 
     // ---- the request path ----
 
+    /// The action hash of `req` as [`Kernel::receive`] records it (API.md section 4): over the cluster
+    /// uid, the action, the target and the params as bound (defaults filled in for a known action; the
+    /// redacted params, before the 1 KiB cap, for an unknown one or invalid ones). The engine passes it
+    /// to `idempotency_digest`.
+    pub fn action_hash_of(&self, req: &ValidatedRequest) -> String {
+        let mut red = false;
+        let (params, _) = recorded_params(req, &mut red);
+        let tw = target_wire(&req.target);
+        crate::request::action_hash(
+            &self.state.cluster_uid,
+            &action_str(&req.action),
+            target_json(tw.as_ref()).as_ref(),
+            &params,
+            &req.principal,
+        )
+    }
+
     /// Steps 1 and 2: idempotency lookup, dedupe of an identical pending action, then the
     /// `request_received` record (with free text redacted). `cluster_uid` enters the action hash.
     pub fn receive(
@@ -127,15 +144,8 @@ impl Kernel {
         let mut red = false;
         let (params, problems) = recorded_params(req, &mut red);
         let tw = target_wire(&req.target);
-        let tjson = target_json(tw.as_ref());
         let action = action_str(&req.action);
-        let hash = crate::request::action_hash(
-            &self.state.cluster_uid,
-            &action,
-            tjson.as_ref(),
-            &params,
-            &req.principal,
-        );
+        let hash = self.action_hash_of(req);
         if let Some(d) = idem_digest
             && let Some((id, stored)) = self.state.idempotency.get(d)
             && let Some(e) = self.state.actions.get(id)
@@ -458,7 +468,8 @@ impl Kernel {
         if t >= a.expires_at {
             return Err(DecideRefusal::Expired);
         }
-        if shown_hash != e.action_hash {
+        // The hash binds an approval; a denial needs none (API.md section 11).
+        if approve && shown_hash != e.action_hash {
             return Err(DecideRefusal::HashMismatch);
         }
         let data = p::ApprovalDecided {

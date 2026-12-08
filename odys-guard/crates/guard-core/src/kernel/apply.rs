@@ -33,15 +33,17 @@ fn parse_decision(s: &str) -> Option<Decision> {
     serde_json::from_value(json!(s)).ok()
 }
 
-/// Whether a `require_approval` approval may be granted by this decision record (the rules of
-/// DESIGN.md section 6, judged again at apply so that a forged or replayed decision grants nothing).
+/// Whether this decision record may decide a pending approval (the rules of DESIGN.md section 6,
+/// judged again at apply so that a forged or replayed decision grants nothing). The hash binds an
+/// approval only: a denial may carry no hash (API.md section 11).
 fn grantable(e: &ActionEntry, d: &p::ApprovalDecided, at: UnixMillis) -> bool {
     let op_ok = Principal::parse(&d.by).is_ok_and(|op| op.is_operator());
     let pending = e.step == Step::AwaitingApproval
         && e.approval
             .as_ref()
             .is_some_and(|a| a.state == ApprovalState::Pending && at < a.expires_at);
-    op_ok && d.by != e.principal && d.shown_hash == e.action_hash && pending
+    let hash_ok = !d.approved || d.shown_hash == e.action_hash;
+    op_ok && d.by != e.principal && hash_ok && pending
 }
 
 pub(super) fn apply(st: &mut State, r: &Record) -> Result<(), ApplyError> {
