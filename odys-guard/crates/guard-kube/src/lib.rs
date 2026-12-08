@@ -105,8 +105,9 @@ pub trait Anchor: Send + Sync {
     /// definite answer is followed by a read-back before it counts as failed.
     async fn write(&self, head: &AnchorHead) -> Result<(), ClusterError>;
     /// `guard audit accept-loss` only: replace the head `expected` (what the anchor held when recovery
-    /// began; `None` for empty) by `head`, whichever is higher. Fails, changing nothing, if the anchor
-    /// no longer holds `expected`. The same timeout and read-back as [`Anchor::write`].
+    /// began; `None` for empty) by `head`, also when `head` is lower: the one write that may move the
+    /// anchor back. Fails, changing nothing, if the anchor no longer holds `expected`. The same timeout
+    /// and read-back as [`Anchor::write`].
     async fn reset(
         &self,
         expected: Option<&AnchorHead>,

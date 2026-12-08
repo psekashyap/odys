@@ -59,7 +59,10 @@ server:
   # The in-cluster audit anchor (DESIGN.md section 7): `configmap` makes grants count only once their
   # record is in the ConfigMap guard-anchor, and catches a rolled-back or forged log at start (recovery
   # mode; `guard audit accept-loss`). `configmap` is the cluster design default; the chart keeps `none`
-  # until the full kind run passes with it (DESIGN.md section 16.1).
+  # until the full kind run passes with it (DESIGN.md section 16.1). Switching an existing install from
+  # `none` to `configmap` starts Guard in recovery mode (an empty anchor beside an existing log looks
+  # like a rollback): run `guard audit accept-loss`, which sets STOP and voids unconsumed approvals,
+  # then `guard resume` (DESIGN.md section 7, Configuration).
   auditAnchor: none
   # Accept Kubernetes ServiceAccount tokens for agents (TokenReview). Adds `create` on tokenreviews.
   serviceAccountAuth:

@@ -640,7 +640,8 @@ record is written and fsynced, then its `{seq, hash}` is written to the ConfigMa
 take effect. For `execution_started` the effect is the Kubernetes mutation, sent after the anchor write
 inside the commit critical section. Anchored records are written one at a time, under the action lock,
 so the anchor names the newest of them and confirms every record before it. The anchor write has a
-timeout of 5 seconds. What a failed write means depends on the direction of the record:
+timeout of 5 seconds, which covers the read-back after a write with no definite answer (below) as well.
+What a failed write means depends on the direction of the record:
 
 | record | if its anchor write fails |
 |---|---|
@@ -678,7 +679,11 @@ record the log does not contain, which means the tail was cut off or an older co
 rollback detected"); a `state_reset` record is unconfirmed (below); or the newest record's timestamp is
 ahead of the wall clock by more than `evidence.clock_skew` (default 30s). Without that last check a
 forged or mistaken future timestamp would pull the kernel's clock forward (section 4) and with it refill
-buckets and end cooldowns. In recovery mode `/healthz` answers 200, `/readyz` answers 503, `/metrics` is
+buckets and end cooldowns. A sixth finding, `replay_failed`, comes after these checks: the log verifies
+and matches the anchor, but the kernel refuses one of its records (a record Guard would never write,
+appended by someone who can write the volume). Guard does not guess what such a log means. In
+recovery mode nothing is replayed, so `guard status` and the `guard_stop` metric report STOP as set
+and claim no freeze and no pending approval; the same holds while start-up runs. In recovery mode `/healthz` answers 200, `/readyz` answers 503, `/metrics` is
 served, every `/v1/*` and `/mcp` request gets 503 `not_ready`, no action is evaluated or executed, the
 admin listener serves only `guard status`, `guard audit verify` and `guard audit accept-loss`, and Guard
 appends nothing to the log except through `guard audit accept-loss`. The mode exists because the image
@@ -687,8 +692,10 @@ recovery mode: an invalid policy file, an invalid server configuration or a `--s
 (section 8) makes Guard exit non-zero at start, visibly. A fresh install is not a rollback: when Guard
 creates the log it writes the `genesis` record's `{seq, hash}` to the anchor before it serves and before it appends any other
 record (`startup` and `policy_loaded` included), and if that write fails it reports not ready (`guard
-status` names the reason) and tries again every second, the tick that also expires approvals, until
-the write succeeds. An empty anchor is therefore
+status` names the reason) and runs start-up again every tick interval (one second; the ticker itself
+starts only once start-up has finished), one retry at a time, until the write succeeds. Start-up holds
+the writer lock from the moment it opens the log until its own records are written, and Guard is not
+ready while start-up runs or after it failed. An empty anchor is therefore
 accepted only with an empty log (one that holds nothing but `genesis` counts as empty: the write is
 tried again); beside any other log it is the rollback finding. A record of an anchored type after the
 genesis anchor is unconfirmed like any other (section 11).
@@ -711,6 +718,8 @@ Guard then starts again from the log, as at start-up. The exit depends on the fi
 - *Anchor unreadable.* Restore access and start Guard again. accept-loss is refused meanwhile: it
   could neither compare the anchor nor write it.
 - *Unconfirmed `state_reset`.* Run accept-loss again; the new record names the earlier one.
+- *Replay failed.* accept-loss also cuts the kept prefix at the first record the kernel refuses; the
+  `state_reset` names it as the first bad sequence number.
 
 The `state_reset` record carries the sequence number the anchor named when recovery began. Records of
 an anchored type in the kept prefix after that number are unconfirmed and are treated as in section 11:
@@ -740,7 +749,12 @@ default in the cluster; `none` is allowed, and is the default, in the local (wor
 a server setting, not a policy key. With `none` a record takes effect once it is fsynced, and there is
 no check against an anchor and no unconfirmed state: neither a rolled-back log nor an appended grant is
 caught. A chain that does not verify, or a newest record dated ahead of the clock, still means recovery
-mode, and accept-loss then writes no anchor.
+mode, and accept-loss then writes no anchor. Switching an existing install from `none` to `configmap`
+has no separate path: an empty anchor beside a log longer than its genesis is the rollback finding, so
+the first start with `configmap` is recovery mode (`anchor_missing`) and the operator runs `guard audit
+accept-loss`, which anchors a `state_reset`, voids every approval not yet consumed and sets STOP; `guard
+resume` follows. Guard cannot tell this switch from a rollback beside a cleared anchor, so it does not
+try.
 
 *Limits.* Whoever holds Guard's ServiceAccount token, or may otherwise update the ConfigMap, can move
 the anchor, and with write access to the volume as well can forge a grant. A rollback to a point after
@@ -1066,7 +1080,7 @@ to an action that replay leaves open; an action that a `decision`, `execution_re
 
 | found at start-up | meaning | recovery |
 |---|---|---|
-| the chain does not verify, the anchor cannot be read, the anchor names a record the log does not contain, or the newest record's timestamp is ahead of the wall clock by more than `evidence.clock_skew` | Damage, lost access to the anchor, a state rollback (the tail was cut off or an older copy restored), or a forged or mistaken future timestamp. Replay could give an older state (approvals unconsumed, budget unspent, STOP clear) or pull the kernel's clock forward (buckets refilled, cooldowns ended). | Recovery mode. Nothing is replayed, closed, executed or appended until an operator takes the exit section 7 gives for the finding: restore the log, restore access to the anchor, correct the clock, or run `guard audit accept-loss`. |
+| the chain does not verify, the anchor cannot be read, the anchor names a record the log does not contain, the newest record's timestamp is ahead of the wall clock by more than `evidence.clock_skew`, or the kernel refuses a record of a log that passes these checks (`replay_failed`) | Damage, lost access to the anchor, a state rollback (the tail was cut off or an older copy restored), or a forged or mistaken future timestamp. Replay could give an older state (approvals unconsumed, budget unspent, STOP clear) or pull the kernel's clock forward (buckets refilled, cooldowns ended). | Recovery mode. Nothing is replayed, closed, executed or appended until an operator takes the exit section 7 gives for the finding: restore the log, restore access to the anchor, correct the clock, or run `guard audit accept-loss`. |
 | the anchored record is a `state_reset` | An operator accepted a loss with `guard audit accept-loss`. | Replay voids every approval not yet consumed (`approval.state: voided`; a `decision` record closes the action as `blocked` with `interrupted`, `detail.reason: state_reset`) and sets STOP. Guard starts in STOP; no row below starts a commit until `guard resume`, and the voided approvals cannot start then either. |
 | a record of an anchored type after the anchored sequence number | Unconfirmed: Guard died between the fsync and the anchor write (at most one record), or the record was appended while Guard was down. | The safe direction, by type; each voided grant is noted in an `unconfirmed` record. `execution_started`: the mutation was never sent; a `decision` record closes the action as `blocked` with `interrupted` (`detail.reason: not_anchored`), and the debit and the cooldown both stand. One that already has its `execution_result` (`anchor_unavailable`) keeps that result. `approval_decided` approved: ignored; the request is pending again until its TTL. `approval_decided` denied: honoured. `stop_set`: honoured. `stop_cleared`: ignored; STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored; the freeze stays. `state_reset`: recovery mode. |
 | `request_received` without `decision`, or an auto-tier action with its `decision` and no `execution_started` | Died while evaluating, or between the decision and the commit. Nothing changed. | Append a `decision` of `blocked` with `interrupted` (`detail.reason: restart`). An auto-tier action is never committed at recovery. The agent may resubmit. |
@@ -1743,7 +1757,9 @@ supplies that number is Lane A.
 Lane A status: the ConfigMap protocol, the start-up check, recovery mode and `guard audit accept-loss`
 are in place (`crates/guard-kube/src/anchor.rs`, `crates/guard-server/src/engine/recovery.rs`). The kind
 suites install with `server.auditAnchor: configmap`, and `tests/e2e/tests/lane_a.rs` covers genesis,
-anchor-before-execute, a rolled-back volume, a torn tail, a forged approval and an unreadable anchor.
+anchor-before-execute (an approval refused while the anchor cannot be written, and a mutation never sent
+when the `execution_started` anchor write is refused after the approval was anchored), a rolled-back
+volume, a torn tail, a forged approval and an unreadable anchor.
 The chart default stays `none` until the full kind run passes with the anchor (safety valve, below).
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:

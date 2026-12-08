@@ -804,15 +804,17 @@ succeeds Guard is not ready and tries again every second.
 
 accept-loss answers with the status below. It is refused with 409 and one of these codes:
 `not_in_recovery_mode`; `anchor_unreadable` (restore access to `guard-anchor` and start Guard again);
-`audit_unreadable` or `replay_failed` (the kept prefix cannot be read or replayed; nothing was changed);
+`audit_unreadable` (the log cannot be read; nothing was changed);
 `anchor_unavailable` (the `state_reset` was written but could not be anchored: Guard stays in recovery
 mode, with the finding `state_reset_unconfirmed` where the anchored record was kept, and the command is
 run again).
 
 `guard status` (`GET /admin/v1/status`) reports, besides STOP, freezes and the admission actions:
 `ready`; `recovery_mode`, the finding (`chain_broken`, `anchor_unreadable`, `anchor_missing`,
-`state_reset_unconfirmed` or `clock_ahead`) or null; `recovery_detail`, what was found; `not_ready`, why
-Guard is not ready outside recovery mode (for example the genesis anchor write); `head`, the newest
+`state_reset_unconfirmed`, `clock_ahead` or `replay_failed`) or null; `recovery_detail`, what was found;
+`not_ready`, why Guard is not ready outside recovery mode (start-up is running or failed, or the genesis
+anchor write failed); in recovery mode, and while start-up has not replayed the log, `stop` is true,
+`freeze_until` null and `pending` 0, because the log's state is not known; `head`, the newest
 record; `anchor`, the kind (`configmap` or `none`); and `anchored`, the `{seq, hash}` the anchor named
 when Guard last read or wrote it (absent with `none`).
 
