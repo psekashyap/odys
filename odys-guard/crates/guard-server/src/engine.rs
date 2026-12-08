@@ -1014,8 +1014,12 @@ impl Engine {
             let Some(e) = Engine::upgrade(&weak) else {
                 return Ok(());
             };
-            let s = e.shell.cluster.sample(&plan.target).await.ok().flatten();
-            samples.push(s);
+            // A read that failed is skipped, not taken as "the target disappeared": one API hiccup
+            // must not turn a worsened outcome into `unknown` and suppress its compensation.
+            match e.shell.cluster.sample(&plan.target).await {
+                Ok(s) => samples.push(s),
+                Err(err) => tracing::warn!(action = %id, error = %err, "outcome sample failed"),
+            }
         }
         let Some(e) = Engine::upgrade(&weak) else {
             return Ok(());
@@ -1116,14 +1120,28 @@ impl Engine {
             return;
         };
         let interval = e.sample_interval();
-        let a = e.shell.cluster.sample(&plan.target).await.ok().flatten();
         drop(e);
-        tokio::time::sleep(interval).await;
+        // Two successful samples, `interval` apart; failed reads are retried a few times.
+        let mut samples: Vec<Sample> = Vec::new();
+        for attempt in 0..6 {
+            if samples.len() == 2 {
+                break;
+            }
+            if attempt > 0 {
+                tokio::time::sleep(interval).await;
+            }
+            let Some(e) = Engine::upgrade(&weak) else {
+                return;
+            };
+            match e.shell.cluster.sample(&plan.target).await {
+                Ok(s) => samples.push(s),
+                Err(err) => tracing::warn!(action = %id, error = %err, "re-judge sample failed"),
+            }
+        }
         let Some(e) = Engine::upgrade(&weak) else {
             return;
         };
-        let b = e.shell.cluster.sample(&plan.target).await.ok().flatten();
-        let (verdict, _) = guard_core::verdict::judge(&plan.before, &[a, b], plan.desired_after);
+        let (verdict, _) = guard_core::verdict::judge(&plan.before, &samples, plan.desired_after);
         if verdict == Verdict::Worsened {
             let done = match &pending {
                 Some(comp) => e.commit_compensation_path(&id, comp).await,

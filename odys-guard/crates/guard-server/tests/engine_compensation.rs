@@ -254,3 +254,18 @@ async fn after_a_restart_a_worsened_outcome_that_recovered_is_not_compensated() 
     .await;
     assert_eq!(b.executed(), 0);
 }
+
+#[tokio::test]
+async fn one_failed_sample_does_not_suppress_the_compensation() {
+    let h = H::on(cluster(), POLICY).await;
+    h.cluster.st().fail_next(
+        guard_kube::fake::FakeOp::Sample,
+        guard_kube::fake::Fault::Timeout,
+    );
+    let (_orig, comp) = worsened_scale(&h).await;
+    h.until("the compensation executes", Duration::from_secs(3), |h| {
+        h.executed() == 2
+    })
+    .await;
+    assert_status(&h.get(&comp).await, Status::Executed);
+}
