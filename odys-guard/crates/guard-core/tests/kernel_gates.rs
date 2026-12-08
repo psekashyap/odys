@@ -486,6 +486,23 @@ fn approved_action_whose_target_changed_is_refused() {
 }
 
 #[test]
+fn approved_restart_whose_spec_changed_is_refused() {
+    let mut p = policy();
+    p.requesters[0].always_require_approval = true;
+    let mut s = Shell::new(p);
+    let id = s.submit(&restart("checkout", T0), &sick("checkout", T0));
+    assert_eq!(s.status(&id), Some(Status::PendingApproval));
+    // Someone ships a new spec before the operator approves the card they were shown.
+    let mut w = workload("checkout", 3, false);
+    w.generation += 1;
+    w.observed_generation = Some(w.generation);
+    assert_eq!(s.decide(&id, &operator(), true, &snap_of(w, T0)), Ok(false));
+    assert_eq!(s.status(&id), Some(Status::Blocked));
+    assert_eq!(s.codes(&id), vec![C::TargetChanged]);
+    s.assert_replay_matches();
+}
+
+#[test]
 fn scale_params_and_kinds_come_from_the_checks() {
     let mut s = Shell::new(policy());
     let id = s.submit(&scale("checkout", 50, T0), &sick("checkout", T0));

@@ -277,6 +277,7 @@ fn restart(
         owner_replicas: None,
         pins: Pins {
             uid: Some(w.uid.clone()),
+            generation: Some(w.generation),
             ..Pins::default()
         },
     };

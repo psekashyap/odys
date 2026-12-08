@@ -58,6 +58,10 @@ pub struct LiveFacts {
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Pins {
     pub uid: Option<String>,
+    /// Restart: the workload's generation, so an approval does not carry over to a spec the
+    /// approver never saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<i64>,
     /// Scale: the current replica count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replicas: Option<i64>,

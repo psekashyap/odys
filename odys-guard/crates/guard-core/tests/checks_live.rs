@@ -1083,6 +1083,7 @@ fn facts_for_each_action() {
         facts.pins,
         Pins {
             uid: Some("uid-web".into()),
+            generation: Some(crashing_deploy().generation),
             ..Pins::default()
         }
     );
