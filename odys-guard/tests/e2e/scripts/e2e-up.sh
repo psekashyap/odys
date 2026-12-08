@@ -22,11 +22,11 @@ fi
 for d in web twice scaler rt-web rt-twice; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
-for w in statefulset/db-web daemonset/agent; do
+for w in statefulset/db-web statefulset/db-grow daemonset/agent; do
   kc -n guard-e2e rollout status "${w}" --timeout=180s >/dev/null
 done
 # The crash-looping StatefulSets and DaemonSet: wait until each has its pods.
-for app in db-broken db-ordered db-ondelete agent-broken; do
+for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable; do
   for _ in $(seq 1 90); do
     [ -n "$(kc -n guard-e2e get pods -l "app=${app}" -o name 2>/dev/null)" ] && break
     sleep 2

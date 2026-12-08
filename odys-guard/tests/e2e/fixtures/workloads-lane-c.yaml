@@ -28,23 +28,46 @@ spec:
           command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
 ---
-# Crash-looping, 2 replicas, Parallel: restart runs.
+# Crash-looping until restarted, 2 replicas, Parallel: restart runs and the outcome is improved (the
+# restartedAt annotation reaches the container through the downward API).
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: { name: db-broken, namespace: guard-e2e, labels: { app: db-broken } }
+metadata: { name: db-fixable, namespace: guard-e2e, labels: { app: db-fixable } }
 spec:
   serviceName: sts
   replicas: 2
   podManagementPolicy: Parallel
-  selector: { matchLabels: { app: db-broken } }
+  selector: { matchLabels: { app: db-fixable } }
   template:
-    metadata: { labels: { app: db-broken, tier: sts } }
+    metadata: { labels: { app: db-fixable, tier: sts } }
     spec:
       terminationGracePeriodSeconds: 2
       containers:
         - name: main
           image: busybox:1.37
-          command: ["sh", "-c", "echo crashing; exit 1"]
+          command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo crashing until restarted; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: RESTARTED_AT          # empty until a restart sets the template annotation
+              valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy at 2 replicas; a third pod (ordinal 2 and up) crash-loops: a scale up is worsened and scaled back.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db-grow, namespace: guard-e2e, labels: { app: db-grow } }
+spec:
+  serviceName: sts
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector: { matchLabels: { app: db-grow } }
+  template:
+    metadata: { labels: { app: db-grow, tier: sts } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "case \"$HOSTNAME\" in *-0|*-1) ;; *) echo crashing; exit 1;; esac; trap 'exit 0' TERM; tail -f /dev/null & wait"]
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
 ---
 # Crash-looping, 1 replica, OrderedReady (the default): a restart would roll nothing (refused); its pod
@@ -116,4 +139,23 @@ spec:
         - name: main
           image: busybox:1.37
           command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping until restarted, on every worker node: restart runs and the outcome is improved.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: agent-fixable, namespace: guard-e2e, labels: { app: agent-fixable } }
+spec:
+  selector: { matchLabels: { app: agent-fixable } }
+  template:
+    metadata: { labels: { app: agent-fixable } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo crashing until restarted; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: RESTARTED_AT          # empty until a restart sets the template annotation
+              valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

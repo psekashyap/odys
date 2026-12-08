@@ -10,11 +10,11 @@ use std::time::Duration;
 
 const MIN: Duration = Duration::from_secs(60);
 
-/// Restart of a crash-looping workload of `kind` runs automatically: `restartedAt` changes in the
-/// cluster, one pre and one post record, an outcome.
+/// Restart of a workload of `kind` that crash-loops until restarted runs automatically: `restartedAt`
+/// changes in the cluster, one pre and one post record, and the outcome is `improved`: before, the
+/// rollout complete and no pod ready; after, every pod ready on the new template.
 async fn restart_runs(e: &E2e, kind: &str, kubectl_kind: &str, name: &str) -> Result<()> {
     let before = e.restarted_at_of(kubectl_kind, name).await?;
-    let pods_before = e.pods_of(name).await?;
     let head = e.audit_head().await?;
     let body = e.body_for(Who::Agent, "restart", kind, name, json!({}));
     let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
@@ -30,26 +30,26 @@ async fn restart_runs(e: &E2e, kind: &str, kubectl_kind: &str, name: &str) -> Re
         "restartedAt of {kind}/{name} did not change: {before:?} -> {after:?}"
     );
     let done = e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
-    let verdict = done
-        .pointer("/outcome/verdict")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let at = |p: &str| done.pointer(p).cloned().unwrap_or(Value::Null);
     ensure!(
-        ["improved", "no_change", "worsened", "unknown"].contains(&verdict),
-        "outcome verdict {verdict}"
+        at("/outcome/verdict") == json!("improved"),
+        "outcome of {kind}/{name}: {done}"
+    );
+    let desired = at("/outcome/before/desired");
+    ensure!(
+        desired.as_i64().unwrap_or(0) >= 1 && at("/outcome/before/ready") == json!(0),
+        "before snapshot: {done}"
     );
     ensure!(
-        done.pointer("/outcome/before")
-            .is_some_and(Value::is_object),
-        "no before snapshot: {done}"
+        at("/outcome/before/rollout") == json!("complete"),
+        "before rollout: {done}"
     );
-    let pods_after = e.pods_of(name).await?;
-    eprintln!(
-        "{kind}/{name}: verdict {verdict}; pods replaced: {}",
-        pods_before
-            .iter()
-            .filter(|p| !pods_after.contains(p))
-            .count()
+    ensure!(
+        at("/outcome/after/ready") == desired
+            && at("/outcome/after/updated") == desired
+            && at("/outcome/after/crashlooping") == json!(0)
+            && at("/outcome/after/rollout") == json!("complete"),
+        "after snapshot: {done}"
     );
     let recs = e.audit_since(head).await?;
     ensure!(
@@ -72,7 +72,7 @@ async fn c01_restart_of_a_crash_looping_statefulset_runs() -> Result<()> {
     let Some(e) = start("c01").await? else {
         return Ok(());
     };
-    restart_runs(&e, "StatefulSet", "statefulset", "db-broken").await
+    restart_runs(&e, "StatefulSet", "statefulset", "db-fixable").await
 }
 
 #[tokio::test]
@@ -80,7 +80,7 @@ async fn c02_restart_of_a_crash_looping_daemonset_runs() -> Result<()> {
     let Some(e) = start("c02").await? else {
         return Ok(());
     };
-    restart_runs(&e, "DaemonSet", "daemonset", "agent-broken").await
+    restart_runs(&e, "DaemonSet", "daemonset", "agent-fixable").await
 }
 
 /// Restarts that would replace no pod, or would disrupt a healthy workload, are refused and change
@@ -286,5 +286,60 @@ async fn c07_status_of_a_statefulset_and_a_daemonset() -> Result<()> {
             "status {kind}/{name}: {r}"
         );
     }
+    Ok(())
+}
+
+/// A StatefulSet scale up whose new pod crash-loops is `worsened`, and Guard scales it back once
+/// (`outcome.compensate: auto` in the fixture policy).
+#[tokio::test]
+async fn c08_a_worsened_statefulset_scale_is_scaled_back() -> Result<()> {
+    let Some(e) = start("c08").await? else {
+        return Ok(());
+    };
+    let replicas = |v: &Value| v.pointer("/spec/replicas").and_then(Value::as_i64);
+    ensure!(
+        replicas(&e.object("statefulset", "db-grow").await?) == Some(2),
+        "db-grow does not start at 2 replicas"
+    );
+    let up = e.body_for(
+        Who::Agent,
+        "scale",
+        "StatefulSet",
+        "db-grow",
+        json!({"replicas": 3}),
+    );
+    let a = e.submit_when_free(Who::Agent, &up, 2 * MIN).await?;
+    ensure!(status(&a.body) == "executed", "scale up: {}", show(&a));
+    let id = id(&a.body)?;
+    let done = e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
+    ensure!(
+        done.pointer("/outcome/verdict") == Some(&json!("worsened")),
+        "outcome: {done}"
+    );
+    let done =
+        e.h.wait_action(Who::Agent, &id, 2 * MIN, |b| {
+            b.pointer("/outcome/compensation/state")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s != "none")
+        })
+        .await?;
+    ensure!(
+        done.pointer("/outcome/compensation/state") == Some(&json!("executed")),
+        "compensation: {done}"
+    );
+    let comp = done
+        .pointer("/outcome/compensation/action_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let c = e.action(Who::Agent, &comp).await?;
+    ensure!(
+        c.get("compensates") == Some(&json!(id)) && status(&c) == "executed",
+        "compensating action: {c}"
+    );
+    ensure!(
+        replicas(&e.object("statefulset", "db-grow").await?) == Some(2),
+        "spec.replicas was not scaled back"
+    );
     Ok(())
 }

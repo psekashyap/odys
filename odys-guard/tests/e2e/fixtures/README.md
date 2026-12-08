@@ -83,11 +83,13 @@ budgets except for `agent:e2e2`, whose requester budget is one action per hour.
 | workload | state | used by |
 |---|---|---|
 | StatefulSet `db-web` | healthy, 2 replicas, Parallel, headless Service `sts`, no volumes | healthy restart refused, scale up and approved scale down, status |
-| StatefulSet `db-broken` | crash-looping, 2 replicas, Parallel | restart runs |
+| StatefulSet `db-fixable` | crash-looping until a restart sets `restartedAt` (read through the downward API), 2 replicas, Parallel | restart runs, outcome `improved` |
+| StatefulSet `db-grow` | healthy at 2 replicas, Parallel; ordinals 2 and up crash-loop | a scale up is `worsened` and scaled back |
 | StatefulSet `db-ordered` | crash-looping, 1 replica, OrderedReady | restart refused (`ordered_ready_blocked`), delete_pod replaces the pod |
 | StatefulSet `db-ondelete` | crash-looping, OnDelete | restart refused (`on_delete`) |
 | DaemonSet `agent` | healthy, one pod per worker | healthy restart refused, scale refused, status |
-| DaemonSet `agent-broken` | crash-looping | restart runs |
+| DaemonSet `agent-broken` | crash-looping | status (unhealthy) |
+| DaemonSet `agent-fixable` | crash-looping until a restart sets `restartedAt` | restart runs, outcome `improved` |
 
 Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
 through Guard (and server-side dry runs in the bypass cases).
