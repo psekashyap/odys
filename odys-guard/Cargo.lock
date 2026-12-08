@@ -857,6 +857,8 @@ name = "guard"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "axum",
  "clap",
  "guard-audit",
  "guard-core",
@@ -870,6 +872,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
  "tokio",
  "tracing",
  "tracing-subscriber",
