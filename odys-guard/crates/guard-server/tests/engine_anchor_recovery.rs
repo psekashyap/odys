@@ -398,6 +398,67 @@ async fn a_broken_chain_is_cut_back_moved_aside_and_reset() {
     b.verify().await;
 }
 
+/// A record appended while Guard was down that verifies but that the kernel refuses (here a second
+/// `policy_loaded` without a policy, or an `unconfirmed` record without its payload): recovery mode with its own finding, and
+/// accept-loss cuts the log at that record.
+#[tokio::test]
+async fn a_record_the_kernel_refuses_is_recovery_mode_and_accept_loss_cuts_it() {
+    for (name, body) in [
+        (
+            "unparsable policy",
+            RecordBody::new(
+                RecordType::PolicyLoaded,
+                guard_audit::UnixMillis(0),
+                json!({"policy": "not a policy"}),
+            ),
+        ),
+        (
+            "empty unconfirmed",
+            RecordBody::new(
+                RecordType::Unconfirmed,
+                guard_audit::UnixMillis(0),
+                json!({}),
+            ),
+        ),
+    ] {
+        let h = H::new().await;
+        let head = anchor_something(&h).await;
+        let mut forged = None;
+        let h = while_down(h, |dir| {
+            let mut b = body.clone();
+            b.ts = guard_audit::reader::read_log(dir)
+                .unwrap()
+                .records
+                .last()
+                .unwrap()
+                .ts;
+            forged = Some(forge(dir, b));
+        })
+        .await;
+        let forged = forged.unwrap();
+        assert!(h.engine.ready().is_err(), "{name}");
+        assert_eq!(
+            finding(&h).await.as_deref(),
+            Some("replay_failed"),
+            "{name}"
+        );
+        let st = h.engine.accept_loss(&operator()).await.unwrap();
+        assert!(st.ready && st.stop, "{name}: {st:?}");
+        let data: p::StateReset = last_of(&h, RecordType::StateReset).payload().unwrap();
+        assert_eq!(data.finding, "replay_failed", "{name}");
+        assert_eq!(data.first_bad_seq, Some(forged.seq), "{name}");
+        assert_eq!(
+            data.missing_anchor, None,
+            "{name}: the anchored record was kept"
+        );
+        assert!(h.records().iter().all(|r| r.hash != forged.hash), "{name}");
+        assert!(h.records().iter().any(|r| r.head() == head), "{name}");
+        let h = h.restart().await;
+        assert_eq!(h.engine.ready(), Ok(()), "{name}");
+        h.verify().await;
+    }
+}
+
 #[tokio::test]
 async fn a_damaged_genesis_starts_a_new_log_with_the_reset() {
     let a = H::new().await;

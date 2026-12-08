@@ -112,7 +112,8 @@ pub struct ApprovalCard {
 pub struct GuardStatus {
     pub ready: bool,
     /// The recovery-mode finding (`chain_broken`, `anchor_unreadable`, `anchor_missing`,
-    /// `state_reset_unconfirmed`, `clock_ahead`; DESIGN.md section 7), `None` outside recovery mode.
+    /// `state_reset_unconfirmed`, `clock_ahead`, `replay_failed`; DESIGN.md section 7), `None` outside
+    /// recovery mode.
     pub recovery_mode: Option<String>,
     /// What the finding was, in words.
     #[serde(default)]

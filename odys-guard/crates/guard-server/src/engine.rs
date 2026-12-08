@@ -182,7 +182,7 @@ pub struct Recovery {
     pub detail: String,
 }
 
-/// The five start-up findings.
+/// The start-up findings: the five of DESIGN.md section 7 and a log that verifies but cannot be replayed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Finding {
     /// The chain does not verify; the first bad sequence number where one is known.
@@ -201,6 +201,11 @@ pub enum Finding {
     ClockAhead {
         first_bad_seq: u64,
     },
+    /// The log verifies (and matches the anchor), but the kernel refuses the record `first_bad_seq`:
+    /// written by something other than Guard, or by a Guard that disagrees with this one.
+    ReplayFailed {
+        first_bad_seq: u64,
+    },
 }
 
 impl Finding {
@@ -211,6 +216,7 @@ impl Finding {
             Finding::AnchorMissing => "anchor_missing",
             Finding::StateResetUnconfirmed { .. } => "state_reset_unconfirmed",
             Finding::ClockAhead { .. } => "clock_ahead",
+            Finding::ReplayFailed { .. } => "replay_failed",
         }
     }
 }
@@ -526,7 +532,13 @@ impl Engine {
         let kernel = match replayed {
             Ok(k) => k,
             Err(e) => {
-                self.set_not_ready(format!("recovery mode: replay failed: {e}"));
+                self.enter_recovery(
+                    Finding::ReplayFailed {
+                        first_bad_seq: e.seq(),
+                    },
+                    anchored.clone(),
+                    format!("the audit log verifies but cannot be replayed: {e}"),
+                );
                 return Ok(());
             }
         };

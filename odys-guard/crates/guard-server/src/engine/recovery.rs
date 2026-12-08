@@ -69,7 +69,8 @@ impl Engine {
     }
 
     /// `guard audit accept-loss`: keep the longest prefix of the log that verifies (cut at the first
-    /// record dated too far ahead for the clock finding), move the rest aside, mark the grants the
+    /// record dated too far ahead for the clock finding, and at the first record the kernel refuses),
+    /// move the rest aside, mark the grants the
     /// anchor did not confirm, append a `state_reset` naming the loss, anchor it, and start again in STOP.
     pub(super) async fn accept_loss_inner(
         &self,
@@ -121,6 +122,28 @@ impl Engine {
             keep = i;
             first_bad = Some(u64::try_from(i).unwrap_or(u64::MAX));
         }
+        // Records of an anchored type after the anchor's sequence number are unconfirmed; beside an
+        // empty anchor, all of them.
+        let anchored_seq = enforced.then(|| anchor_now.as_ref().map_or(0, |a| a.seq));
+        // Cut at the first record the kernel refuses, until the prefix replays.
+        let kernel = loop {
+            if keep == 0 {
+                break Kernel::new();
+            }
+            match Kernel::replay(&all[..keep], anchored_seq) {
+                Ok(k) => break k,
+                Err(e) => {
+                    let at = all[..keep]
+                        .iter()
+                        .position(|r| r.seq == e.seq())
+                        .unwrap_or(0)
+                        .min(keep - 1);
+                    keep = at;
+                    let seq = all.get(at).map_or(0, |r| r.seq);
+                    first_bad = Some(first_bad.map_or(seq, |b| b.min(seq)));
+                }
+            }
+        };
         let kept = &all[..keep];
         let anchor_kept = anchor_now
             .as_ref()
@@ -133,16 +156,6 @@ impl Engine {
                     .map(|r| r.seq)
             });
         }
-        // Records of an anchored type after the anchor's sequence number are unconfirmed; beside an
-        // empty anchor, all of them.
-        let anchored_seq = enforced.then(|| anchor_now.as_ref().map_or(0, |a| a.seq));
-        let kernel = if kept.is_empty() {
-            Kernel::new()
-        } else {
-            Kernel::replay(kept, anchored_seq)
-                .map_err(|e| refused("replay_failed", format!("the kept prefix: {e}")))?
-        };
-
         let mut writer = LogWriter::open_for_recovery(&dir, self.shell.opts.max_file_bytes)
             .map_err(|e| ApiError::Internal(format!("the audit log: {e}")))?;
         let moved = writer

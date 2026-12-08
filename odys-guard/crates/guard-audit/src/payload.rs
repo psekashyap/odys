@@ -53,7 +53,7 @@ pub struct Unconfirmed {
 #[serde(deny_unknown_fields)]
 pub struct StateReset {
     pub by: String,
-    /// `anchor_missing`, `chain_broken`, `clock_ahead` or `state_reset_unconfirmed`.
+    /// `anchor_missing`, `chain_broken`, `clock_ahead`, `replay_failed` or `state_reset_unconfirmed`.
     pub finding: String,
     pub missing_anchor: Option<AnchorHead>,
     pub first_bad_seq: Option<u64>,
