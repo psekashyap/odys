@@ -165,7 +165,13 @@ struct Shell {
     /// The newest record of an anchored type in the log: what a repeated anchor write names.
     newest_anchored: std::sync::Mutex<Option<AnchorHead>>,
     ticker_started: std::sync::atomic::AtomicBool,
+    /// The genesis retry task is running: start-up spawns it only when it is not.
+    genesis_retry: std::sync::atomic::AtomicBool,
 }
+
+/// The not-ready reason while start-up runs (at start, after `accept-loss`, in a genesis retry): Guard is
+/// not ready until start-up has written its records or reached a finding.
+const STARTING: &str = "start-up is running";
 
 /// What put Guard in recovery mode (DESIGN.md section 7), with the anchor as read when it began.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -262,6 +268,7 @@ impl Engine {
             anchored: std::sync::Mutex::new(None),
             newest_anchored: std::sync::Mutex::new(None),
             ticker_started: std::sync::atomic::AtomicBool::new(false),
+            genesis_retry: std::sync::atomic::AtomicBool::new(false),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -276,13 +283,30 @@ impl Engine {
         weak.upgrade().map(|shell| Engine { shell })
     }
 
+    /// Not ready for `why`. The first reason stays, except [`STARTING`], which any other replaces.
     fn set_not_ready(&self, why: impl Into<String>) {
         let why = why.into();
         tracing::error!(reason = %why, "guard is not ready");
         if let Ok(mut g) = self.shell.not_ready.write()
-            && g.is_none()
+            && g.as_deref().is_none_or(|w| w == STARTING)
         {
             *g = Some(why);
+        }
+    }
+
+    /// Start-up begins: not ready, whatever the reason was before.
+    fn mark_starting(&self) {
+        if let Ok(mut g) = self.shell.not_ready.write() {
+            *g = Some(STARTING.into());
+        }
+    }
+
+    /// Start-up is over: ready, unless something else made Guard not ready meanwhile.
+    fn clear_starting(&self) {
+        if let Ok(mut g) = self.shell.not_ready.write()
+            && g.as_deref() == Some(STARTING)
+        {
+            *g = None;
         }
     }
 
@@ -322,6 +346,8 @@ impl Engine {
                 detail,
             });
         }
+        // Recovery mode is the reason now; start-up is over.
+        self.clear_starting();
         self.shell.notify.notify(NotificationEvent::about_guard(
             EventKind::RecoveryModeEntered,
             self.now(),
@@ -375,9 +401,21 @@ impl Engine {
     // Start-up
     // ---------------------------------------------------------------------------------------------
 
-    /// Start-up (DESIGN.md sections 7 and 11): the five recovery-mode checks, then replay, the genesis
-    /// anchor on a fresh install, `startup`, `policy_loaded` and recovery.
+    /// Start-up (DESIGN.md sections 7 and 11). Guard is not ready while it runs; if it fails before it
+    /// reaches a finding, Guard stays not ready with the error as the reason.
     async fn open(&self, policy: Policy) -> Result<(), EngineError> {
+        self.mark_starting();
+        let r = self.open_steps(policy).await;
+        if let Err(e) = &r {
+            self.set_not_ready(format!("start-up failed: {e}"));
+        }
+        r
+    }
+
+    /// The recovery-mode checks, then replay, the genesis anchor on a fresh install, `startup`,
+    /// `policy_loaded` and recovery. The writer lock is held from the moment the writer is installed
+    /// until these records are written, so nothing else is appended before them.
+    async fn open_steps(&self, policy: Policy) -> Result<(), EngineError> {
         if let Ok(mut g) = self.shell.start_policy.lock() {
             *g = Some(policy.clone());
         }
@@ -503,10 +541,9 @@ impl Engine {
                 .find(|r| r.ty.is_anchored())
                 .map(Record::head);
         }
-        *self.shell.kernel.write().map_err(poisoned)? = kernel;
-        *self.shell.writer.lock().await = Some(writer);
-
         let mut w = self.shell.writer.lock().await;
+        *self.shell.kernel.write().map_err(poisoned)? = kernel;
+        *w = Some(writer);
         if fresh {
             let uid = self
                 .shell
@@ -606,6 +643,8 @@ impl Engine {
             self.alert(AlertKind::ExecutionIndeterminate, Some(id));
             self.spawn_watch(id.clone());
         }
+        // Ready before the background work starts: a recovery commit checks readiness.
+        self.clear_starting();
         for id in &plan.resume_watch {
             self.spawn_watch(id.clone());
         }

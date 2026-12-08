@@ -1074,6 +1074,42 @@ pub struct FakeAnchor {
     pub lands_but_times_out: Mutex<bool>,
     /// Every head that was written, in order.
     pub written: Mutex<Vec<AnchorHead>>,
+    /// Every forward write Guard attempted, whatever its fate: the head the anchor held at the time, and
+    /// the head Guard asked for. Lets a test see a backward attempt that the anchor itself refused.
+    pub attempts: Mutex<Vec<(Option<AnchorHead>, AnchorHead)>>,
+    /// Reads and writes never answer (an API server that stalls): only a caller's timeout ends them.
+    pub hangs: Mutex<bool>,
+}
+
+impl FakeAnchor {
+    /// How many forward writes Guard attempted.
+    pub fn attempt_count(&self) -> usize {
+        self.attempts.lock().map(|a| a.len()).unwrap_or(0)
+    }
+
+    /// The attempted writes that named a lower sequence number than the anchor held, or the same one
+    /// with another hash.
+    pub fn backward_attempts(&self) -> Vec<(Option<AnchorHead>, AnchorHead)> {
+        self.attempts
+            .lock()
+            .map(|a| {
+                a.iter()
+                    .filter(|(held, head)| {
+                        held.as_ref()
+                            .is_some_and(|h| h.seq > head.seq || (h.seq == head.seq && h != head))
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    async fn maybe_hang(&self) -> Result<(), ClusterError> {
+        if flag(&self.hangs)? {
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+        Ok(())
+    }
 }
 
 fn flag(m: &Mutex<bool>) -> Result<bool, ClusterError> {
@@ -1088,6 +1124,7 @@ impl Anchor for FakeAnchor {
         "configmap"
     }
     async fn read(&self) -> Result<Option<AnchorHead>, ClusterError> {
+        self.maybe_hang().await?;
         if flag(&self.fail_reads)? {
             return Err(ClusterError::Api(
                 "configmaps \"guard-anchor\" not found".into(),
@@ -1100,6 +1137,10 @@ impl Anchor for FakeAnchor {
             .clone())
     }
     async fn write(&self, head: &AnchorHead) -> Result<(), ClusterError> {
+        if let (Ok(held), Ok(mut a)) = (self.head.lock(), self.attempts.lock()) {
+            a.push((held.clone(), head.clone()));
+        }
+        self.maybe_hang().await?;
         if flag(&self.fail_writes)? {
             return Err(ClusterError::Timeout);
         }
@@ -1131,6 +1172,7 @@ impl Anchor for FakeAnchor {
         expected: Option<&AnchorHead>,
         head: &AnchorHead,
     ) -> Result<(), ClusterError> {
+        self.maybe_hang().await?;
         if flag(&self.fail_writes)? {
             return Err(ClusterError::Timeout);
         }

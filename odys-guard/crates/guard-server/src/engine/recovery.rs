@@ -9,6 +9,7 @@ use guard_audit::writer::LogWriter;
 use guard_audit::{AnchorHead, RecordType};
 use guard_core::kernel::Kernel;
 use guard_core::principal::Principal;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 fn refused(code: &str, message: impl Into<String>) -> ApiError {
@@ -19,8 +20,9 @@ fn refused(code: &str, message: impl Into<String>) -> ApiError {
 }
 
 impl Engine {
-    /// Run start-up again from the log on disk: the writer is closed, the kernel emptied, the recovery
-    /// finding and the not-ready reason cleared. The caller holds `reopening`.
+    /// Run start-up again from the log on disk: Guard is marked not ready (start-up is running), then the
+    /// writer is closed, the kernel emptied and the recovery finding cleared. If start-up fails, Guard
+    /// stays not ready with that error. The caller holds `reopening`.
     async fn reopen(&self) -> Result<(), EngineError> {
         let policy = self
             .shell
@@ -29,20 +31,22 @@ impl Engine {
             .ok()
             .and_then(|g| g.clone())
             .ok_or_else(|| EngineError::Other("no start-up policy".into()))?;
+        self.mark_starting();
         *self.shell.writer.lock().await = None;
         *self.shell.kernel.write().map_err(super::poisoned)? = Kernel::new();
         if let Ok(mut g) = self.shell.recovery.write() {
             *g = None;
         }
-        if let Ok(mut g) = self.shell.not_ready.write() {
-            *g = None;
-        }
         self.open(policy).await
     }
 
-    /// The genesis record of a fresh install could not be anchored: Guard is not ready, and tries again
-    /// every tick until the write lands (DESIGN.md section 7).
+    /// The genesis record of a fresh install could not be anchored: Guard is not ready, and runs start-up
+    /// again every tick interval until it is ready or in recovery mode (DESIGN.md section 7). One task
+    /// at a time: a start-up run by this task that fails again does not start another.
     pub(super) fn spawn_genesis_retry(&self) {
+        if self.shell.genesis_retry.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let weak: Weak<Shell> = Arc::downgrade(&self.shell);
         let period = self.shell.opts.tick_interval;
         tokio::spawn(async move {
@@ -53,14 +57,12 @@ impl Engine {
                 };
                 let _one = e.shell.reopening.lock().await;
                 if e.recovery().is_some() || e.plain_not_ready().is_none() {
+                    // Ready, or recovery mode: either way this retry is done.
+                    e.shell.genesis_retry.store(false, Ordering::SeqCst);
                     return;
                 }
                 if let Err(err) = e.reopen().await {
                     tracing::error!(error = %err, "start-up retry failed");
-                }
-                if e.plain_not_ready().is_none() {
-                    // Ready, or recovery mode: either way this retry is done.
-                    return;
                 }
             }
         });

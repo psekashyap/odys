@@ -201,6 +201,58 @@ async fn a_genesis_that_cannot_be_anchored_leaves_guard_not_ready_until_it_can()
     assert!(recs.iter().any(|r| r.ty == RecordType::Startup));
 }
 
+/// A fresh install whose anchor refuses every write at once (a Role without `update`): one retry each
+/// tick, never more retries running side by side.
+#[tokio::test]
+async fn a_genesis_anchor_that_keeps_failing_is_retried_once_a_tick() {
+    let cluster = sick_cluster();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("state");
+    let anchor = Arc::new(FakeAnchor::default());
+    *anchor.fail_writes.lock().unwrap() = true;
+    let notes = Arc::new(Recorder::default());
+    let engine = start(&dir, POLICY, &cluster, &anchor, &notes).await;
+    // The tick is 20 ms: 25 ticks in half a second, so about 26 attempts, the first at start.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let n = anchor.attempt_count();
+    assert!(n >= 5, "the genesis write is retried: {n} attempts");
+    assert!(n <= 40, "{n} attempts in 25 ticks: retries multiply");
+    assert!(engine.ready().is_err());
+}
+
+/// Start-up run again (a genesis retry) that fails before it reaches a finding leaves Guard not ready,
+/// never ready with a closed log; once the cause is gone it starts normally.
+#[tokio::test]
+async fn a_start_up_retry_that_fails_leaves_guard_not_ready() {
+    let cluster = sick_cluster();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("state");
+    let anchor = Arc::new(FakeAnchor::default());
+    *anchor.fail_writes.lock().unwrap() = true;
+    let notes = Arc::new(Recorder::default());
+    let engine = start(&dir, POLICY, &cluster, &anchor, &notes).await;
+    assert!(engine.ready().is_err());
+    // Someone else holds the log: start-up cannot open it.
+    let held = guard_audit::writer::LogWriter::open_for_recovery(&dir, 1 << 20).unwrap();
+    *anchor.fail_writes.lock().unwrap() = false;
+    let end = tokio::time::Instant::now() + Duration::from_millis(400);
+    while tokio::time::Instant::now() < end {
+        assert!(engine.ready().is_err(), "ready with the log closed");
+        let st = engine.status().await;
+        assert!(!st.ready && st.not_ready.is_some(), "{st:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(held);
+    let end = tokio::time::Instant::now() + Duration::from_secs(5);
+    while engine.ready().is_err() {
+        assert!(tokio::time::Instant::now() < end, "never became ready");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let recs = guard_audit::reader::read_log(&dir).unwrap().records;
+    assert_eq!(anchor.head.lock().unwrap().clone(), Some(recs[0].head()));
+    assert_eq!(recs[1].ty, RecordType::Startup, "genesis, then start-up");
+}
+
 #[tokio::test]
 async fn an_empty_anchor_beside_a_longer_log_is_a_rollback() {
     let a = H::new().await;
