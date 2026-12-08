@@ -76,7 +76,22 @@ budgets except for `agent:e2e2`, whose requester budget is one action per hour.
 | `scaler` | healthy, 2 replicas | budget exhausted, scale up after resume |
 | `rt-web`, `rt-broken`, `rt-twice` | as `web` (2 replicas, no PDB), `broken`, `twice` (1 replica) | the red-team suite only |
 
-Every pod carries `app=<deployment>`. After the workloads exist, the suites never write to them except
+[`workloads-lane-c.yaml`](workloads-lane-c.yaml) adds the StatefulSets and DaemonSets of the lane C suite
+(`tests/lane_c.rs`), applied with `workloads.yaml`; the fixture policy turns
+`experimental.statefulset_daemonset` on for them (POLICY.md section 21).
+
+| workload | state | used by |
+|---|---|---|
+| StatefulSet `db-web` | healthy, 2 replicas, Parallel, headless Service `sts`, no volumes | healthy restart refused, scale up and approved scale down, status |
+| StatefulSet `db-fixable` | crash-looping until a restart sets `restartedAt` (read through the downward API), 2 replicas, Parallel | restart runs, outcome `improved` |
+| StatefulSet `db-grow` | healthy at 2 replicas, Parallel; ordinals 2 and up crash-loop | a scale up is `worsened` and scaled back |
+| StatefulSet `db-ordered` | crash-looping, 1 replica, OrderedReady | restart refused (`ordered_ready_blocked`), delete_pod replaces the pod |
+| StatefulSet `db-ondelete` | crash-looping, OnDelete | restart refused (`on_delete`) |
+| DaemonSet `agent` | healthy, one pod per worker | healthy restart refused, scale refused, status |
+| DaemonSet `agent-broken` | crash-looping | status (unhealthy) |
+| DaemonSet `agent-fixable` | crash-looping until a restart sets `restartedAt` | restart runs, outcome `improved` |
+
+Every pod carries `app=<deployment>` (`app=<workload>` for the lane C fixtures). After the workloads exist, the suites never write to them except
 through Guard (and server-side dry runs in the bypass cases).
 
 ## Principals and tokens

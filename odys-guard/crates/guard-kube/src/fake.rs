@@ -1,14 +1,16 @@
 //! An in-memory cluster for unit, engine and red-team tests. Holds namespaces, Deployments, ReplicaSets,
-//! pods, PodDisruptionBudgets and autoscalers as the same reduced objects the real reader produces
+//! StatefulSets, DaemonSets, pods, PodDisruptionBudgets and autoscalers as the same reduced objects the
+//! real reader produces
 //! (`crate::model`), so snapshots are built by the same code. Mutations are checked against their pins
 //! the way the API server checks them and are then applied. It can be scripted to fail (timeouts, 403,
 //! 409, 429, 5xx, slow answers, unreadable STOP ConfigMap, incomplete snapshots) and to change a
-//! Deployment's health after a number of samples. Everything is deterministic: UIDs come from a counter
+//! workload's health after a number of samples. Everything is deterministic: UIDs come from a counter
 //! and the clock is `FakeState::now`.
 
 use crate::model::{
-    self, DeploymentObs, HpaObs, NamespaceObs, OwnerRef, PdbObs, PodObs, ProgressingObs,
-    ReplicaSetObs, ResolvedOwner, Selector, Surroundings,
+    self, DaemonSetObs, DeploymentObs, HpaObs, NamespaceObs, OwnerRef, PdbObs, PodObs,
+    ProgressingObs, ReplicaSetObs, ResolvedOwner, Selector, StatefulSetObs, Surroundings,
+    WorkloadMeta,
 };
 use crate::{
     Anchor, Cluster, ClusterError, EXECUTOR_TIMEOUT, ExecCtx, SNAPSHOT_TIMEOUT, SelfCheckReport,
@@ -27,6 +29,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+/// The revision the fake's StatefulSet and DaemonSet pods of the current template carry.
+const UPDATE_REVISION: &str = "2";
 
 /// Which trait method a scripted fault applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,14 +72,15 @@ pub enum Fault {
     Unreachable,
 }
 
-/// A Deployment health change that the fake's "controller" applies after some samples.
+/// A workload health change that the fake's "controller" applies after some samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HealthChange {
     /// Rollout complete: every replica ready, updated and available.
     Healthy,
     /// Every pod crash-looping and not ready.
     CrashLooping,
-    /// `ProgressDeadlineExceeded`.
+    /// `ProgressDeadlineExceeded` (Deployment); for a StatefulSet or DaemonSet, an update left pending
+    /// with every pod crash-looping.
     Stalled,
 }
 
@@ -103,6 +109,8 @@ pub struct FakeState {
     pub namespaces: BTreeMap<String, NamespaceObs>,
     pub deployments: Vec<DeploymentObs>,
     pub replicasets: Vec<ReplicaSetObs>,
+    pub statefulsets: Vec<StatefulSetObs>,
+    pub daemonsets: Vec<DaemonSetObs>,
     pub pods: Vec<PodObs>,
     pub pdbs: Vec<PdbObs>,
     pub hpas: Vec<HpaObs>,
@@ -129,6 +137,8 @@ impl Default for FakeState {
             namespaces: BTreeMap::new(),
             deployments: Vec::new(),
             replicasets: Vec::new(),
+            statefulsets: Vec::new(),
+            daemonsets: Vec::new(),
             pods: Vec::new(),
             pdbs: Vec::new(),
             hpas: Vec::new(),
@@ -217,10 +227,18 @@ impl FakeState {
             .find(|d| d.namespace == namespace && d.name == name)
     }
 
-    /// The pods currently owned by the Deployment, by name.
+    /// The pods currently owned by the Deployment (or else the StatefulSet or DaemonSet), by name.
     pub fn pods_of(&self, namespace: &str, name: &str) -> Vec<String> {
         let Some(d) = self.deployment(namespace, name) else {
-            return Vec::new();
+            return match self.template_workload(namespace, name) {
+                Some((kind, m)) => self
+                    .pods
+                    .iter()
+                    .filter(|p| controlled_by(p, kind, &m.uid))
+                    .map(|p| p.name.clone())
+                    .collect(),
+                None => Vec::new(),
+            };
         };
         let owned: Vec<String> = model::owned_replicasets(d, &self.replicasets)
             .iter()
@@ -259,6 +277,235 @@ impl FakeState {
             observed_generation: Some(1),
             sync_failed: false,
         });
+    }
+
+    fn meta(&mut self, namespace: &str, name: &str) -> WorkloadMeta {
+        if !self.namespaces.contains_key(namespace) {
+            self.add_namespace(namespace);
+        }
+        WorkloadMeta {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            uid: self.new_uid(),
+            generation: 1,
+            observed_generation: Some(1),
+            selector: Selector::labels(&[("app", name)]),
+            template: json!({
+                "metadata": {"labels": {"app": name}},
+                "spec": {"containers": [{"name": "main", "image": "registry.example/app:1"}]}
+            }),
+            labels: BTreeMap::new(),
+            annotations: BTreeMap::new(),
+            managers: vec!["kubectl-create".to_string()],
+        }
+    }
+
+    /// A healthy StatefulSet (RollingUpdate, Parallel pod management) with `replicas` ready pods
+    /// `<name>-0`.. created an hour ago (namespace created if missing). Returns its UID.
+    pub fn add_statefulset(&mut self, namespace: &str, name: &str, replicas: i64) -> String {
+        let meta = self.meta(namespace, name);
+        let uid = meta.uid.clone();
+        self.statefulsets.push(StatefulSetObs {
+            meta,
+            replicas,
+            status_replicas: replicas,
+            ready: replicas,
+            updated: replicas,
+            available: replicas,
+            on_delete: false,
+            partition: 0,
+            ordered_ready: false,
+            update_revision: Some(format!("{name}-{UPDATE_REVISION}")),
+        });
+        self.regenerate_template_pods(namespace, name, true, replicas, PodProblems::default());
+        self.age_pods_of(namespace, name);
+        uid
+    }
+
+    /// A healthy DaemonSet (RollingUpdate) running on `nodes` nodes, pods created an hour ago.
+    pub fn add_daemonset(&mut self, namespace: &str, name: &str, nodes: i64) -> String {
+        let mut meta = self.meta(namespace, name);
+        meta.annotations.insert(
+            model::TEMPLATE_GENERATION_ANNOTATION.to_string(),
+            UPDATE_REVISION.to_string(),
+        );
+        let uid = meta.uid.clone();
+        self.daemonsets.push(DaemonSetObs {
+            meta,
+            desired: nodes,
+            ready: nodes,
+            updated: nodes,
+            available: nodes,
+            on_delete: false,
+        });
+        self.regenerate_template_pods(namespace, name, true, nodes, PodProblems::default());
+        self.age_pods_of(namespace, name);
+        uid
+    }
+
+    pub fn statefulset_mut(&mut self, namespace: &str, name: &str) -> Option<&mut StatefulSetObs> {
+        self.statefulsets
+            .iter_mut()
+            .find(|s| s.meta.namespace == namespace && s.meta.name == name)
+    }
+
+    pub fn daemonset_mut(&mut self, namespace: &str, name: &str) -> Option<&mut DaemonSetObs> {
+        self.daemonsets
+            .iter_mut()
+            .find(|d| d.meta.namespace == namespace && d.meta.name == name)
+    }
+
+    /// The StatefulSet or DaemonSet of that name, with its kind as an owner reference names it.
+    fn template_workload(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> Option<(&'static str, WorkloadMeta)> {
+        let st = self
+            .statefulsets
+            .iter()
+            .find(|s| s.meta.namespace == namespace && s.meta.name == name);
+        if let Some(st) = st {
+            return Some(("StatefulSet", st.meta.clone()));
+        }
+        self.daemonsets
+            .iter()
+            .find(|d| d.meta.namespace == namespace && d.meta.name == name)
+            .map(|d| ("DaemonSet", d.meta.clone()))
+    }
+
+    fn template_meta_mut(
+        &mut self,
+        kind: TargetKind,
+        ns: &str,
+        name: &str,
+    ) -> Option<&mut WorkloadMeta> {
+        match kind {
+            TargetKind::StatefulSet => self.statefulset_mut(ns, name).map(|s| &mut s.meta),
+            TargetKind::DaemonSet => self.daemonset_mut(ns, name).map(|d| &mut d.meta),
+            _ => None,
+        }
+    }
+
+    /// The pods of a StatefulSet or DaemonSet now carry a creation time an hour old (a settled
+    /// workload).
+    pub fn age_pods_of(&mut self, namespace: &str, name: &str) {
+        let then = self.now.saturating_sub(guard_core::Dur(3_600_000));
+        let Some((kind, m)) = self.template_workload(namespace, name) else {
+            return;
+        };
+        for p in self
+            .pods
+            .iter_mut()
+            .filter(|p| controlled_by(p, kind, &m.uid))
+        {
+            p.created_at = Some(then);
+        }
+    }
+
+    /// Replace a StatefulSet's or DaemonSet's pods: `<name>-<ordinal>` for a StatefulSet (the same names
+    /// with new UIDs), `<name>-n<i>` for a DaemonSet, created now. The last `updated` pods carry the
+    /// update revision (a StatefulSet updates from the highest ordinal down), the others an older one.
+    fn regenerate_template_pods(
+        &mut self,
+        namespace: &str,
+        name: &str,
+        ready: bool,
+        updated: i64,
+        problems: PodProblems,
+    ) {
+        let Some((kind, m)) = self.template_workload(namespace, name) else {
+            return;
+        };
+        let count = match kind {
+            "StatefulSet" => self
+                .statefulsets
+                .iter()
+                .find(|s| s.meta.uid == m.uid)
+                .map_or(0, |s| s.replicas),
+            _ => self
+                .daemonsets
+                .iter()
+                .find(|d| d.meta.uid == m.uid)
+                .map_or(0, |d| d.desired),
+        };
+        self.pods.retain(|p| !controlled_by(p, kind, &m.uid));
+        let (rev_label, update_rev) = if kind == "StatefulSet" {
+            (
+                model::REVISION_HASH_LABEL,
+                format!("{name}-{UPDATE_REVISION}"),
+            )
+        } else {
+            (
+                model::TEMPLATE_GENERATION_LABEL,
+                UPDATE_REVISION.to_string(),
+            )
+        };
+        for i in 0..count.max(0) {
+            let uid = self.new_uid();
+            let mut labels = m.template_labels();
+            let rev = if i >= count - updated {
+                update_rev.clone()
+            } else {
+                format!("{name}-older")
+            };
+            labels.insert(rev_label.to_string(), rev);
+            let pod_name = if kind == "StatefulSet" {
+                format!("{name}-{i}")
+            } else {
+                format!("{name}-n{i}")
+            };
+            self.pods.push(PodObs {
+                namespace: namespace.to_string(),
+                name: pod_name,
+                uid,
+                ip: Some(format!("10.0.1.{}", (i % 250) + 1)),
+                labels,
+                ready,
+                controller: Some(OwnerRef {
+                    kind: kind.to_string(),
+                    name: name.to_string(),
+                    uid: m.uid.clone(),
+                }),
+                problems: problems.clone(),
+                created_at: Some(self.now),
+            });
+        }
+    }
+
+    /// Apply a health change to a StatefulSet or DaemonSet and its pods.
+    fn apply_template_health(&mut self, namespace: &str, name: &str, change: HealthChange) {
+        let crash = PodProblems {
+            crashlooping: 1,
+            oom_killed_recent: 0,
+            restarted_recent: 1,
+            not_ready_pods: 0,
+        };
+        // Ready: all pods or none. Updated: all pods, or for a stalled update only the first one the
+        // controller replaced (which crash-loops, as do the others).
+        let (ready, all_updated, problems) = match change {
+            HealthChange::Healthy => (true, true, PodProblems::default()),
+            HealthChange::CrashLooping => (false, true, crash),
+            HealthChange::Stalled => (false, false, crash),
+        };
+        let some = |n: i64| if all_updated { n } else { n.min(1) };
+        let updated = if let Some(st) = self.statefulset_mut(namespace, name) {
+            st.meta.observed_generation = Some(st.meta.generation);
+            st.status_replicas = st.replicas;
+            st.ready = if ready { st.replicas } else { 0 };
+            st.available = st.ready;
+            st.updated = some(st.replicas);
+            st.updated
+        } else if let Some(d) = self.daemonset_mut(namespace, name) {
+            d.meta.observed_generation = Some(d.meta.generation);
+            d.ready = if ready { d.desired } else { 0 };
+            d.available = d.ready;
+            d.updated = some(d.desired);
+            d.updated
+        } else {
+            return;
+        };
+        self.regenerate_template_pods(namespace, name, ready, updated, problems);
     }
 
     /// Change the Deployment's spec generation without anything else (breaks a generation pin).
@@ -404,6 +651,7 @@ impl FakeState {
                     uid: current.uid.clone(),
                 }),
                 problems: problems.clone(),
+                created_at: Some(self.now),
             });
         }
     }
@@ -412,6 +660,7 @@ impl FakeState {
     pub fn apply_health(&mut self, namespace: &str, name: &str, change: HealthChange) {
         let now = self.now;
         let Some(d) = self.deployment_mut(namespace, name) else {
+            self.apply_template_health(namespace, name, change);
             return;
         };
         match change {
@@ -501,20 +750,21 @@ impl FakeState {
             };
         };
         let target = match t.kind {
-            TargetKind::Deployment | TargetKind::Pod => {
-                match self.namespaces.get(ns).map(|n| n.terminating) {
-                    None => {
-                        return SnapshotResult::Complete {
-                            snapshot: Snapshot {
-                                read_at: self.now,
-                                namespace: Some(NamespaceState::Missing),
-                                target: TargetState::Missing,
-                            },
-                        };
-                    }
-                    Some(_) => self.target_state(ns, t, req.with_history, &req.gitops),
+            TargetKind::Deployment
+            | TargetKind::StatefulSet
+            | TargetKind::DaemonSet
+            | TargetKind::Pod => match self.namespaces.get(ns).map(|n| n.terminating) {
+                None => {
+                    return SnapshotResult::Complete {
+                        snapshot: Snapshot {
+                            read_at: self.now,
+                            namespace: Some(NamespaceState::Missing),
+                            target: TargetState::Missing,
+                        },
+                    };
                 }
-            }
+                Some(_) => self.target_state(ns, t, req.with_history, &req.gitops),
+            },
             other => Err(format!("{other} targets are not supported yet")),
         };
         match target {
@@ -551,6 +801,20 @@ impl FakeState {
                     gitops,
                 )?))),
             },
+            TargetKind::StatefulSet => Ok(self
+                .statefulsets
+                .iter()
+                .find(|s| s.meta.namespace == ns && s.meta.name == t.name)
+                .map_or(TargetState::Missing, |s| {
+                    TargetState::Workload(Box::new(model::statefulset_facts(s, &around, gitops)))
+                })),
+            TargetKind::DaemonSet => Ok(self
+                .daemonsets
+                .iter()
+                .find(|d| d.meta.namespace == ns && d.meta.name == t.name)
+                .map_or(TargetState::Missing, |d| {
+                    TargetState::Workload(Box::new(model::daemonset_facts(d, &around, gitops)))
+                })),
             TargetKind::Pod => {
                 let Some(pod) = self
                     .pods
@@ -577,6 +841,36 @@ impl FakeState {
                             }
                         }
                     }
+                    model::OwnerStep::StatefulSet { name, uid } => match self
+                        .statefulsets
+                        .iter()
+                        .find(|s| s.meta.namespace == ns && s.meta.name == name)
+                    {
+                        Some(s) if s.meta.uid == uid => {
+                            ResolvedOwner::StatefulSet(Box::new(s.clone()))
+                        }
+                        _ => {
+                            return Err(format!(
+                                "the StatefulSet that owns pod {} was not found",
+                                pod.name
+                            ));
+                        }
+                    },
+                    model::OwnerStep::DaemonSet { name, uid } => match self
+                        .daemonsets
+                        .iter()
+                        .find(|d| d.meta.namespace == ns && d.meta.name == name)
+                    {
+                        Some(d) if d.meta.uid == uid => {
+                            ResolvedOwner::DaemonSet(Box::new(d.clone()))
+                        }
+                        _ => {
+                            return Err(format!(
+                                "the DaemonSet that owns pod {} was not found",
+                                pod.name
+                            ));
+                        }
+                    },
                 };
                 Ok(TargetState::Pod(Box::new(model::pod_facts(
                     pod,
@@ -604,7 +898,22 @@ impl FakeState {
                 ..
             } => {
                 if *kind != TargetKind::Deployment {
-                    return Answer::Status(404, "NotFound", vec![]);
+                    let Some(m) = self.template_meta_mut(*kind, namespace, name) else {
+                        return Answer::Status(404, "NotFound", vec![]);
+                    };
+                    if m.uid != *uid || m.generation != *generation {
+                        return Answer::TestFailed;
+                    }
+                    if !add_annotations_map && m.template_annotations().is_none() {
+                        return Answer::Status(422, "Invalid", vec![]);
+                    }
+                    if apply {
+                        if !set_restarted_at(&mut m.template, *add_annotations_map, restarted_at) {
+                            return Answer::Status(422, "Invalid", vec![]);
+                        }
+                        m.generation += 1;
+                    }
+                    return Answer::Ok(200);
                 }
                 let Some(d) = self.deployment_mut(namespace, name) else {
                     return Answer::Status(404, "NotFound", vec![]);
@@ -617,18 +926,8 @@ impl FakeState {
                     return Answer::Status(422, "Invalid", vec![]);
                 }
                 if apply {
-                    let Some(meta) = d
-                        .template
-                        .pointer_mut("/metadata")
-                        .and_then(Value::as_object_mut)
-                    else {
+                    if !set_restarted_at(&mut d.template, *add_annotations_map, restarted_at) {
                         return Answer::Status(422, "Invalid", vec![]);
-                    };
-                    if *add_annotations_map {
-                        meta.insert("annotations".to_string(), json!({}));
-                    }
-                    if let Some(a) = meta.get_mut("annotations").and_then(Value::as_object_mut) {
-                        a.insert(RESTARTED_AT.to_string(), json!(restarted_at));
                     }
                     d.generation += 1;
                     self.controller_sync(namespace, name);
@@ -643,6 +942,19 @@ impl FakeState {
                 from,
                 to,
             } => {
+                if *kind == TargetKind::StatefulSet {
+                    let Some(st) = self.statefulset_mut(namespace, name) else {
+                        return Answer::Status(404, "NotFound", vec![]);
+                    };
+                    if st.meta.uid != *uid || st.replicas != *from {
+                        return Answer::TestFailed;
+                    }
+                    if apply {
+                        st.replicas = *to;
+                        st.meta.generation += 1;
+                    }
+                    return Answer::Ok(200);
+                }
                 if *kind != TargetKind::Deployment {
                     return Answer::Status(404, "NotFound", vec![]);
                 }
@@ -806,6 +1118,30 @@ impl Answer {
             },
         }
     }
+}
+
+/// Whether a pod's controller reference names this workload.
+fn controlled_by(p: &PodObs, kind: &str, uid: &str) -> bool {
+    p.controller
+        .as_ref()
+        .is_some_and(|o| o.kind == kind && o.uid == uid)
+}
+
+/// The restart patch on a pod template; `false` when the template has no metadata object.
+fn set_restarted_at(template: &mut Value, add_map: bool, restarted_at: &str) -> bool {
+    let Some(meta) = template
+        .pointer_mut("/metadata")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    if add_map {
+        meta.insert("annotations".to_string(), json!({}));
+    }
+    if let Some(a) = meta.get_mut("annotations").and_then(Value::as_object_mut) {
+        a.insert(RESTARTED_AT.to_string(), json!(restarted_at));
+    }
+    true
 }
 
 /// A deterministic stand-in for the controller's template hash (FNV-1a over the canonical JSON).
@@ -1022,7 +1358,7 @@ impl Cluster for FakeCluster {
             .iter()
             .filter(|t| {
                 n > t.after_samples
-                    && target.kind == TargetKind::Deployment
+                    && target.kind.is_workload()
                     && target.namespace.as_deref() == Some(t.namespace.as_str())
                     && target.name == t.name
             })

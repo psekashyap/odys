@@ -308,10 +308,18 @@ Semantics and the live preconditions Guard checks before each one:
 
 **restart.** Sets `spec.template.metadata.annotations["kubectl.kubernetes.io/restartedAt"]`, the same
 change `kubectl rollout restart` makes. Preconditions: the target exists; a Deployment is not paused
-(`spec.paused: true` is `blocked` with `target_paused`); no rollout is in progress (while
+(`spec.paused: true` is `blocked` with `target_paused`); the controller would roll the change out now,
+which a StatefulSet or DaemonSet does not in three cases, each `blocked` with `target_paused` and a
+`detail.reason`: update strategy `OnDelete` (`on_delete`), a StatefulSet partition at or above its
+replica count (`partitioned`), and a StatefulSet with `podManagementPolicy: OrderedReady` (the default)
+that has a pod not ready (`ordered_ready_blocked`: its controller acts on no pod past one that is not
+ready, so the write would replace nothing until that pod recovered; `delete_pod` of that pod is the
+action for the case, and a rollout stalled on it does not hold that delete, POLICY.md section 13); no rollout is in progress (while
 `rollout.suppress` is on, the default); the target is not healthy right now (a healthy target is
 `blocked` with `target_healthy` unless the policy sends that case to approval); the number of pods
-affected is inside the blast radius. Guard makes no PodDisruptionBudget check for a restart: budgets
+affected is inside the blast radius (for a StatefulSet with a partition, only the pods at or above the
+partition ordinal; for a DaemonSet, `status.desiredNumberScheduled`). Guard makes no PodDisruptionBudget
+check for a restart: budgets
 govern evictions, and a rolling restart is paced by the workload's own rollout strategy. On a
 GitOps-owned target `actions.restart.gitops_owned` decides: `allow` (the default),
 `require_approval`, or `deny`, which answers `denied` with `gitops_owned`. Flux removes the annotation at
@@ -376,7 +384,9 @@ For the per-target budget, the per-target cooldown and the rule of one open acti
 (`target_busy`), the target of a `delete_pod` is the workload that owns the pod, not the pod, whose name
 changes with every replacement. Sharing the key is intended: an open restart or scale of the workload
 makes a `delete_pod` of its pods `target_busy`, and the workload's cooldown applies. An unmanaged pod
-that the policy lets through is its own target.
+that the policy lets through is its own target. A pod owned by a StatefulSet or a DaemonSet is acted on
+only while `experimental.statefulset_daemonset` is on (POLICY.md section 21); otherwise the request is
+`denied` with `kind_not_supported` and `detail.reason: not_implemented`.
 
 **cordon / uncordon.** Patches `spec.unschedulable`. Preconditions for cordon: the node exists, is not a
 control-plane node (unless the policy sets `nodes.allow_control_plane`), is not already cordoned, and
@@ -563,7 +573,7 @@ Reasons that accompany `blocked`:
 | `target_not_found` | The object does not exist. |
 | `target_healthy` | The target is healthy now; the action would disrupt a working workload. Applies to `restart` and `delete_pod`, and to `terminate_db_connections` below the saturation threshold. `scale` and `uncordon` have no health precondition (section 6). |
 | `rollout_in_progress` | A rollout is under way on the target; for `delete_pod`, on the workload that owns the pod. |
-| `target_paused` | The Deployment has `spec.paused: true`. Applies to `restart` and `rollback`. |
+| `target_paused` | The Deployment has `spec.paused: true` (`restart`, `rollback`), or a `restart` would replace no pod: a StatefulSet or DaemonSet with update strategy `OnDelete` (`detail.reason: on_delete`), a StatefulSet partition at or above its replicas (`partitioned`), an OrderedReady StatefulSet with a pod not ready (`ordered_ready_blocked`). Section 6. |
 | `no_previous_revision` | Rollback has nothing to roll back to: the Deployment has no older ReplicaSet (it was never updated, or `revisionHistoryLimit` is 0), or the requested revision is not in its history or is the current one. |
 | `pdb_no_headroom` | `delete_pod`: a PodDisruptionBudget that covers the pod allows no disruption now. `scale` down: the change would take ready pods below what a matching budget requires (Guard's own check, section 6). Not used for `restart`, which PodDisruptionBudgets do not limit. |
 | `hpa_managed` | An autoscaler owns the replica count. |

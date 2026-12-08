@@ -174,6 +174,9 @@ pub fn healthy_deploy() -> WorkloadFacts {
         hpa: false,
         gitops: GitopsOwner::None,
         pdbs: vec![],
+        on_delete: false,
+        partition: 0,
+        ordered_ready: false,
     }
 }
 

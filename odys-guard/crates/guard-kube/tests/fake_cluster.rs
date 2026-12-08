@@ -120,16 +120,17 @@ async fn missing_namespace_and_target() {
 async fn unsupported_kinds_are_incomplete() {
     let c = FakeCluster::new();
     c.st().add_namespace("shop");
+    // StatefulSets and DaemonSets are read (lane C): a missing one is missing, not unreadable.
     for kind in [TargetKind::StatefulSet, TargetKind::DaemonSet] {
         let t = Target {
             namespace: Some("shop".into()),
             kind,
             name: "x".into(),
         };
-        assert!(matches!(
-            c.snapshot(&req(t, false)).await,
-            SnapshotResult::Incomplete { .. }
-        ));
+        assert_eq!(
+            complete(&c, req(t, false)).await.target,
+            TargetState::Missing
+        );
     }
     let node = Target {
         namespace: None,
@@ -165,7 +166,7 @@ async fn pod_snapshot_resolves_owner_and_pdbs() {
     assert_eq!(p.pdbs.len(), 1);
     assert!(p.pdbs[0].reliable());
 
-    // A pod without a controller is unmanaged; one owned by a StatefulSet is not supported yet.
+    // A pod without a controller is unmanaged; one whose StatefulSet does not exist is unreadable.
     let mut bare = c.st().pods[0].clone();
     bare.name = "bare".into();
     bare.controller = None;

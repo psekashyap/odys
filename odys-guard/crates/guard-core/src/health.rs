@@ -48,6 +48,9 @@ pub struct HealthSnapshot {
 /// recently OOM-killed; no container restarted inside the last ten minutes.
 ///
 /// A Deployment always has the `Available` condition, so an unknown one there is not healthy.
+///
+/// A StatefulSet's partition keeps the pods below it on the old revision while an update is pending
+/// (a staged canary), so there `updated` needs to reach only `desired - partition`.
 pub fn workload_healthy(w: &WorkloadFacts) -> bool {
     let condition_ok = match (w.kind, w.available_condition) {
         (_, Some(v)) => v,
@@ -56,10 +59,20 @@ pub fn workload_healthy(w: &WorkloadFacts) -> bool {
     };
     w.observed_generation == Some(w.generation)
         && w.ready == w.desired
-        && w.updated == w.desired
+        && updated_enough(w)
         && w.available == w.desired
         && condition_ok
         && no_container_problems(&w.problems)
+}
+
+fn updated_enough(w: &WorkloadFacts) -> bool {
+    match w.kind {
+        TargetKind::StatefulSet if w.partition > 0 => {
+            let floor = w.desired.saturating_sub(w.partition).max(0);
+            (floor..=w.desired).contains(&w.updated)
+        }
+        _ => w.updated == w.desired,
+    }
 }
 
 /// "Healthy now" for a pod: ready, and no restart inside the last ten minutes (and so no container

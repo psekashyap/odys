@@ -3,7 +3,8 @@
 use super::evidence::{Observed, consistency};
 use super::rules::{
     action_implemented, approval, gitops, kind_implemented, not_implemented_action,
-    not_implemented_kind, params_match, params_mismatch, unknown,
+    not_implemented_kind, not_implemented_owner, owner_implemented, params_match, params_mismatch,
+    unknown,
 };
 use super::{Findings, LiveFacts, Pins, ceil_percent};
 use crate::action::{ActionName, TargetKey};
@@ -114,9 +115,11 @@ fn workload_key(w: &WorkloadFacts) -> TargetKey {
     TargetKey::of(Some(&w.namespace), w.kind.as_str(), &w.name)
 }
 
-/// The pods a restart or a rollback replaces: the largest count the workload reports.
+/// The pods a restart or a rollback replaces: the largest count the workload reports, less the
+/// StatefulSet pods a partition keeps on the old template.
 fn current_pods(w: &WorkloadFacts) -> i64 {
-    w.desired.max(w.ready).max(w.updated).max(w.available)
+    let all = w.desired.max(w.ready).max(w.updated).max(w.available);
+    all.saturating_sub(w.partition.max(0)).max(0)
 }
 
 fn paused(w: &WorkloadFacts, action: ActionName, f: &mut Findings) {
@@ -128,6 +131,39 @@ fn paused(w: &WorkloadFacts, action: ActionName, f: &mut Findings) {
     }
 }
 
+/// A template change the controller would not roll out now (StatefulSet, DaemonSet): `target_paused`
+/// with `detail.reason` naming why. The write would succeed and replace no pod.
+fn would_not_roll(w: &WorkloadFacts, action: ActionName, f: &mut Findings) {
+    let kind = w.kind;
+    let (reason, message) = if w.on_delete {
+        (
+            "on_delete",
+            format!("the {kind}'s update strategy is OnDelete; {action} would replace no pod"),
+        )
+    } else if w.partition > 0 && w.partition >= w.desired {
+        (
+            "partitioned",
+            format!(
+                "the {kind}'s partition {} keeps all {} pods on the old template; {action} would \
+                 replace no pod",
+                w.partition, w.desired
+            ),
+        )
+    } else if w.ordered_ready && (w.ready < w.desired || w.problems.not_ready_pods > 0) {
+        (
+            "ordered_ready_blocked",
+            format!(
+                "a pod of the {kind} is not ready, and with podManagementPolicy OrderedReady the \
+                 controller rolls nothing out until it is; delete_pod replaces that pod"
+            ),
+        )
+    } else {
+        return;
+    };
+    f.block
+        .push(Reason::new(ReasonCode::TargetPaused, message).detail(json!({ "reason": reason })));
+}
+
 /// How rollout suppression treats a stalled rollout and the settle time.
 #[derive(Clone, Copy)]
 enum Suppress {
@@ -136,7 +172,8 @@ enum Suppress {
     /// crash-looping Deployment whose rollout stalled is the main use of `restart`.
     Unsettled,
     /// delete_pod, on the owner: any rollout not complete (a stalled one included: rollback is the
-    /// action for that case), and `settle` after it completes.
+    /// action for that case), and `settle` after it completes. Not for a pod that is not healthy of a
+    /// StatefulSet or DaemonSet: see [`delete_pod_suppression`].
     UnsettledOrStalled,
     /// rollback: only a rollout progressing normally.
     Progressing,
@@ -263,6 +300,7 @@ fn restart(
     let a = ActionName::Restart;
     let cfg = &policy.actions.restart;
     paused(w, a, f);
+    would_not_roll(w, a, f);
     suppression(policy, w, Suppress::Unsettled, now, f);
     if workload_healthy(w) {
         when_healthy(cfg.when_healthy, a, f);
@@ -519,6 +557,18 @@ fn owner_kind_name(k: OwnerKind) -> &'static str {
     }
 }
 
+/// Rollout suppression for delete_pod on the pod's owner. A StatefulSet or DaemonSet update stalls on
+/// a pod that is not healthy and waits for it without limit, and these kinds have no rollback in Guard:
+/// replacing that pod is the remedy (with OrderedReady, after the template was fixed, the only one).
+/// So a stalled owner does not hold the delete of a pod that is not healthy; a healthy pod of a stalled
+/// owner, and every pod of a Deployment or ReplicaSet, stay held.
+fn delete_pod_suppression(owner: OwnerKind, p: &PodFacts) -> Suppress {
+    match owner {
+        OwnerKind::StatefulSet | OwnerKind::DaemonSet if !pod_healthy(p) => Suppress::Unsettled,
+        _ => Suppress::UnsettledOrStalled,
+    }
+}
+
 fn delete_pod(
     policy: &Policy,
     p: &PodFacts,
@@ -548,11 +598,14 @@ fn delete_pod(
             (TargetKey::of(Some(&p.namespace), "Pod", &p.name), None)
         }
         PodOwner::Workload { kind, name, uid } => {
+            if !owner_implemented(policy, *kind) {
+                f.deny.push(not_implemented_owner(*kind));
+            }
             let key = TargetKey::of(Some(&p.namespace), owner_kind_name(*kind), name);
             match p.owner_facts.as_deref() {
                 Some(o) if o.uid == *uid && o.name == *name && o.namespace == p.namespace => {
                     if counts_sane(o) {
-                        suppression(policy, o, Suppress::UnsettledOrStalled, now, f);
+                        suppression(policy, o, delete_pod_suppression(*kind, p), now, f);
                     } else {
                         f.block.push(unknown(
                             "inconsistent_counts",

@@ -22,7 +22,7 @@ use guard_core::mutation::{
 use guard_core::snapshot::{
     GitopsDetect, NamespaceState, Snapshot, SnapshotRequest, SnapshotResult, StopRead, TargetState,
 };
-use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
@@ -174,6 +174,41 @@ impl KubeCluster {
         }
     }
 
+    async fn read_statefulset(
+        &self,
+        ns: &str,
+        name: &str,
+    ) -> Result<Option<model::StatefulSetObs>, String> {
+        let path = format!(
+            "{}/{name}",
+            wire::collection("apps/v1", Some(ns), "statefulsets")
+        );
+        match self.get::<StatefulSet>(&path, "statefulsets").await {
+            Ok(None) => Ok(None),
+            // Being deleted: treated as missing, as for a Deployment.
+            Ok(Some(s)) if s.metadata.deletion_timestamp.is_some() => Ok(None),
+            Ok(Some(s)) => crate::convert::statefulset(&s).map(Some),
+            Err(f) => Err(format!("get statefulset {ns}/{name}: {}", f.describe())),
+        }
+    }
+
+    async fn read_daemonset(
+        &self,
+        ns: &str,
+        name: &str,
+    ) -> Result<Option<model::DaemonSetObs>, String> {
+        let path = format!(
+            "{}/{name}",
+            wire::collection("apps/v1", Some(ns), "daemonsets")
+        );
+        match self.get::<DaemonSet>(&path, "daemonsets").await {
+            Ok(None) => Ok(None),
+            Ok(Some(d)) if d.metadata.deletion_timestamp.is_some() => Ok(None),
+            Ok(Some(d)) => crate::convert::daemonset(&d).map(Some),
+            Err(f) => Err(format!("get daemonset {ns}/{name}: {}", f.describe())),
+        }
+    }
+
     /// ReplicaSets, pods (by the Deployment's selector, or all), budgets and autoscalers of a namespace.
     async fn read_surroundings(
         &self,
@@ -220,7 +255,13 @@ impl KubeCluster {
 
     async fn read_snapshot(&self, req: &SnapshotRequest) -> Result<Snapshot, String> {
         let t = &req.target;
-        if !matches!(t.kind, TargetKind::Deployment | TargetKind::Pod) {
+        if !matches!(
+            t.kind,
+            TargetKind::Deployment
+                | TargetKind::StatefulSet
+                | TargetKind::DaemonSet
+                | TargetKind::Pod
+        ) {
             return Err(format!("{} targets are not supported yet", t.kind));
         }
         let ns = t
@@ -239,6 +280,32 @@ impl KubeCluster {
         };
         let target = match t.kind {
             TargetKind::Deployment => self.read_deployment_target(ns, &t.name, req).await?,
+            TargetKind::StatefulSet => match self.read_statefulset(ns, &t.name).await? {
+                None => TargetState::Missing,
+                Some(st) => {
+                    let around = self
+                        .read_surroundings(ns, Some(&st.meta.selector.to_query()))
+                        .await?;
+                    TargetState::Workload(Box::new(model::statefulset_facts(
+                        &st,
+                        &around,
+                        &req.gitops,
+                    )))
+                }
+            },
+            TargetKind::DaemonSet => match self.read_daemonset(ns, &t.name).await? {
+                None => TargetState::Missing,
+                Some(d) => {
+                    let around = self
+                        .read_surroundings(ns, Some(&d.meta.selector.to_query()))
+                        .await?;
+                    TargetState::Workload(Box::new(model::daemonset_facts(
+                        &d,
+                        &around,
+                        &req.gitops,
+                    )))
+                }
+            },
             _ => self.read_pod_target(ns, &t.name, &req.gitops).await?,
         };
         Ok(Snapshot {
@@ -309,6 +376,28 @@ impl KubeCluster {
                     .read_surroundings(ns, Some(&d.selector.to_query()))
                     .await?;
                 (ResolvedOwner::Deployment(Box::new(d)), Some(around))
+            }
+            model::OwnerStep::StatefulSet { name: sname, uid } => {
+                let st = self
+                    .read_statefulset(ns, &sname)
+                    .await?
+                    .filter(|s| s.meta.uid == uid)
+                    .ok_or_else(|| format!("the StatefulSet that owns pod {name} was not found"))?;
+                let around = self
+                    .read_surroundings(ns, Some(&st.meta.selector.to_query()))
+                    .await?;
+                (ResolvedOwner::StatefulSet(Box::new(st)), Some(around))
+            }
+            model::OwnerStep::DaemonSet { name: dname, uid } => {
+                let d = self
+                    .read_daemonset(ns, &dname)
+                    .await?
+                    .filter(|d| d.meta.uid == uid)
+                    .ok_or_else(|| format!("the DaemonSet that owns pod {name} was not found"))?;
+                let around = self
+                    .read_surroundings(ns, Some(&d.meta.selector.to_query()))
+                    .await?;
+                (ResolvedOwner::DaemonSet(Box::new(d)), Some(around))
             }
         };
         Ok(TargetState::Pod(Box::new(model::pod_facts(

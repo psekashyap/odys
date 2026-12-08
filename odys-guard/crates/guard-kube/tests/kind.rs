@@ -864,3 +864,216 @@ impl guard_kube::anchor::AnchorStore for Racing<'_> {
         r
     }
 }
+
+// StatefulSets and DaemonSets (lane C). busybox:1.37 is the image the e2e fixtures load into kind.
+
+/// A StatefulSet (Parallel, no volumes) or DaemonSet running `cmd` in busybox.
+fn template_workload_yaml(kind: &str, ns: &str, name: &str, replicas: i64, cmd: &str) -> String {
+    let sts = if kind == "StatefulSet" {
+        format!("  serviceName: {name}\n  podManagementPolicy: Parallel\n  replicas: {replicas}\n")
+    } else {
+        String::new()
+    };
+    format!(
+        "apiVersion: apps/v1
+kind: {kind}
+metadata: {{name: {name}, namespace: {ns}}}
+spec:
+{sts}  selector: {{matchLabels: {{app: {name}}}}}
+  template:
+    metadata: {{labels: {{app: {name}}}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: main
+          image: busybox:1.37
+          imagePullPolicy: IfNotPresent
+          command: [\"sh\", \"-c\", \"{cmd}\"]
+"
+    )
+}
+
+const RUN: &str = "trap 'exit 0' TERM; tail -f /dev/null & wait";
+const CRASH: &str = "echo crashing; exit 1";
+
+fn of_kind(ns: &str, kind: TargetKind, name: &str) -> Target {
+    Target {
+        namespace: Some(ns.into()),
+        kind,
+        name: name.into(),
+    }
+}
+
+async fn facts_of(c: &KubeCluster, ns: &str, kind: TargetKind, name: &str) -> WorkloadFacts {
+    match snap(c, of_kind(ns, kind, name), false).await.target {
+        TargetState::Workload(w) => *w,
+        other => panic!("not a workload: {other:?}"),
+    }
+}
+
+fn wait_rollout_of(ns: &str, kind: &str, name: &str) {
+    k(&[
+        "-n",
+        ns,
+        "rollout",
+        "status",
+        &format!("{kind}/{name}"),
+        "--timeout=180s",
+    ]);
+}
+
+/// Snapshots of a real StatefulSet and DaemonSet, a pinned restart of each (observable, a repeat is a
+/// conflict), and a StatefulSet scale through the scale subresource with its UID `test`.
+#[tokio::test]
+async fn statefulset_and_daemonset_read_restart_and_scale() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("sts");
+    apply(&template_workload_yaml("StatefulSet", &ns.0, "db", 2, RUN));
+    apply(&template_workload_yaml("DaemonSet", &ns.0, "agent", 0, RUN));
+    wait_rollout_of(&ns.0, "statefulset", "db");
+    wait_rollout_of(&ns.0, "daemonset", "agent");
+    let c = admin().await;
+
+    let s = facts_of(&c, &ns.0, TargetKind::StatefulSet, "db").await;
+    assert_eq!((s.desired, s.ready, s.updated, s.available), (2, 2, 2, 2));
+    assert_eq!(s.rollout, RolloutState::Complete);
+    assert!(s.rollout_completed_at.is_some());
+    assert!(!s.ordered_ready && !s.on_delete && s.partition == 0);
+    assert!(guard_core::health::workload_healthy(&s), "{s:?}");
+    let d = facts_of(&c, &ns.0, TargetKind::DaemonSet, "agent").await;
+    assert!(d.desired >= 1, "{d:?}");
+    assert_eq!(d.rollout, RolloutState::Complete);
+    assert!(guard_core::health::workload_healthy(&d), "{d:?}");
+
+    // A pod of each resolves to its owner.
+    let pod = k(&[
+        "-n",
+        &ns.0,
+        "get",
+        "pod",
+        "db-0",
+        "-o",
+        "jsonpath={.metadata.name}",
+    ]);
+    match snap(&c, of_kind(&ns.0, TargetKind::Pod, &pod), false)
+        .await
+        .target
+    {
+        TargetState::Pod(p) => {
+            assert!(matches!(
+                &p.owner,
+                PodOwner::Workload { kind: OwnerKind::StatefulSet, name, .. } if name == "db"
+            ));
+            assert_eq!(
+                p.owner_facts.as_ref().map(|o| o.uid.clone()),
+                Some(s.uid.clone())
+            );
+        }
+        other => panic!("not a pod: {other:?}"),
+    }
+
+    for w in [&s, &d] {
+        let mut m = restart(w, "2026-12-08T10:00:00Z");
+        if let Mutation::Restart { kind, .. } = &mut m {
+            *kind = w.kind;
+        }
+        assert_eq!(
+            c.execute(&m, &ctx()).await,
+            ExecResult::Ok { attempts: 1 },
+            "{}",
+            w.kind
+        );
+        let seen = c.observe_interrupted(&m).await.expect("observation");
+        assert_eq!(seen["restarted_at_matches"], true, "{seen}");
+        assert_eq!(
+            reason(&c.execute(&m, &ctx()).await),
+            "conflict",
+            "{}",
+            w.kind
+        );
+    }
+    wait_rollout_of(&ns.0, "statefulset", "db");
+    wait_rollout_of(&ns.0, "daemonset", "agent");
+    let s = facts_of(&c, &ns.0, TargetKind::StatefulSet, "db").await;
+    assert_eq!(s.rollout, RolloutState::Complete);
+    assert_eq!(s.restarted_at.as_deref(), Some("2026-12-08T10:00:00Z"));
+
+    let scale = |uid: &str, from, to| Mutation::Scale {
+        namespace: ns.0.clone(),
+        kind: TargetKind::StatefulSet,
+        name: "db".into(),
+        uid: uid.into(),
+        from,
+        to,
+    };
+    assert_eq!(
+        c.execute(&scale(&s.uid, 2, 3), &ctx()).await,
+        ExecResult::Ok { attempts: 1 }
+    );
+    assert_eq!(
+        reason(
+            &c.execute(&scale("00000000-0000-0000-0000-000000000000", 3, 4), &ctx())
+                .await
+        ),
+        "conflict"
+    );
+    assert_eq!(
+        reason(&c.execute(&scale(&s.uid, 2, 4), &ctx()).await),
+        "conflict"
+    );
+    assert_eq!(
+        facts_of(&c, &ns.0, TargetKind::StatefulSet, "db")
+            .await
+            .desired,
+        3
+    );
+}
+
+/// An update whose new pods crash-loop stalls on a real StatefulSet and DaemonSet: the pod labels
+/// Guard reads the revision from (`controller-revision-hash`, `pod-template-generation`) are there.
+#[tokio::test]
+async fn a_crash_looping_updated_pod_stalls_the_update() {
+    if !enabled() {
+        return;
+    }
+    let ns = Ns::new("stall");
+    apply(&template_workload_yaml("StatefulSet", &ns.0, "db", 2, RUN));
+    apply(&template_workload_yaml("DaemonSet", &ns.0, "agent", 0, RUN));
+    wait_rollout_of(&ns.0, "statefulset", "db");
+    wait_rollout_of(&ns.0, "daemonset", "agent");
+    let c = admin().await;
+    apply(&template_workload_yaml(
+        "StatefulSet",
+        &ns.0,
+        "db",
+        2,
+        CRASH,
+    ));
+    apply(&template_workload_yaml(
+        "DaemonSet",
+        &ns.0,
+        "agent",
+        0,
+        CRASH,
+    ));
+    for kind in [TargetKind::StatefulSet, TargetKind::DaemonSet] {
+        let name = if kind == TargetKind::StatefulSet {
+            "db"
+        } else {
+            "agent"
+        };
+        let mut last = None;
+        for _ in 0..90 {
+            let w = facts_of(&c, &ns.0, kind, name).await;
+            if w.rollout == RolloutState::Stalled {
+                last = None;
+                break;
+            }
+            last = Some(w);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert!(last.is_none(), "{kind} never stalled: {last:?}");
+    }
+}

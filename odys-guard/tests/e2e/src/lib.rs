@@ -333,6 +333,66 @@ pub fn pre_and_post_records(records: &[Value]) -> Result<Vec<String>> {
 /// The state volume and the anchor ConfigMap, for the anchor scenarios.
 pub mod state;
 
+// ---- lane C: StatefulSets and DaemonSets ----
+
+impl E2e {
+    /// A request body for any action and target kind in the e2e namespace.
+    pub fn body_for(&self, who: Who, action: &str, kind: &str, name: &str, params: Value) -> Value {
+        json!({
+            "action": action,
+            "target": { "namespace": self.ns(), "kind": kind, "name": name },
+            "params": params,
+            "requester": { "id": self.principal(who) },
+            "reason": "guard-e2e scenario",
+            "evidence": self.evidence(),
+        })
+    }
+
+    /// An object of any kind as JSON (`kind` as kubectl names it: `statefulset`, `daemonset`, ...).
+    pub async fn object(&self, kind: &str, name: &str) -> Result<Value> {
+        let ns = self.ns();
+        self.h.kubectl_json(&["-n", &ns, "get", kind, name]).await
+    }
+
+    /// The pod template's `kubectl.kubernetes.io/restartedAt` of a workload of any kind.
+    pub async fn restarted_at_of(&self, kind: &str, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .object(kind, name)
+            .await?
+            .pointer("/spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt")
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
+    /// `(name, uid)` of the pods labelled `app=<app>` that are not being deleted, sorted by name.
+    pub async fn pods_of(&self, app: &str) -> Result<Vec<(String, String)>> {
+        let ns = self.ns();
+        let label = format!("app={app}");
+        let list = self
+            .h
+            .kubectl_json(&["-n", &ns, "get", "pods", "-l", &label])
+            .await?;
+        let mut out: Vec<(String, String)> = list
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|p| p.pointer("/metadata/deletionTimestamp").is_none())
+                    .filter_map(|p| {
+                        Some((
+                            p.pointer("/metadata/name")?.as_str()?.to_string(),
+                            p.pointer("/metadata/uid")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.sort();
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -956,7 +956,8 @@ does not support.
 | any | the snapshot is incomplete (an API error on any read it needs) | `precondition_unknown` |
 | restart, delete_pod | the target is healthy now | `target_healthy` |
 | restart, rollback | the Deployment has `spec.paused: true` | `target_paused` |
-| restart, scale, delete_pod | a rollout is in progress or has just finished (for delete_pod, on the workload that owns the pod, a stalled rollout included: rollback is the action for that case, POLICY.md section 13) | `rollout_in_progress` |
+| restart | the controller would replace no pod: StatefulSet or DaemonSet with `OnDelete`, StatefulSet partition at or above its replicas, OrderedReady StatefulSet with a pod not ready (`detail.reason` `on_delete`, `partitioned`, `ordered_ready_blocked`) | `target_paused` |
+| restart, scale, delete_pod | a rollout is in progress or has just finished (for delete_pod, on the workload that owns the pod, a stalled rollout included: rollback is the action for that case; except for a pod that is not healthy of a StatefulSet or DaemonSet, which have no rollback, POLICY.md section 13) | `rollout_in_progress` |
 | rollback | the rollout is progressing normally (the stated exception: a stalled or failed rollout may be rolled back) | `rollout_in_progress` |
 | rollback | there is no earlier revision (never updated, or `revisionHistoryLimit: 0`), or the requested one does not exist or is current | `no_previous_revision` |
 | scale | replicas already equal the request | `already_in_desired_state` |
@@ -983,7 +984,9 @@ that lowers the replica count needs a human by default
 one; a parameter outside a declared bound is `denied` with `param_out_of_bounds` (POLICY.md section 11).
 
 "Healthy now" for a workload means all of: the controller has observed the current generation; ready,
-updated and available replicas equal desired; the `Available` condition is true; no container of its pods
+updated and available replicas equal desired (for a DaemonSet, desired is `desiredNumberScheduled`; for a
+StatefulSet with a partition, updated needs only reach desired minus the partition, since the pods below
+it stay on the old revision by design); the `Available` condition is true (a Deployment; StatefulSets and DaemonSets have none); no container of its pods
 is waiting in `CrashLoopBackOff` or was OOM-killed recently; no container restarted inside the last ten
 minutes. For a pod: ready, and no restart inside the last ten minutes.
 
@@ -1026,7 +1029,8 @@ section 17).
 1. the workload's `Available` condition is false;
 2. the number of containers crash-looping or OOM-killed;
 3. the deficit, desired replicas minus ready replicas, against the desired count after the action;
-4. the rollout is stalled (`ProgressDeadlineExceeded`).
+4. the rollout is stalled (`ProgressDeadlineExceeded`; for a StatefulSet or DaemonSet, an update pending
+   while a pod the controller waits for crash-loops, POLICY.md section 13).
 
 | verdict | rule |
 |---|---|

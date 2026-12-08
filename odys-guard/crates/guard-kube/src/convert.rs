@@ -2,12 +2,12 @@
 //! error (the snapshot is then incomplete), never a default that could look healthy.
 
 use crate::model::{
-    self, DeploymentObs, HpaObs, NamespaceObs, OwnerRef, PdbObs, PodObs, ProgressingObs,
-    ReplicaSetObs, Selector, SelectorRequirement,
+    self, DaemonSetObs, DeploymentObs, HpaObs, NamespaceObs, OwnerRef, PdbObs, PodObs,
+    ProgressingObs, ReplicaSetObs, Selector, SelectorRequirement, StatefulSetObs, WorkloadMeta,
 };
 use guard_core::UnixMillis;
 use guard_core::snapshot::PodProblems;
-use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::core::v1::{ContainerStatus, Namespace, Pod};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
@@ -140,6 +140,102 @@ pub fn deployment(d: &Deployment) -> Result<DeploymentObs, String> {
     })
 }
 
+/// What a StatefulSet and a DaemonSet share. `template` is the object's `spec.template`.
+fn workload_meta(
+    meta: &ObjectMeta,
+    selector_of: &LabelSelector,
+    template: &k8s_openapi::api::core::v1::PodTemplateSpec,
+    observed_generation: Option<i64>,
+) -> Result<WorkloadMeta, String> {
+    let name = meta.name.clone().unwrap_or_default();
+    Ok(WorkloadMeta {
+        namespace: required(meta.namespace.as_ref(), "namespace", &name)?.clone(),
+        uid: required(meta.uid.as_ref(), "uid", &name)?.clone(),
+        generation: meta
+            .generation
+            .ok_or_else(|| format!("generation of {name} is missing"))?,
+        observed_generation,
+        selector: selector(selector_of)?,
+        template: serde_json::to_value(template).map_err(|e| e.to_string())?,
+        labels: meta.labels.clone().unwrap_or_default(),
+        annotations: meta.annotations.clone().unwrap_or_default(),
+        managers: meta
+            .managed_fields
+            .iter()
+            .flatten()
+            .filter_map(|m| m.manager.clone())
+            .collect(),
+        name,
+    })
+}
+
+/// An update strategy type Guard knows: `RollingUpdate` (the default when absent) or `OnDelete`.
+/// Anything else is an error: Guard cannot tell whether a template change would roll.
+fn on_delete(t: Option<&str>, name: &str) -> Result<bool, String> {
+    match t {
+        None | Some("RollingUpdate") => Ok(false),
+        Some("OnDelete") => Ok(true),
+        Some(_) => Err(format!("update strategy of {name} is not known")),
+    }
+}
+
+pub fn statefulset(st: &StatefulSet) -> Result<StatefulSetObs, String> {
+    let name = st.metadata.name.clone().unwrap_or_default();
+    let spec = &st.spec;
+    let status = st.status.clone().unwrap_or_default();
+    let strategy = spec.update_strategy.as_ref();
+    let partition = strategy
+        .and_then(|u| u.rolling_update.as_ref())
+        .and_then(|r| r.partition)
+        .unwrap_or(0);
+    let ordered_ready = match spec.pod_management_policy.as_deref() {
+        None | Some("OrderedReady") => true,
+        Some("Parallel") => false,
+        Some(_) => return Err(format!("pod management policy of {name} is not known")),
+    };
+    Ok(StatefulSetObs {
+        meta: workload_meta(
+            &st.metadata,
+            &spec.selector,
+            &spec.template,
+            status.observed_generation,
+        )?,
+        replicas: i64::from(spec.replicas.unwrap_or(1)),
+        status_replicas: i64::from(status.replicas),
+        ready: i64::from(status.ready_replicas.unwrap_or(0)),
+        updated: i64::from(status.updated_replicas.unwrap_or(0)),
+        available: i64::from(status.available_replicas.unwrap_or(0)),
+        on_delete: on_delete(strategy.and_then(|u| u.type_.as_deref()), &name)?,
+        partition: i64::from(partition),
+        ordered_ready,
+        update_revision: status.update_revision.clone(),
+    })
+}
+
+pub fn daemonset(ds: &DaemonSet) -> Result<DaemonSetObs, String> {
+    let name = ds.metadata.name.clone().unwrap_or_default();
+    let spec = &ds.spec;
+    let status = ds.status.clone().unwrap_or_default();
+    Ok(DaemonSetObs {
+        meta: workload_meta(
+            &ds.metadata,
+            &spec.selector,
+            &spec.template,
+            status.observed_generation,
+        )?,
+        desired: i64::from(status.desired_number_scheduled),
+        ready: i64::from(status.number_ready),
+        updated: i64::from(status.updated_number_scheduled.unwrap_or(0)),
+        available: i64::from(status.number_available.unwrap_or(0)),
+        on_delete: on_delete(
+            spec.update_strategy
+                .as_ref()
+                .and_then(|u| u.type_.as_deref()),
+            &name,
+        )?,
+    })
+}
+
 /// A ReplicaSet read as raw JSON: the facts through the typed struct, the pod template verbatim (a
 /// rollback writes it back, so no field the API server knows may be lost on the way).
 pub fn replicaset_raw(v: &serde_json::Value) -> Result<ReplicaSetObs, String> {
@@ -269,6 +365,7 @@ pub fn pod(pod: &Pod, now: UnixMillis) -> Result<PodObs, String> {
         ready,
         controller: controller(&pod.metadata),
         problems: pod_problems(&statuses, now),
+        created_at: pod.metadata.creation_timestamp.as_ref().map(millis),
         name,
     })
 }
@@ -431,6 +528,75 @@ mod tests {
         }))
         .unwrap();
         assert!(deployment(&d).is_err());
+    }
+
+    #[test]
+    fn statefulset_fields() {
+        let st: StatefulSet = serde_json::from_value(json!({
+            "metadata": {"name": "db", "namespace": "shop", "uid": "u1", "generation": 3},
+            "spec": {
+                "replicas": 3, "serviceName": "db",
+                "selector": {"matchLabels": {"app": "db"}},
+                "template": {"metadata": {"labels": {"app": "db"}}},
+                "podManagementPolicy": "Parallel",
+                "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"partition": 1}}
+            },
+            "status": {"observedGeneration": 3, "replicas": 3, "readyReplicas": 2,
+                       "updatedReplicas": 1, "availableReplicas": 2,
+                       "currentRevision": "db-1", "updateRevision": "db-2"}
+        }))
+        .unwrap();
+        let o = statefulset(&st).unwrap();
+        assert_eq!(
+            (
+                o.replicas,
+                o.status_replicas,
+                o.ready,
+                o.updated,
+                o.available
+            ),
+            (3, 3, 2, 1, 2)
+        );
+        assert_eq!(
+            (o.partition, o.on_delete, o.ordered_ready),
+            (1, false, false)
+        );
+        assert_eq!(o.meta.observed_generation, Some(3));
+        // Defaults: one replica, RollingUpdate, OrderedReady.
+        let st: StatefulSet = serde_json::from_value(json!({
+            "metadata": {"name": "db", "namespace": "shop", "uid": "u1", "generation": 1},
+            "spec": {"serviceName": "db", "selector": {"matchLabels": {"app": "db"}},
+                     "template": {}}
+        }))
+        .unwrap();
+        let o = statefulset(&st).unwrap();
+        assert_eq!(
+            (o.replicas, o.partition, o.on_delete, o.ordered_ready),
+            (1, 0, false, true)
+        );
+        let mut v = serde_json::to_value(&st).unwrap();
+        v["spec"]["updateStrategy"] = json!({"type": "OnDelete"});
+        let st: StatefulSet = serde_json::from_value(v.clone()).unwrap();
+        assert!(statefulset(&st).unwrap().on_delete);
+        v["spec"]["updateStrategy"] = json!({"type": "Sideways"});
+        let st: StatefulSet = serde_json::from_value(v).unwrap();
+        assert!(statefulset(&st).is_err());
+    }
+
+    #[test]
+    fn daemonset_desired_comes_from_status() {
+        let ds: DaemonSet = serde_json::from_value(json!({
+            "metadata": {"name": "agent", "namespace": "mon", "uid": "u2", "generation": 2},
+            "spec": {"selector": {"matchLabels": {"app": "agent"}}, "template": {},
+                     "updateStrategy": {"type": "OnDelete"}},
+            "status": {"observedGeneration": 2, "desiredNumberScheduled": 3,
+                       "currentNumberScheduled": 3, "numberMisscheduled": 0, "numberReady": 1,
+                       "updatedNumberScheduled": 2, "numberAvailable": 1}
+        }))
+        .unwrap();
+        let o = daemonset(&ds).unwrap();
+        assert_eq!((o.desired, o.ready, o.updated, o.available), (3, 1, 2, 1));
+        assert!(o.on_delete);
     }
 
     #[test]
