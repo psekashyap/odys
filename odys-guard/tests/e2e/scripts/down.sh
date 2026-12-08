@@ -13,9 +13,17 @@ if cluster_exists; then
     log "uninstalling release ${GUARD_RELEASE}"
     helm uninstall "${GUARD_RELEASE}" --kube-context "${KUBE_CONTEXT}" -n "${GUARD_NAMESPACE}" --wait
   fi
+  # The API server keeps enforcing a just-deleted admission policy (guard-namespaces) for a few
+  # seconds after the uninstall, so a refused delete is retried for up to a minute.
   for ns in "${DEMO_NAMESPACE}" "${GUARD_NAMESPACE}"; do
     log "deleting namespace ${ns}"
-    kc delete namespace "${ns}" --ignore-not-found --wait=true --timeout=180s
+    for _ in $(seq 1 30); do
+      kc delete namespace "${ns}" --ignore-not-found --wait=true --timeout=180s >/dev/null 2>&1 && break
+      sleep 2
+    done
+    if kc get namespace "${ns}" >/dev/null 2>&1; then
+      die "namespace ${ns} could not be deleted"
+    fi
   done
   if [[ "${DELETE_CLUSTER:-0}" == "1" ]]; then
     log "deleting kind cluster ${CLUSTER_NAME}"
