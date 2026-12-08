@@ -21,6 +21,7 @@ kube.workspace = true
 k8s-openapi.workspace = true
 tracing.workspace = true
 futures.workspace = true
+http.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -2,12 +2,15 @@
 //! traits, with [`fake::FakeCluster`] for tests. The kernel never sees this crate; the server's engine
 //! calls it and passes typed facts to the kernel.
 
+mod convert;
 pub mod fake;
 pub mod kube_cluster;
 pub mod model;
 pub mod observe;
 pub mod rbac;
 pub mod results;
+mod selfcheck;
+mod wire;
 
 use async_trait::async_trait;
 use guard_audit::AnchorHead;
