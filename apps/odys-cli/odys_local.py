@@ -204,12 +204,20 @@ def _human(cmd, out):
 
 
 def _agreement(streams):
-    """'M1 x/y (r%), ...': per model stream, the windows that agreed with the truth over those judged, over the campaign
-    (model_detection.summary_line, from what local_env recorded)."""
+    """'M1 x/y (r%) detection a/f (d%) false alarm b/h (f%), ...': per model stream over the campaign, the windows that agreed
+    with the truth over those judged, then apart the detection rate (alarms / fault windows) and the false-alarm rate (alarms /
+    healthy windows); an abstaining stream names its NOT_SCOREABLE reasons (model_detection.stream_summary, from what
+    local_env recorded)."""
     def one(m, s):
         if s.get('agreement_rate') is None:
-            return '%s 0/0 (%s)' % (m, 'abstained' if s.get('abstained') else 'no windows')
-        return '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+            why = ', '.join('%s %d' % kv for kv in sorted((s.get('not_scoreable_reasons') or {}).items()))
+            return '%s 0/0 (%s%s)' % (m, 'abstained' if s.get('abstained') else 'no windows', (': ' + why) if why else '')
+        text = '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+        if s.get('detection_rate') is not None:
+            text += ' detection %d/%d (%.1f%%)' % (s['fault_alarms'], s['fault_windows_judged'], 100.0 * s['detection_rate'])
+        if s.get('false_alarm_rate') is not None:
+            text += ' false alarm %d/%d (%.1f%%)' % (s['false_alarms'], s['healthy_windows_judged'], 100.0 * s['false_alarm_rate'])
+        return text
     return ', '.join(one(m, s) for m, s in sorted(streams.items())) or 'no stream scored'
 
 

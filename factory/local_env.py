@@ -2103,6 +2103,8 @@ def campaign_authority_evaluate(out_root, run=_authority_tool):
 MODEL_AGREEMENT_PY = os.path.join(DEMO, 'model_detection.py')     # launched as a child, never imported
 MODEL_AGREEMENT_FILE = 'MODEL-AGREEMENT-CAMPAIGN.json'             # <post-seal dir>/, written by the tool
 MODEL_AGREEMENT_TIMEOUT_S = 300
+MODEL_AGREEMENT_SPLIT = ('fault_windows_judged', 'fault_alarms', 'detection_rate', 'healthy_windows_judged', 'false_alarms',
+                         'false_alarm_rate', 'not_scoreable_reasons')      # recorded when the campaign file carries them
 
 
 def campaign_model_agreement(out_dir, run=_authority_tool):
@@ -2110,7 +2112,8 @@ def campaign_model_agreement(out_dir, run=_authority_tool):
     the agreement records the evaluator wrote after each episode's seal (run/<ep>/eval-seq/MODEL-AGREEMENT.json, pipeline
     run-seq) into <post-seal dir>/MODEL-AGREEMENT-CAMPAIGN.json. Evaluator plane: it reads no Brain input and is never one.
     Returns {'status': DONE | FAILED | NOT_RUN, 'path', and for DONE 'episodes' (counted) and 'streams' {stream: {agree,
-    judged, abstained, agreement_rate}}, else 'reason'}. Never raises, and changes no episode or campaign result."""
+    judged, abstained, agreement_rate[, the detection / false-alarm split, not_scoreable_reasons]}}, else 'reason'}. Never
+    raises, and changes no episode or campaign result."""
     path = os.path.join(out_dir, MODEL_AGREEMENT_FILE)
     res = {'status': 'NOT_RUN', 'path': path}
     if not os.path.isdir(os.path.join(out_dir, 'run')):
@@ -2123,7 +2126,8 @@ def campaign_model_agreement(out_dir, run=_authority_tool):
         return dict(res, status='FAILED', reason='exit %s: %s' % (rc, (out or '')[-500:]))
     try:
         doc = common.read_json(path)
-        streams = {m: {k: s[k] for k in ('agree', 'judged', 'abstained', 'agreement_rate')} for m, s in sorted(doc['streams'].items())}
+        streams = {m: dict({k: s[k] for k in ('agree', 'judged', 'abstained', 'agreement_rate')},
+                           **{k: s[k] for k in MODEL_AGREEMENT_SPLIT if k in s}) for m, s in sorted(doc['streams'].items())}
         return dict(res, status='DONE', episodes=doc.get('counted'), streams=streams)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as x:
         return dict(res, status='FAILED', reason='exit 0 without a readable %s (%s)' % (MODEL_AGREEMENT_FILE, type(x).__name__))

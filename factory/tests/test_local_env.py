@@ -3277,6 +3277,12 @@ class LocalFactory(LocalFactoryBase):
         lines = text.split('\n')
         self.assertEqual(lines.index([x for x in lines if x.startswith('Model agreement')][0]),
                          lines.index([x for x in lines if x.startswith('Episode science')][0]) + 1, 'next to the episode science')
+        split = dict(out, model_agreement={'status': 'DONE', 'episodes': 2, 'path': '/p/M.json', 'streams': {
+            'M1': {'agree': 4, 'judged': 6, 'abstained': 0, 'agreement_rate': 0.666667, 'fault_windows_judged': 4, 'fault_alarms': 3,
+                   'detection_rate': 0.75, 'healthy_windows_judged': 2, 'false_alarms': 1, 'false_alarm_rate': 0.5},
+            'M5-D01': {'agree': 0, 'judged': 0, 'abstained': 3, 'agreement_rate': None, 'not_scoreable_reasons': {'NO_THRESHOLD': 3}}}})
+        self.assertIn('Model agreement: M1 4/6 (66.7%) detection 3/4 (75.0%) false alarm 1/2 (50.0%), '
+                      'M5-D01 0/0 (abstained: NO_THRESHOLD 3)  (2 episodes)  /p/M.json', cli._human('run', split))
         failed = dict(out, model_agreement={'status': 'FAILED', 'reason': 'exit 2'})
         self.assertIn('Model agreement: FAILED  (exit 2)', cli._human('run', failed))
         self.assertNotIn('Model agreement', cli._human('run', out))
@@ -3313,6 +3319,12 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual((out['model_agreement']['status'], out['model_agreement']['path'], out['model_agreement']['episodes']),
                          ('DONE', os.path.join(psd, le.MODEL_AGREEMENT_FILE), 1))
         self.assertEqual(out['model_agreement']['streams'], {'M1': {'agree': 3, 'judged': 4, 'abstained': 0, 'agreement_rate': 0.75}})
+        split = {'M1': {'agree': 3, 'disagree': 1, 'abstained': 0, 'judged': 4, 'agreement_rate': 0.75, 'episodes': 1,
+                        'fault_windows_judged': 2, 'fault_alarms': 2, 'detection_rate': 1.0, 'healthy_windows_judged': 2,
+                        'false_alarms': 1, 'false_alarm_rate': 0.5, 'not_scoreable_reasons': {'INSUFFICIENT_HISTORY': 4}}}
+        run2, _ = self.agreement_double(streams=split)
+        rec2 = le.campaign_model_agreement(psd, run=run2)
+        self.assertEqual(rec2['streams']['M1'], {k: v for k, v in split['M1'].items() if k not in ('disagree', 'episodes')})
         # a plan never runs it
         self.execute(['F01'], runner=runner, plan_only=True, post_seal_root=root, post_seal_fn=ps, agreement_run=run)
         self.assertEqual(len(calls), 1)
