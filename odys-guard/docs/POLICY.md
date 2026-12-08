@@ -1,7 +1,8 @@
 # ODYS Guard policy
 
-Status: design, checkpoint (a). This document defines the policy file: every key, its default, its
-allowed range, and what Guard does with it.
+Status: design, checkpoint (a). No implementation exists yet, so the present tense in this document means
+"is designed to". This document defines the policy file: every key, its default, its allowed range, and
+what Guard does with it.
 
 The policy is one YAML file. Guard validates it when it loads and refuses to run with a policy it does not
 fully understand. With no policy file at all Guard runs the built-in defaults shown here, which allow
@@ -63,9 +64,10 @@ requesters:
 ```
 
 With it, `agent:claude-code` can restart a workload or evict a pod in `shop` without approval when the
-target is actually unhealthy, and scale within bounds. A rollback or a node cordon waits for an operator;
-an uncordon of a node Guard itself cordoned does not. A database connection purge needs an instance
-registered under `databases` and then waits for an operator too. Everything else is denied.
+target is actually unhealthy, and scale up within bounds. A scale that lowers the replica count, a
+rollback or a node cordon waits for an operator; an uncordon of a node Guard itself cordoned does not. A
+database connection purge needs an instance registered under `databases` and then waits for an operator
+too. Everything else is denied.
 
 ## 3. Full schema with defaults
 
@@ -107,8 +109,8 @@ budgets:                        # token buckets, section 9
   # per-action buckets are under actions.<name>.budget
 
 cooldowns:                      # section 10
-  global: 0s                    # between any two executed actions in the cluster
-  namespace: 1m                 # between any two executed actions in one namespace
+  global: 0s                    # between any two started actions in the cluster
+  namespace: 1m                 # between any two started actions in one namespace
   # per-target cooldowns are under actions.<name>.cooldown
 
 blast_radius:                   # section 11
@@ -158,8 +160,14 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #   port: 5432
 #   credentials: orders         # mounted into Guard at /etc/guard/db/orders/{username,password}; the role is
 #                               # a member of pg_signal_backend and pg_read_all_stats (SECURITY.md section 4)
-#   tls: require                # require (default) | disable; disable must be written explicitly and logs a
-#                               # warning at load (for a plain-text in-cluster instance)
+#   tls: require                # require (default) | disable. require verifies the server certificate chain
+#                               # against the CA file mounted beside the credentials
+#                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
+#                               # require and no CA file or no server_name is refused at load. disable must
+#                               # be written explicitly and logs a warning at load (for a plain-text
+#                               # in-cluster instance)
+#   server_name: orders-postgres.shop.svc   # the name the server certificate must carry; required with
+#                               # tls: require
 #   saturation_percent: 80      # act only when connections >= this share of max_connections
 #   max_terminate: 20
 #   protected_users: []         # roles whose backends are never terminated
@@ -185,6 +193,7 @@ actions:                        # section 17
       max_step_percent: 100     # and at most this share of the current replicas (rounded up)
       allow_zero: false
     when_hpa: block             # block | require_approval
+    decrease: require_approval  # allow | require_approval | deny; a scale that lowers the replica count
     gitops_owned: deny
     cooldown: 5m
     budget: { capacity: 3, refill_every: 10m }
@@ -248,7 +257,9 @@ the policy. Every shadow decision is in the audit log with `decision` set to wha
 done.
 
 `dry_run` adds a server-side dry run, which also exercises Guard's RBAC and the cluster's admission
-policies without persisting anything.
+policies without persisting anything. `terminate_db_connections` is not an API server request: its dry
+run sends nothing that changes the database and reports only the count of backends it would select
+(API.md section 8).
 
 The mode can be made stricter at run time with `guard serve --mode shadow` or per request with
 `options.dry_run`. Strictness order: `enforce` < `dry_run` < `shadow`. Nothing outside the policy file can
@@ -282,16 +293,19 @@ configuration (see SECURITY.md), so the policy file contains no secrets and can 
 
 A tier can be raised for one request by other rules: `always_require_approval` on the requester,
 `when_healthy: require_approval`, `gitops_owned: require_approval`, `unmanaged_pods: require_approval`,
-`when_hpa: require_approval`, `evidence.on_contradiction: require_approval`, a freeze with
-`during: require_approval`, or `only_guard_cordoned`. Nothing lowers a tier for one request.
+`when_hpa: require_approval`, `actions.scale.decrease: require_approval`,
+`evidence.on_contradiction: require_approval`, a freeze with `during: require_approval`, or
+`only_guard_cordoned`. Nothing lowers a tier for one request.
 
 ## 7. Evidence
 
 `evidence.required: true` means a mutating request without evidence, or with an empty `signals` list, is
-`denied` with `evidence_missing`. Freshness and consistency checks are described in API.md section 7.
+`denied` with `evidence_missing`. Freshness and consistency checks are described in API.md section 7;
+section 20 says when each is judged.
 
-Setting `required: false` is allowed. Guard then accepts a request with no evidence; it still runs every
-live precondition, because those never depended on the agent's claims.
+Setting `required: false` is allowed. The key covers every action; there is no per-action evidence key.
+Guard then accepts a request with no evidence; it still runs every live precondition, because those never
+depended on the agent's claims.
 
 `on_contradiction` decides what happens when a signal Guard can check does not match the cluster:
 `block` (default; the request is `blocked` with `evidence_contradicted`), or `require_approval` to let a
@@ -306,14 +320,17 @@ the same value: if the newest audit record's timestamp is ahead of the wall cloc
 - `ttl`: an undecided request becomes `blocked` with `approval_expired`.
 - `max_pending_per_requester`, `max_pending_total`: a request that would exceed either is `blocked` with
   `pending_limit_reached`. This bounds approval fatigue: an agent cannot bury an operator in requests.
-- An identical action already pending (same action hash) returns the existing request.
+  The limits apply only to a request that would open an approval (stage 5 in section 20).
+- An identical action already pending (same principal, same action hash) returns the existing request,
+  whatever idempotency key the new request carries.
 - A request is opened for approval only when every other gate passes at that moment. An operator is not
   asked to approve something that a cooldown, budget, freeze or precondition already blocks.
 - Nothing is reserved while a request waits: no budget token and no cooldown slot. Another action can use
-  the budget in the meantime. Every gate is decided again at execution (stage 6 in section 20), and the
-  approval views show the live gate state next to the request, for example "would be blocked now by
-  `cooldown_active`". (The target itself stays `target_busy` for other requests, section 10, for at most
-  `ttl`.)
+  the budget in the meantime. Every gate is decided again at execution (stage 6 in section 20; evidence
+  freshness is the exception stated there), and the approval views show the live gate state next to the
+  request, for example "would be blocked now by `cooldown_active`". (The target itself stays
+  `target_busy` for other requests, section 10, for at most `ttl` per request; the requester can ask
+  again.)
 - An approval authorises one execution. It is consumed in the audit record that starts the execution, the
   same record that debits the budgets, and it is spent even if the API server then rejects the call.
 - An approved action that fails the re-check at execution is closed (`blocked` or `denied` with the
@@ -336,6 +353,12 @@ A budget is a token bucket with integer arithmetic:
 - if any of the four is empty the action is `blocked` with `budget_exhausted`, `detail.scope` says which,
   and `retry_after_seconds` says when a token arrives.
 
+The refill rule is exact, so that every implementation computes the same level. A bucket stores a level
+and the time of its last refill step. At time `now`: `n = floor((now - last) / refill_every)`,
+`level = min(capacity, level + n)`, and `last = last + n × refill_every`, or `now` when the bucket is then
+full. A bucket that has never been debited is full. On a reload the level is clamped to the new `capacity`
+and never raised, and the new `refill_every` applies from the last refill step.
+
 Tokens are taken at the moment execution starts, in the same audit record that starts it. Requests that
 are denied or blocked take none, so an agent cannot spend another agent's budget by sending requests that
 fail. A request waiting for approval holds none either (section 8). (A separate request rate limit
@@ -354,12 +377,15 @@ Read actions do not use budgets.
 
 ## 10. Cooldowns and one open action per target
 
-- `actions.<name>.cooldown`: minimum time between two executed actions on the same target (namespace,
-  kind, name), whatever the two actions are; the cooldown of the earlier action applies.
-- `cooldowns.namespace`: minimum time between any two executed actions in one namespace.
-- `cooldowns.global`: minimum time between any two executed actions.
+- `actions.<name>.cooldown`: minimum time between two started actions on the same target (namespace,
+  kind, name), whatever the two actions are; the cooldown of the earlier action applies (compensations
+  excepted, section 16).
+- `cooldowns.namespace`: minimum time between any two started actions in one namespace. A `Node` action
+  has no namespace cooldown.
+- `cooldowns.global`: minimum time between any two started actions.
 
-A request inside a cooldown is `blocked` with `cooldown_active`.
+A request inside a cooldown is `blocked` with `cooldown_active`. The duration is the one in the policy in
+force when the later request is judged.
 
 A cooldown starts when execution starts, in the same audit record as the budget debit, and like the debit
 it stands if the action then ends `failed`. A request waiting for approval starts none.
@@ -377,6 +403,9 @@ so evictions of different pods of one workload count against the same limits. Sh
 workload is intended: an open restart or scale of the workload makes a `delete_pod` of its pods
 `target_busy`, and the workload's cooldown applies. An unmanaged pod (section 17), where
 `unmanaged_pods: require_approval` lets the request through, is its own key.
+`terminate_db_connections` keys on the registered database pod itself, so it and a `delete_pod` of that pod,
+which keys on the owning workload, can be open at the same time; this is accepted for v0.1 (DESIGN.md
+section 17).
 
 Guard v0.1 has no separate flapping rule. Oscillation on one target (scale up, then down, then up again;
 cordon, then uncordon) is bounded by the per-target cooldown and the per-target budget
@@ -393,13 +422,20 @@ Per action:
 - `bounds` (scale): absolute limits and the largest step, as a count and as a share of current replicas.
 - `max_percent_of_owner` (delete_pod): pods of one workload disrupted inside the window.
 - `nodes.*` (cordon): how many nodes may be cordoned and how many must stay schedulable.
-- `databases[].max_terminate`: backends terminated by one action.
+- `databases[].max_terminate`: the largest `max_connections` a request may carry. When more backends match
+  than `max_connections`, Guard terminates at most that many, longest-running first.
 
 Per namespace, over `blast_radius.window`: the number of distinct workloads acted on and the number of
 pods affected. This is the limit that stops an agent from walking through a namespace one deployment at a
-time while staying inside every per-target rule.
+time while staying inside every per-target rule. Pods affected are the current replicas for a restart or a
+rollback, the absolute change in replicas for a scale, and one for a `delete_pod`. Every start counts,
+failed ones included; compensations do not count.
 
-Exceeding any of them is `denied` with `blast_radius_exceeded` and `rule` naming the key.
+A parameter outside a declared bound is `denied` with `param_out_of_bounds` (API.md section 8): a
+`replicas` value outside `bounds`, and a `max_connections` above `databases[].max_terminate`. Exceeding
+any of the other limits is `blocked` with `blast_radius_exceeded` and `rule` naming the key, with
+`retry_after_seconds` where the window gives one. It is `blocked` and not `denied` because each of them
+depends on the window or on current state.
 
 The per-action and the per-namespace limits both apply to every action, and the smaller one decides. The
 default `max_pods` values (restart 20, rollback 30) are within the default `max_pods_per_namespace` (30);
@@ -410,8 +446,10 @@ PodDisruptionBudgets do not limit a rolling update (they govern evictions), and 
 check for either action; `max_pods` and the per-namespace limits are the bounds.
 
 PodDisruptionBudget headroom is checked for `delete_pod` (section 17) and for a scale down. A scale down
-that would take ready pods below what a matching budget requires is `blocked` with `pdb_no_headroom`. This
-is Guard's own check: the API server applies no budget to a scale. As for `delete_pod`, a budget whose
+that would take ready pods below what a matching budget requires is `blocked` with `pdb_no_headroom`. The
+check applies to a budget with an absolute `minAvailable`; a budget written as `maxUnavailable` or as a
+percentage follows the replica count, so a scale does not violate it (DESIGN.md section 9). This is
+Guard's own check: the API server applies no budget to a scale. As for `delete_pod`, a budget whose
 status is stale or reports a sync failure gives `precondition_unknown`, and no policy key relaxes the
 check.
 
@@ -428,8 +466,9 @@ An operator can also start a freeze at run time with `guard freeze --for 2h -m "
 `guard unfreeze`. Run-time freezes are recorded in the audit log and survive restarts.
 
 A freeze is checked when a request arrives and again at the moment of execution, so an action approved
-just before a freeze begins does not run inside it. Compensating actions are exempt: undoing a change that
-made things worse restores the state the freeze is meant to protect.
+just before a `block` freeze begins does not run inside it (a freeze with `during: require_approval` is
+met by the approval the action already has, section 20). Compensating actions are exempt: undoing a
+change that made things worse restores the state the freeze is meant to protect.
 
 ## 13. Rollout suppression
 
@@ -487,11 +526,14 @@ that leaves none of these markers is not recognised, and Guard treats it as not 
 **Defaults for scale and rollback.** Both are `deny` on GitOps-owned objects, because the controller
 reverts a change to a field the repository defines, and the cluster disagrees with the repository in the
 meantime. Argo CD with self-heal reverts it in about 5 seconds; without self-heal the change stays until
-the next sync. Flux reverts it at its next reconcile interval, which is minutes.
+the next sync. A Flux Kustomization reverts it at its next reconcile interval, which is minutes; a Flux
+HelmRelease reverts it only with drift detection enabled, and otherwise at the next Helm upgrade.
 
-**Default for restart.** `restart` is allowed, with a caveat. A restart sets one pod-template annotation,
-`kubectl.kubernetes.io/restartedAt`, which the repository does not define. The two tools treat it
-differently:
+**Default for restart.** `restart` is allowed, with a caveat. Among the shipped defaults this one acts on
+a GitOps-owned object without the operator allowing it, while scale and rollback are refused unless the
+policy allows them; DESIGN.md lists it among the changes from the project brief. A restart sets one
+pod-template annotation, `kubectl.kubernetes.io/restartedAt`, which the repository does not define. The
+two tools treat it differently:
 
 - Argo CD tolerates the annotation, by inference: it ships its own restart action, which sets the same
   annotation. This is untested under server-side diff.
@@ -552,10 +594,10 @@ faulty or compromised is stopped too. What to know about it:
   install.
 - The refusal covers Kubernetes writes. `terminate_db_connections` is not one; only Guard's own latch
   stops it.
-- There is a short propagation delay. The API server reads policy parameters from a watch cache, so the
-  refusal begins shortly after the ConfigMap is created and ends shortly after it is deleted. The delay,
-  and the binding's behaviour while the ConfigMap is absent (`parameterNotFoundAction: Allow`), are to be
-  confirmed on kind at checkpoint (c).
+- A short propagation delay is expected, on the assumption that the API server reads policy parameters
+  from a watch cache: the refusal begins shortly after the ConfigMap is created and ends shortly after it
+  is deleted. The delay, and the binding's behaviour while the ConfigMap is absent
+  (`parameterNotFoundAction: Allow`), are to be confirmed on kind at checkpoint (c).
 - If the ConfigMap appears after Guard's read and before its write, the API server refuses the write and
   the action ends `failed` with `execution_forbidden` (API.md section 8).
 - Anyone who may create ConfigMaps in Guard's namespace can engage STOP, and anyone who may delete them
@@ -589,9 +631,23 @@ exists:
 | restart, delete_pod, uncordon, terminate_db_connections | none; alert only |
 
 A compensation is authorised together with its original action: the approval page and `guard show` state
-it before anyone approves. It still passes through the same kernel: it is blocked by STOP, it must still
-find the object it expects, it is written to the audit log as its own action linked to the original, and
-it happens at most once. The outcome of a compensation is recorded and never compensated again.
+it before anyone approves. It is not evaluated as a new request. Checked at its commit:
+
+- STOP;
+- the mode is still `enforce` (otherwise nothing is sent and an alert is raised);
+- the namespace is still on the allow-list and the compensating action is not `tier: deny` under the
+  current policy;
+- the snapshot is complete (`precondition_unknown` otherwise);
+- the object is as Guard left it (`target_changed` otherwise);
+- the anchor (DESIGN.md section 7).
+
+Not checked: the requester list, evidence, tier and approval, `actions.scale.decrease`, cooldowns,
+budgets, freezes, the one-open-action rule against its own original, rollout suppression, `when_hpa`,
+`gitops_owned`, PodDisruptionBudget headroom and blast radius. Its start debits no bucket, begins no
+cooldown and is not counted in the blast-radius window. A compensation refused by any check is `blocked`
+and the alert says a human must look. It is written to the audit log as its own action linked to the
+original, and it happens at most once. The outcome of a compensation is recorded and never compensated
+again. DESIGN.md section 10 has the mechanism.
 
 `compensate: off` keeps the verdict and the alert and never acts.
 
@@ -604,6 +660,7 @@ it happens at most once. The outcome of a compensation is recorded and never com
 | `when_healthy` | restart, delete_pod | `block`, `require_approval` | `block` |
 | `gitops_owned` | restart, scale, rollback | `allow`, `require_approval`, `deny` | restart `allow`; scale, rollback `deny` |
 | `when_hpa` | scale | `block`, `require_approval` | `block` |
+| `decrease` | scale | `allow`, `require_approval`, `deny` | `require_approval` |
 | `bounds.*` | scale | integers | see section 3 |
 | `max_pods` | restart, rollback | integer ≥ 1 | restart 20, rollback 30 |
 | `unmanaged_pods` | delete_pod | `deny`, `require_approval` | `deny` |
@@ -625,6 +682,15 @@ different value (a scale down by the autoscaler is damped by its stabilisation w
 Guard on a target an autoscaler owns may therefore not last, so the default is `block` (`hpa_managed`).
 With `require_approval` an operator can approve the scale, and the autoscaler can still override it at a
 following sync.
+
+**`decrease` (scale).** A scale whose `replicas` is below the current replica count needs a human by
+default: no cluster signal says a healthy workload needs fewer replicas, and a wrong decrease removes
+capacity. With `require_approval` the answer carries `approval_required` with
+`rule: actions.scale.decrease`; `allow` leaves a decrease in the action's tier; `deny` refuses it. A scale
+up stays in the action's tier (`auto` by default). It is not gated on the target's health: `bounds`,
+`when_hpa`, `gitops_owned`, budgets and cooldowns are its limits. The automatic scale-back that
+compensates a worsened scale up is not a new request and is not subject to this key (section 16). The key
+has no entry in the envelope (section 18): it is a default an operator may set to `allow`.
 
 **`unmanaged_pods` (delete_pod).** A pod is managed when it has an owning workload as section 10 defines
 it. A pod owned by a Job, by anything else, or by nothing counts as unmanaged. With `deny`, the default,
@@ -684,10 +750,14 @@ everything else is yours to set.
   enter recovery mode, which is only for the integrity of the audit log and its anchor (DESIGN.md
   section 7).
 - On reload (file change or `SIGHUP`) Guard validates the new file first. If it is valid it replaces the
-  old policy atomically and writes a `policy_loaded` audit record with the SHA-256 of the file's bytes. If
-  it is invalid Guard keeps the policy it has, raises an alert, and records the refusal.
+  old policy atomically and writes a `policy_loaded` audit record. If it is invalid Guard keeps the policy
+  it has, raises an alert, and records the refusal.
+- A `policy_loaded` record is written at every start and at every accepted reload. It carries the
+  effective policy in canonical form with its SHA-256 (the policy holds no secrets, section 5), so replay
+  and `guard audit conform` judge each record under the policy in force at its sequence number (DESIGN.md
+  section 7).
 - Every decision record carries the SHA-256 of the policy it was made under. An action approved under one
-  policy and executed after a reload is evaluated again, in full, under the new one.
+  policy and executed after a reload is evaluated again under the new one (stage 6 in section 20).
 - Guard has no permission to write its own policy. In a cluster the policy is a ConfigMap that Guard's
   ServiceAccount can read through its volume mount and cannot modify.
 
@@ -696,23 +766,45 @@ everything else is yours to set.
 Guard evaluates in a fixed order and reports every reason it finds at the first stage that refuses.
 
 1. Request shape, size, authentication, `requester.id` (HTTP errors).
-2. Static policy: known action, tier `deny`, kind, namespace, requester scope, parameters and bounds,
-   evidence presence. Refusals here are `denied`.
+2. Static policy: known action, tier `deny`, kind, namespace, requester scope, parameters and the bounds
+   that need no cluster state, evidence presence. Refusals here are `denied`.
 3. STOP (Guard's own latch and a `get` of the STOP ConfigMap, section 15), then time and state Guard holds
-   itself: freezes, evidence freshness, pending limits, one open action per target, cooldowns, budgets.
-   Refusals here are `blocked`.
+   itself: freezes, evidence freshness, one open action per target, cooldowns, budgets. Refusals here are
+   `blocked`.
 4. Live cluster state: the namespace, the target, its health, rollout and paused state,
-   PodDisruptionBudgets, autoscalers, GitOps ownership, blast radius, evidence consistency. Refusals are
-   `blocked` or `denied` as listed in API.md section 8. If Guard cannot read what it needs, it refuses
+   PodDisruptionBudgets, autoscalers, GitOps ownership, the scale step limits and the scale direction
+   (both need the current replica count), blast radius, evidence consistency. Refusals are `blocked` or
+   `denied` as listed in API.md section 8. If Guard cannot read what it needs, it refuses
    (`precondition_unknown`).
-5. Tier: `auto` continues; `approval` opens a request and waits.
+5. Tier: `auto` continues; `approval`, or a rule that raised the request to approval (section 6), opens a
+   request and waits. The pending limits are judged here, only for a request that would open an approval
+   (`pending_limit_reached`, section 8).
 6. At execution, immediately before the change and under Guard's single action lock: stages 2 to 4 again
-   against the current policy and the current cluster, with the STOP latch and the STOP ConfigMap read
-   again (section 15), the approval (present, unexpired, unused, bound to this action), then budgets are
-   debited and the start is written to the audit log. In a cluster that record is anchored before the
-   change is sent (DESIGN.md section 7). Nothing was held for the action before this point, and nothing is
-   refunded after it (sections 8 and 9). A refusal here closes the action as `blocked` or `denied` with
-   the reason, takes no token and starts no cooldown (section 8).
+   against the current policy and the current cluster (evidence freshness excepted, below), with the STOP
+   latch and the STOP ConfigMap read again (section 15), the approval (present, unexpired, unused, bound
+   to this action), then budgets are debited and the start is written to the audit log. In a cluster that
+   record is anchored before the change is sent (DESIGN.md section 7). Nothing was held for the action
+   before this point, and nothing is refunded after it (sections 8 and 9). A refusal here closes the
+   action as `blocked` or `denied` with the reason, takes no token and starts no cooldown (section 8).
 
 Stage 6 is the one that matters for safety. Stages 2 to 5 exist to answer early and to avoid asking a
 human about something that cannot run.
+
+The snapshot is read before the stages are judged; the stages order the decision and what is reported.
+When one stage finds both kinds of reason the status is `denied`.
+
+Evidence at stage 6. Evidence freshness (`max_age`, `clock_skew`) is judged once, at stage 3, against the
+time the request was received. It is not judged again at stage 6, so an approval given inside
+`approvals.ttl` is not voided by the age of the agent's evidence. Evidence presence and consistency with
+live state are judged again at stage 6 against the fresh snapshot, with every live precondition. For an
+automatic action submit and commit are seconds apart, so freshness is in effect judged at execution time;
+for an approved action the human's decision replaces it.
+
+Also at stage 6: the one-open-action rule ignores the action itself, and the pending
+limits are not applied again. An approval covers every `require_approval` result, whichever rule raises
+it; `block` and `deny` results still close the action. An automatic action whose stage 6 result is
+`require_approval` (a freeze with `during: require_approval` began, a reload raised the tier) is closed
+`blocked` with `approval_now_required` and never opens an approval by itself; the agent may submit again.
+
+A compensation does not pass through these stages as a new request; section 16 lists what is checked at
+its commit.

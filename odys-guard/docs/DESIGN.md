@@ -1,7 +1,8 @@
 # ODYS Guard design
 
-Status: design, checkpoint (a). No implementation exists yet. This document is what checkpoints (b) to
-(e) are built from. API.md is the integration contract, POLICY.md the policy schema, SECURITY.md the
+Status: design, checkpoint (a). No implementation exists yet, and the present tense in this document
+means "is designed to". This document is what checkpoints (b) to (e) are built from. API.md is the
+integration contract, POLICY.md the policy schema, SECURITY.md the
 threat model, PRIOR-ART.md the comparison with existing tools.
 
 Contents
@@ -76,9 +77,9 @@ rollout state and outcome all need cluster knowledge the proxy does not have, an
 still holds broad credentials. Rejected as the core; Guard can sit behind such a gateway.
 
 **B. Admission control only.** Let the agent keep credentials and put all policy in a validating webhook
-or ValidatingAdmissionPolicy. Admission sees every write, which is its strength, but it sees one object
-at a time with no memory: no budgets, no cooldowns, no approvals, no evidence, no outcome. Rejected as the
-core; used for bypass resistance (section 12.5).
+or ValidatingAdmissionPolicy. Admission sees every write, which is its strength, but it judges one request
+at a time: budgets, cooldowns, approvals, evidence and outcome are not part of it and would have to be
+built beside it (PRIOR-ART.md section 5). Rejected as the core; used for bypass resistance (section 12.5).
 
 **C. A typed-action executor that owns the credentials.** The agent can only name an action and a target.
 Guard translates that into the exact API call, so it knows what will change before it changes, can pin
@@ -149,18 +150,22 @@ Components:
 | Executor | Performs one typed mutation, pinned to the object read at commit. Never repeats a request whose result is unknown. | The only code that changes workloads or nodes. |
 | Outcome watcher | Samples the target after an action and produces the verdict; proposes the compensation. | Reads; compensation goes back through the kernel. |
 | Audit log | Append-only JSONL with a hash chain. The source of truth for state. | Written before effects. A record that grants something takes effect only after its head is in the in-cluster anchor (section 7). |
-| Notifier | Outbound webhook or Slack messages. | Best effort; never on the decision path. |
+| Notifier | Outbound webhook or Slack messages: identifiers and typed fields only, no agent free text (API.md section 14 has the events). | Best effort; never on the decision path. |
 
 Deployment shapes:
 
 - **In a cluster (recommended).** The Helm chart installs Guard in its own namespace; section 14 lists
   what the chart contains and section 12.5 what Guard's ServiceAccount may do. Agents reach the Service
   with an agent token. Operators reach the admin listener through a port-forward that `guard approve`
-  opens itself with the operator's own kubeconfig.
-- **Local (development and the kind quickstart).** `guard serve --kubeconfig …` on a workstation. This
-  shape has a weaker boundary, described honestly in SECURITY.md: an agent running as the same OS user can
-  read the same kubeconfig. It also runs without the in-cluster anchor by default (`audit.anchor: none`),
-  so nothing section 7 builds on the anchor holds there. It is for trying Guard, not for running it.
+  opens itself with the operator's own kubeconfig. The kind quickstart and the demo use this shape: the
+  chart installed into a kind cluster with `admission.validationActions: [Deny]` and one labelled
+  namespace, so Guard runs there under its ServiceAccount. Section 16 has the demo flow.
+- **Local (development only).** `guard serve --kubeconfig …` on a workstation. This shape has a weaker
+  boundary, described honestly in SECURITY.md section 6.4: an agent running as the same OS user can read
+  the same kubeconfig, and Guard's own writes arrive under that kubeconfig's identity, which the
+  admission policies do not treat as Guard. It also runs without the in-cluster anchor by default
+  (`audit.anchor: none`), so nothing section 7 builds on the anchor holds there. It is for developing
+  Guard, not for running it.
 
 ## 4. The kernel
 
@@ -169,7 +174,7 @@ touches the outside world is around it.
 
 **State**, all of it reconstructible from the audit log:
 
-- the active policy (and its SHA-256);
+- the active policy (and its SHA-256), which each `policy_loaded` record carries in full (section 7);
 - the STOP latch and any run-time freezes;
 - token buckets: per action, per target, per requester, global (for `delete_pod` the target key of the
   bucket, of the cooldown and of the one-open-action rule is the workload that owns the pod; POLICY.md
@@ -183,7 +188,10 @@ touches the outside world is around it.
 verdict on a pending action), `Commit` (the attempt to start executing, with a fresh snapshot), `Applied`
 (the executor's result), `Observed` (an outcome verdict), `Tick` (time passing, for expiry), `SetStop`,
 `ClearStop`, `SetFreeze`, `ClearFreeze`, `PolicyLoaded`, `Recover` (replay at start-up, given the
-sequence number the in-cluster anchor names; section 11), `StateReset` (section 7).
+sequence number the in-cluster anchor names; section 11), `StateReset` (section 7), `Unconfirmed(seq)`.
+For a granting record the shell installs the kernel's new state only after the anchor write succeeds;
+when it fails the shell appends `unconfirmed` and feeds `Unconfirmed(seq)`, which is also what replay
+does with an `unconfirmed` record.
 
 **Outputs.** The new state, the audit records to append, and effects for the shell to carry out (execute
 this mutation, send this notification, start watching this target). The shell appends and fsyncs the
@@ -195,15 +203,18 @@ Rules the kernel obeys by construction:
 - **Time is an input.** The shell passes `now`. The kernel never lets time run backwards: it uses
   `max(now, highest timestamp written)`, so a clock stepped back cannot revive an expired approval or
   refill a bucket early.
-- **Integer arithmetic.** Buckets refill one token per whole interval. No floating point.
+- **Integer arithmetic.** Buckets refill one token per whole interval (POLICY.md section 9 has the
+  formula). No floating point.
 - **Single writer, single action.** One process owns the log (an exclusive file lock; a second `guard
   serve` on the same directory refuses to start). `Commit` through `Applied` runs under one lock.
   `SetStop` takes the same lock, so STOP either precedes the last check before a mutation or follows the
-  completed mutation; it never falls in between. The lock is held for a bounded time (section 8), so
+  completed mutation; it never falls in between. Every input that writes an anchored record takes the
+  same lock (section 7). The lock is held for a bounded time (section 8), so
   `SetStop` waits about half a minute at most, and at most the executor timeout behind a request
   already in flight.
 - **Everything is decided twice.** `Submit` evaluates in order to answer quickly. `Commit` evaluates
-  again, against the current policy and a fresh snapshot, and only that evaluation authorises a change.
+  again, against the current policy and a fresh snapshot, and only that evaluation authorises a change
+  (evidence freshness is the one check judged once, at submit; section 5, step 6).
   Nothing is held for an action between the two: no budget token and no cooldown slot is reserved while
   an approval waits.
 - **Consumption is final.** Budget tokens, the cooldown and the approval are taken in one step, the one
@@ -218,7 +229,7 @@ Rules the kernel obeys by construction:
 ## 5. Request lifecycle
 
 ```
-            ┌─ HTTP error (400/401/403/413/429) ── counted, audited when a principal is known
+            ┌─ HTTP error (API.md section 9) ── counted; 400/401/403 audited when a principal is known
  request ───┤
             └─ accepted ──► request_received
                                │
@@ -243,7 +254,7 @@ Rules the kernel obeys by construction:
                                                  │         │               DENIED             BLOCKED
                                                  ▼         ▼
                                     commit, under the action lock:
-                                    re-evaluate everything; STOP; freeze; budgets; cooldowns;
+                                    re-evaluate (step 6); STOP; freeze; budgets; cooldowns;
                                     pins; approval present, unexpired, unused, bound
                                                  │
                               ┌──────────────────┴────────────────┐
@@ -274,16 +285,20 @@ Rules the kernel obeys by construction:
 Step by step:
 
 1. **Admit.** Check size before parsing. Parse strictly (no duplicate keys, no unknown top-level fields).
-   Authenticate. Check `requester.id` against the principal. Apply the request rate limit. Look up the
-   idempotency key; a replay returns the stored resource. The key is a digest computed from the request
-   as sent, before redaction (section 7), and the `Idempotency-Key` header is stored only as a digest.
-2. **Record.** Assign the id, compute the action hash, append `request_received`. From here every request
+   Authenticate. Check `requester.id` against the principal. Apply the request rate limit. Compute the
+   action hash, then look up the idempotency key; a replay returns the stored resource, and a repeat that
+   arrives while the first request with that key is still being processed waits for it. The key is a
+   digest computed from the request as sent, before redaction (section 7): of the principal and the
+   `Idempotency-Key` header, which is stored only as that digest, or without a header of (principal,
+   `decision_ref`, action hash, options). API.md section 10 is the contract.
+2. **Record.** Assign the id and append `request_received`. The key is claimed in the same kernel step
+   that records the request, so two requests with one key cannot both proceed. From here every request
    has an audit trail whatever happens next.
-3. **Evaluate.** Run POLICY.md section 20 stages 2 to 4. Stage 4 needs a snapshot from the cluster reader:
-   the namespace, the target with its UID, health, rollout state, owners, PodDisruptionBudgets,
-   autoscaler, GitOps markers. STOP is read here and again at commit, both times as Guard's own latch
-   plus a `get` of the STOP ConfigMap, with nothing cached. Append `decision` with every reason, the
-   policy SHA-256 and a digest of the snapshot.
+3. **Evaluate.** Run POLICY.md section 20 stages 2 to 4. The snapshot is read from the cluster reader
+   before the stages are judged: the namespace, the target with its UID, health, rollout state, owners,
+   PodDisruptionBudgets, autoscaler, GitOps markers. STOP is read here and again at commit, both times
+   as Guard's own latch plus a `get` of the STOP ConfigMap, with nothing cached. Append `decision` with
+   every reason, the policy SHA-256 and a digest of the snapshot.
 4. **Branch.** `deny` and `block` end here. In shadow or dry-run mode an `allow` or `require_approval`
    also ends here as `blocked` with what would have happened. `require_approval` appends
    `approval_requested` with the pins and the expiry, notifies, and returns 202. `allow` goes to commit.
@@ -293,13 +308,23 @@ Step by step:
    head to the anchor (section 7). A denial ends the action, anchored or not. An approval counts only
    once that write has succeeded, and then goes straight to commit; if the write fails the operator gets
    an error and the request stays pending until its TTL.
-6. **Commit.** Under the action lock: take a fresh snapshot; re-run every stage; compare the pins; check
-   STOP (the latch in memory and the STOP ConfigMap, read now); check the approval, judging its expiry in
-   the same step that consumes it; debit the four buckets; start the cooldown; append `execution_started`
-   and fsync. That one record carries the approval reference, the debits and the exact mutation Guard is
-   about to send. If any check fails, a `decision` record closes the action (`blocked` or `denied`, with
-   the reason) and the lock is released: no budget token is taken, no cooldown starts, and the approval
-   cannot be used again, because it is bound to that action id. A new request needs a new approval.
+6. **Commit.** Under the action lock: take a fresh snapshot and evaluate again in the order of POLICY.md
+   section 20 stage 6: stages 2 to 4, with STOP read now (the latch in memory and the STOP ConfigMap);
+   the approval, judging its expiry in the same step that consumes it; then the pins. Then debit the
+   four buckets; start the cooldown; append `execution_started` and fsync. Evidence freshness is the
+   exception: it was judged once, against the time the request was received, and is not judged again
+   here, so an approval given inside `approvals.ttl` is not voided by the age of the agent's evidence.
+   Evidence presence and consistency are judged again, against the fresh snapshot, with every live
+   precondition. The one-open-action rule ignores the action itself, and the pending limits are not
+   applied again. An approval covers every `require_approval` result of this evaluation, whichever rule
+   raises it; `block` and `deny` results still close the action. An automatic action whose result here
+   is `require_approval` (a freeze with `during: require_approval` began, a reload raised the tier) is
+   closed `blocked` with `approval_now_required` and never opens an approval by itself; the agent may
+   submit again. The `execution_started` record carries the approval reference, the debits and the
+   exact mutation Guard is about to send. If any check fails, a `decision` record closes the action
+   (`blocked` or `denied`, with the reason) and the lock is released: no budget token is taken, no
+   cooldown starts, and the approval cannot be used again, because it is bound to that action id. A new
+   request needs a new approval.
    Once `execution_started` is written the debits and the cooldown stand and the approval is spent,
    whatever the API server then answers. There are no refunds (section 4).
 7. **Anchor, then execute.** Still under the lock, Guard writes the head of the `execution_started`
@@ -311,8 +336,10 @@ Step by step:
    (section 10). It runs for an `executed` action and for one that failed with `execution_timeout` or
    `execution_indeterminate` (section 8).
 10. **Compensate**, if the verdict is `worsened` and a compensation exists and is enabled: a new action,
-    linked to the original, through steps 6 to 9, once. It takes no budget tokens and is exempt from
-    cooldowns and freezes (section 10); its start is recorded and anchored like any other.
+    linked to the original, through the commit of section 10 and steps 7 to 9, once. It is not evaluated
+    as a new request: the stage 2 to 4 re-run and the approval check of step 6 are replaced by the
+    short list of section 10. It takes no budget tokens, begins no cooldown and is exempt from freezes;
+    its start is recorded and anchored like any other.
 
 The write order matters and is the same everywhere: the record first, durably, then its anchor where the
 record is of an anchored type, then the effect.
@@ -343,14 +370,18 @@ An approval is three audit records about one action: `approval_requested`, `appr
   approval is executed immediately, so it has no lifetime of its own to manage. Expiry is still judged
   again at commit, in the same step that consumes the approval, so a commit delayed by a restart
   (section 11) cannot start an expired approval.
-- **Nothing reserved** while an action waits (section 4). Because everything is decided again at
-  commit, the approval views show the live gate state next to the request, for example "would be
+- **Nothing reserved** while an action waits (section 4). Because every gate is decided again at commit (evidence freshness
+  excepted; section 5, step 6), the approval views show the live gate state next to the request, for example "would be
   blocked now by `cooldown_active`". The target itself stays `target_busy` for other requests while the
-  action is open, so an agent can hold a target for at most the approval TTL, within
+  action is open, so an agent can hold a target for at most the approval TTL per request, within
   `approvals.max_pending_per_requester`.
-- **Separation.** The approver is an operator principal, authenticated on the admin listener with an
-  operator credential. The kernel also refuses an approver equal to the requester, which covers an
-  operator approving an action they submitted themselves through `guard kubectl`.
+- **Separation.** The approver is an operator principal (`operator:<name>`, the value of
+  `approval.decided_by` and `detail.by`), authenticated on the admin listener with an operator
+  credential. Class separation is the control: requester principals (`agent:`, `sa:`) and operator
+  principals never coincide. The kernel also refuses a decision whose principal is not an operator
+  principal or equals the requester, as a second line. A person who holds both an agent token and an
+  operator token is two principals to Guard; keeping agent tokens away from the people who approve is
+  an operational rule (SECURITY.md section 8).
 - **What the approver sees.** `guard approve` and the page show two clearly separated blocks. "Verified by
   Guard": the action, the target and its live state, the exact change, the compensating action, the
   budgets and cooldowns it will consume. This block is rendered from Guard's own record: the action,
@@ -361,7 +392,7 @@ An approval is three audit records about one action: `approval_requested`, `appr
   stripped. The approver confirms by typing, not by a default.
 - **No re-rounds.** An expired or denied action is finished. The agent may submit a new request, which is
   a new action with a new id; the pending limits and the dedupe of identical pending actions bound how
-  often it can.
+  many it can hold open at once, not how often it can ask again.
 
 ## 7. Audit log
 
@@ -386,11 +417,11 @@ and Guard's version. A new file begins by chaining from the last record of the p
 | `genesis` | The log is created. |
 | `startup`, `recovered` | Guard starts; start-up recovery finished (it names any torn final line it moved aside; the actions it closed get their own records, section 11). |
 | `unconfirmed` | Names the sequence number of one record of an anchored type that the anchor did not confirm and that was therefore void: its anchor write failed, or start-up found it after the anchored sequence number. That record never grants anything, also after the anchor has moved past it (below). |
-| `state_reset` | An operator ran `guard audit accept-loss` in recovery mode. Names what was lost: the anchor the log did not contain, or the first bad sequence number (below). Anchored. |
-| `policy_loaded`, `policy_rejected` | A policy is accepted (with its SHA-256) or refused. |
+| `state_reset` | An operator ran `guard audit accept-loss` in recovery mode. Names what was lost: the anchor the log did not contain, or the first bad sequence number, and the sequence number the anchor named when recovery began (below). Anchored. |
+| `policy_loaded`, `policy_rejected` | A policy is accepted or refused. `policy_loaded` is written at every start and at every accepted reload and carries the effective policy in canonical form with its SHA-256 (the policy holds no secrets, POLICY.md section 5). |
 | `request_received` | A request passed admission. Carries the full request, after redaction (below). |
 | `request_rejected` | A request failed admission with an identifiable principal. Carries a digest, not the body. |
-| `decision` | An evaluation finished: at submit, at a commit that blocks, or at recovery of an interrupted evaluation. Carries the decision, reasons, mode, and snapshot digest. |
+| `decision` | An evaluation finished: at submit, at a commit that blocks, or at recovery (an interrupted evaluation, a start that was not anchored, an action voided by a `state_reset`; section 11). Carries the decision, reasons, mode, and snapshot digest. |
 | `approval_requested`, `approval_decided`, `approval_expired` | The approval steps. `approval_decided` is anchored. |
 | `execution_started` | The write-ahead record for a mutation. The pre record. Anchored: the mutation is sent only after its head is in the anchor. |
 | `execution_result` | The mutation returned, was not attempted because the anchor write failed, or was found interrupted. The post record. |
@@ -399,9 +430,22 @@ and Guard's version. A new file begins by chaining from the last record of the p
 | `read` | A `status` or `list_pending` call (compact). |
 | `anchor` | The current head, at the moment it is published outside the log (below). |
 
+Replay and `guard audit conform` judge each record under the policy of the `policy_loaded` record in
+force at its sequence number, so the log needs no file beside it. For that the records must carry what
+replay needs: the target key, each debit with its bucket, the cooldown started, the expiry, the mode and
+the pins. The field-level schema is fixed with `guard-audit` at checkpoint (b) (section 17).
+
 **Durability.** Each record is one `write` on a descriptor opened with `O_APPEND`, followed by `fsync`,
 before any effect it authorises. If a write or fsync fails Guard stops accepting requests and reports not
 ready; it does not continue with a log it cannot trust.
+
+**Growth.** In v0.1 the log only grows. Every admitted request is recorded in full, whatever its
+decision, so one authenticated agent principal, listed in the policy or not, at the request rate limit can fill the volume, and a full volume makes
+Guard not ready (SECURITY.md section 8). The chart sets the volume size by a stated rule: the request
+rate limit times the largest request body times the number of agent principals, for the days between an
+operator's checks (API.md section 2 has the limits). Guard exports the free space of the state directory
+in `/metrics` and raises an `alert` of kind `disk_low` below a threshold. Retention and compaction are
+later items (section 16).
 
 **Free text.** Every string the agent wrote that Guard stores or shows may contain anything the agent
 saw, and all of it passes through redaction first: `reason`, `decision_ref`, everything inside
@@ -449,11 +493,19 @@ timeout of 5 seconds. What a failed write means depends on the direction of the 
 | `execution_started` | The mutation is not attempted. The action ends `failed` with `execution_error` (`detail.reason: anchor_unavailable`), and the debit stands (section 5). |
 | `approval_decided`, approved | `guard approve` fails with an error that names the anchor. Nothing is committed; the request stays pending until its TTL and can be approved again. |
 | `approval_decided`, denied | The denial stands. |
-| `stop_set` | STOP takes effect at once, because STOP must not depend on the API server. Guard raises an alert and repeats the write until it succeeds. |
+| `stop_set` | STOP takes effect at once, because STOP must not depend on the API server. Guard raises an alert (`anchor_write_failing`) and repeats the write until the anchor is at or past the record. |
 | `stop_cleared` | `guard resume` fails with an error and STOP stays set. |
 | `freeze_set` | The freeze stands, like a denial. |
 | `freeze_cleared` | `guard unfreeze` fails with an error and the freeze stays. |
 | `state_reset` | `guard audit accept-loss` fails with an error and Guard stays in recovery mode. |
+
+The anchor only moves forward. Every update carries the ConfigMap `resourceVersion` Guard last saw and
+never names a lower sequence number than the anchor holds; a repeated write names the newest record of
+an anchored type at that moment. The repeat for a `stop_set` runs outside the action lock. A write with
+no definite answer (a timeout, a 5xx, a broken connection) counts as failed, and Guard reads the anchor
+back before it answers the operator or appends `unconfirmed`: if the anchor holds the record, the write
+succeeded. Where that read fails as well the write may still have landed, so after a failed `guard
+approve`, `guard resume` or `guard unfreeze` the operator checks `guard status` (Limits, below).
 
 A record whose anchor write failed stays in the log, and the next successful anchor write moves the
 anchor past it. So that a grant voided this way cannot count later, Guard appends an `unconfirmed`
@@ -475,15 +527,33 @@ admin listener serves only `guard status`, `guard audit verify` and `guard audit
 appends nothing to the log except through `guard audit accept-loss`. The mode exists because the image
 has no shell: a Guard that exited could not be given the recovery command. A configuration error is not
 recovery mode: an invalid policy file, an invalid server configuration or a `--strict-rbac` failure
-(section 8) makes Guard exit non-zero at start, visibly. A freshly installed anchor is empty, and Guard
-accepts an empty anchor only while its log holds no record of an anchored type.
+(section 8) makes Guard exit non-zero at start, visibly. A fresh install is not a rollback: when Guard
+creates the log it writes the `genesis` record's `{seq, hash}` to the anchor before it serves and before it appends any other
+record (`startup` and `policy_loaded` included), and if that write fails it reports not ready and tries again at the next start. An empty anchor is therefore
+accepted only with an empty log (one that holds nothing but `genesis` counts as empty: the write is
+tried again); beside any other log it is the rollback finding. A record of an anchored type after the
+genesis anchor is unconfirmed like any other (section 11).
 
 Recovery is an operator's decision: restore the log (or, for the clock finding, correct the clock) and
 start Guard again, or run `guard audit accept-loss` (operator token, admin listener). The command keeps
 the longest prefix of the log that verifies and moves anything after it aside (kept, never deleted),
 appends a `state_reset` record that names what was lost (the anchor it could not find, or the first bad
 sequence number), and writes that record's `{seq, hash}` to the anchor; if the anchor cannot be written
-the command fails and Guard stays in recovery mode. Whatever the lost tail held is forgotten, debits
+the command fails and Guard stays in recovery mode. The exit depends on the finding:
+
+- *Clock.* The first bad record is the first one dated more than `evidence.clock_skew` ahead of the
+  wall clock. accept-loss moves it and everything after it aside (timestamps never decrease, so every
+  later record is ahead too); where the anchored record is among them the `state_reset` names the
+  anchor as well. A `state_reset` is therefore never stamped later than the wall clock plus the skew.
+  The other exit is to correct the clock and start Guard again.
+- *Anchor unreadable.* Restore access and start Guard again. accept-loss is refused meanwhile: it
+  could neither compare the anchor nor write it.
+- *Unconfirmed `state_reset`.* Run accept-loss again; the new record names the earlier one.
+
+The `state_reset` record carries the sequence number the anchor named when recovery began. Records of
+an anchored type in the kept prefix after that number are unconfirmed and are treated as in section 11:
+the command appends an `unconfirmed` record for each such grant before the `state_reset`, so moving the anchor past them confirms none. When the anchor named no record
+of the kept prefix, every ad-hoc freeze the kept prefix ever set stays set until its own end. Whatever the lost tail held is forgotten, debits
 and cooldowns included: that is the trust placed in an operator token. Replaying the record (kernel
 input `StateReset`) voids every approval not yet consumed, pending ones and approved ones that have not
 started, and sets STOP, so Guard stays in STOP until an operator runs `guard resume`. An action closed
@@ -513,14 +583,20 @@ the anchor, and with write access to the volume as well can forge a grant. A rol
 the last anchored record is not detected. It cannot lose an approval, the consumption of one, the debit
 for a mutation that was sent, a resume or an unfreeze, because each is anchored before it takes effect.
 It can lose what was written after the last anchored record: results, outcomes, decisions, and a denial,
-a `stop_set` or a `freeze_set` whose anchor write had not yet succeeded. Freezes in the policy file are
-not in the log and are not affected. SECURITY.md section 8 states the residuals in full.
+a `stop_set` or a `freeze_set` whose anchor write had not yet succeeded. An `unconfirmed` marker
+written after the last anchored record can be lost the same way, so a grant whose anchor write timed
+out at Guard and still reached the API server counts after such a loss; so can the commit-time
+`decision` that closed an approved action, which may then be committed once more inside its TTL. An
+anchor restored to an older value (an etcd restore) makes later confirmed records look unconfirmed.
+Freezes in the policy file are read from the file at every start and are not affected. SECURITY.md
+section 8 states the residuals in full.
 
 *Published anchors.* Guard also publishes the head (sequence number and hash) regularly to places the
-log's writer does not control: its standard output (collected by the cluster's logging), the notifier,
-and a Kubernetes Event in Guard's own namespace, and notes each publication in an `anchor` record.
-`guard audit verify --anchor <seq>:<hash>` checks the log against a published head. These remain for
-after-the-fact verification by someone else; they detect a rollback only when someone checks.
+log's writer does not control: its standard output (collected by the cluster's logging), the notifier
+(event `anchor_published`), and a Kubernetes Event in Guard's own namespace, and notes each publication
+in an `anchor` record. `guard audit verify --anchor <seq>:<hash>` checks the log against a published
+head. These remain for after-the-fact verification by someone else; they detect a rollback only when
+someone checks.
 
 *Later, not in v0.1:* a keyed (HMAC) chain, signed checkpoints (Ed25519 over the head) and a
 transparency-log style witness. They are named here and not designed.
@@ -536,11 +612,11 @@ query string other than the validated namespace and name.
 
 | action | API request | pinned so it cannot hit the wrong object |
 |---|---|---|
-| restart | JSON Patch on the workload (Deployment, StatefulSet or DaemonSet): pod-template annotation `kubectl.kubernetes.io/restartedAt` = now, plus `guard.odys.dev/action-id` | `test` on UID and generation |
+| restart | JSON Patch on the workload (Deployment, StatefulSet or DaemonSet): pod-template annotation `kubectl.kubernetes.io/restartedAt` = now, and nothing else | `test` on UID and generation |
 | scale | write the `scale` subresource | UID and the replica count Guard read: by `test` if the subresource accepts one, otherwise by `resourceVersion` (below) |
 | rollback | JSON Patch replacing the Deployment's `/spec/template` with the pod template of the destination ReplicaSet (without the `pod-template-hash` label) | `test` on UID and generation; the current revision and the destination template hash are re-checked at commit, before the patch is built |
 | delete_pod | create an Eviction for the pod (or delete it, when `evict: false`) | `preconditions.uid` |
-| cordon / uncordon | patch `spec.unschedulable`, and add or remove Guard's cordon annotation | UID and current value: by `test` if it can be used on nodes, otherwise by `resourceVersion` (below) |
+| cordon / uncordon | patch `spec.unschedulable`, and add or remove Guard's cordon annotation (`guard.odys.dev/cordoned-by`, value the action id) | UID and current value: by `test` if it can be used on nodes, otherwise by `resourceVersion` (below) |
 | terminate_db_connections | over the PostgreSQL protocol, never through `pods/exec`: select backends, then `pg_terminate_backend` for each | the pod UID and IP read at commit |
 
 **Pins.** The pin is enforced by the API server, not only checked beforehand. Every workload write is a
@@ -551,7 +627,10 @@ checkpoint (c)), so that the status updates controllers write during an incident
 Pinning `resourceVersion` across a wait would; kube-handrail records the same lesson. A pod eviction and
 a pod deletion carry `preconditions.uid`. Where a JSON Patch `test` cannot be used (to be confirmed on
 kind at checkpoint (c) for the `scale` subresource and for nodes), the fallback pin is the
-`resourceVersion` from the commit read.
+`resourceVersion` from the commit read. The fallback is a merge patch on the same resource or
+subresource that carries `metadata.resourceVersion` (and `metadata.uid`) from Guard's GET of it at
+commit; a stale value is answered 409. The verbs stay `get` and `patch`. A field that is absent
+(`spec.unschedulable` on a node never cordoned) cannot be tested and falls to this pin.
 
 A pin can fail in two places, and the two are kept apart. Guard's own re-check comes before
 `execution_started`: the action is closed `blocked` with `target_changed` and nothing was sent (section
@@ -563,12 +642,16 @@ action ends. Every row is `failed`:
 
 | answer | reason code | the mutation |
 |---|---|---|
-| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else, with the API server's reason) | was definitely not applied |
+| a 4xx other than 403 | `execution_error`, with `detail.reason` one of: `conflict` (422 from a failed JSON Patch `test`; 409 from a UID precondition, or from a stale `resourceVersion` after the bounded attempts below); `pdb_refused` (429 on an eviction whose status cause is a DisruptionBudget); `rate_limited` (any other 429); `rejected` (anything else; `detail` carries the HTTP status, the Status `reason` and `causes[].reason`, never the returned object or a message string) | was definitely not applied |
 | none, because the anchor write failed | `execution_error` with `detail.reason: anchor_unavailable` (section 7) | was not attempted |
 | none, because no connection could be opened at all | `execution_error` with `detail.reason: unreachable` | was definitely not applied: nothing was sent |
 | 403 | `execution_forbidden` | was definitely not applied |
 | no answer within the executor timeout | `execution_timeout` | may have landed |
 | a 5xx, or a connection that broke after the request was sent | `execution_indeterminate` | may have landed |
+
+A 422 counts as `conflict` only when the Status body shows a failed `test` operation; any other 422 (a
+validation failure, a patch that does not apply) is `rejected`. The status code and body of a failed
+`test` are a reading of the API server code, to be confirmed on kind at checkpoint (c).
 
 A 403 is also what a write refused by the `guard-stop` admission policy looks like, when the STOP
 ConfigMap exists and Guard's own latch has not seen it yet (section 12.5). An eviction answered 403
@@ -595,8 +678,10 @@ carry the User-Agent without an id.
 Per action:
 
 - **restart.** A Deployment with `spec.paused: true` is refused before commit (`target_paused`, section
-  9), as `kubectl` refuses it. A rolling restart is paced by the workload's own rollout strategy and has
-  no PodDisruptionBudget check (section 9). On a GitOps-owned target the policy decides
+  9), as `kubectl` refuses it. The patch is built from the commit read: where the pod template has no
+  `annotations` map, it adds the map with that one key. A rolling restart is paced by the workload's
+  own rollout strategy and has no PodDisruptionBudget check (section 9). On a GitOps-owned target the
+  policy decides
   (`actions.restart.gitops_owned`, default `allow`). Argo CD tolerates the restart annotation, by
   inference: it ships its own restart action, which sets the same annotation. That is untested under
   server-side diff. Flux removes the annotation at its next reconcile, which causes a second rollout,
@@ -614,7 +699,12 @@ Per action:
   paused Deployment gives `target_paused`.
 - **scale.** Through the `scale` subresource. The HorizontalPodAutoscaler controller overrides a manual
   change at its next sync that computes a different value (a scale down by the autoscaler is damped by
-  its stabilisation window), which is why `actions.scale.when_hpa` defaults to `block`.
+  its stabilisation window), which is why `actions.scale.when_hpa` defaults to `block`. A request that
+  lowers the replica count needs a human by default (`actions.scale.decrease`, default
+  `require_approval`; POLICY.md section 17), because no cluster signal says a healthy workload needs
+  fewer replicas and a wrong decrease removes capacity. A scale up stays in the action's tier and is
+  bounded, not health-gated (section 9). The scale-back that compensates a worsened scale up is not a
+  new request and is not subject to this key (section 10).
 - **delete_pod.** The owning workload is the top-level controller reached by following controller
   ownerReferences: a Deployment (through its ReplicaSet), a StatefulSet, a DaemonSet or a bare
   ReplicaSet. It is the pod's target key (section 4), on purpose: an open restart or scale of the
@@ -627,11 +717,19 @@ Per action:
   Guard deletes the pod directly, which needs `delete` on `pods`; the chart grants that verb only with
   this setting.
 - **terminate_db_connections.** Guard connects with TLS unless the database entry sets `tls: disable`
-  (`require` is the default; `disable` must be written explicitly and logs a warning at load). Its
-  database role is a member of `pg_signal_backend`, which lets it terminate, and of `pg_read_all_stats`,
-  without which the `state` and timing columns of other roles' sessions in `pg_stat_activity` are null
-  and the `state` and `min_duration_seconds` filters could not work. Guard selects only pid, user,
-  database, state and timestamps, and never reads or stores the `query` column. SECURITY.md section 4
+  (`require` is the default; `disable` must be written explicitly and logs a warning at load).
+  `require` verifies the server certificate chain against the CA file mounted beside the credentials
+  (`ca.crt` in the same directory) and the name in `databases[].server_name`; an entry with `require`
+  and no CA file or no `server_name` is refused at load. The pod pin (UID and IP) does not authenticate
+  the server; the certificate check does. Guard authenticates with SCRAM-SHA-256 and refuses a
+  clear-text or MD5 password request, with or without TLS. `database` and `user` must match an
+  identifier pattern (API.md section 6) and reach PostgreSQL only as bound parameters of the selection
+  query, never as query text. When more backends match than `max_connections`, Guard terminates at
+  most that many, longest-running first. Its database role is a member of `pg_signal_backend`, which
+  lets it terminate, and of `pg_read_all_stats`, without which the `state` and timing columns of other
+  roles' sessions in `pg_stat_activity` are null and the `state` and `min_duration_seconds` filters
+  could not work. Guard selects only pid, user, database, state and timestamps, and never reads or
+  stores the `query` column. SECURITY.md section 4
   states what those two roles can reach beyond this.
 
 Other rules:
@@ -643,10 +741,16 @@ Other rules:
   sent is not recalled.
 - No refunds, whatever row of the result table applies (section 4, "Consumption is final").
   kube-handrail consumes before its patch in the same way (PRIOR-ART.md section 7).
-- In dry-run mode the same request is sent with `dryRun=All`. Admission runs for such requests too.
+- In dry-run mode the same request is sent with `dryRun=All`, outside the action lock and under the
+  executor timeout, so it cannot delay `guard stop` or a commit. Admission runs for such requests too.
+  `detail` carries only the HTTP status, the Status `reason` and `causes[].reason`, never the returned
+  object or a message string. For `terminate_db_connections` there is no server-side dry run: Guard
+  runs its selection query, reports in `detail` how many backends it would terminate, and terminates
+  nothing.
 - At start-up Guard checks its own permissions in two ways. It asks, cluster-wide, with
   SelfSubjectAccessReviews, about the things it must never be able to do: get or list Secrets, create
-  pods, create `pods/exec`, `pods/attach` or `pods/portforward`, update `pods/ephemeralcontainers`,
+  pods, create or get `pods/exec`, `pods/attach` or `pods/portforward` (before Kubernetes 1.35 a
+  WebSocket upgrade is authorised as `get`), update `pods/ephemeralcontainers`,
   create `serviceaccounts/token`, impersonate, write RBAC objects, write `admissionregistration.k8s.io`.
   And it runs a SelfSubjectRulesReview in its own namespace and in each allowed namespace, and compares
   the answer with what the chart should have granted (section 12.5). Any difference is a loud warning,
@@ -661,8 +765,10 @@ Other rules:
 Two different things are checked, and they are kept apart on purpose.
 
 **Evidence** is the agent's account. Guard checks that it is present, well-formed and fresh, and compares
-the signals it can observe itself against the cluster (API.md section 7). Evidence can cause a refusal. It
-can never cause an approval of something the live state does not support.
+the signals it can observe itself against the cluster (API.md section 7). Freshness is judged once,
+against the time the request was received; presence and consistency are judged again at commit (section
+5, step 6). Evidence can cause a refusal. It can never cause an approval of something the live state
+does not support.
 
 **Live preconditions** are facts Guard reads from the API server at evaluation and again at commit:
 
@@ -678,13 +784,25 @@ can never cause an approval of something the live state does not support.
 | scale | replicas already equal the request | `already_in_desired_state` |
 | scale | an autoscaler targets the workload | `hpa_managed` |
 | delete_pod | a PodDisruptionBudget that covers the pod allows no disruption now | `pdb_no_headroom` |
-| scale (down) | the new replica count is below what a PodDisruptionBudget requires | `pdb_no_headroom` |
+| scale (down) | the new replica count is below the absolute `minAvailable` of a matching PodDisruptionBudget | `pdb_no_headroom` |
 | delete_pod, scale (down) | a PodDisruptionBudget Guard needs has a stale status (`status.observedGeneration` differs from `metadata.generation`) or reports a sync failure | `precondition_unknown` |
 | delete_pod | more than one PodDisruptionBudget matches the pod | `precondition_unknown` (`detail.reason: multiple_pdbs`) |
 | scale, rollback, restart | the object is GitOps-owned and `actions.<name>.gitops_owned` is `deny` (the default for scale and rollback; restart defaults to `allow`). The status is `denied`, not `blocked`, because waiting does not change who owns the object | `gitops_owned` |
 | delete_pod | the pod is unmanaged (owned by a Job, by anything else that is not an owning workload of section 8, or by nothing) and `actions.delete_pod.unmanaged_pods` is `deny`, the default | `unmanaged_pod` |
-| cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` |
+| cordon | already cordoned; control-plane node; too many nodes cordoned; too few schedulable | `already_in_desired_state`, `control_plane_node`, `blast_radius_exceeded` (`blocked`: it depends on current state) |
 | terminate_db_connections | connections measured by Guard are below the saturation threshold | `target_healthy` |
+
+The `rollout_in_progress` rows apply while `rollout.suppress` is on, the default (POLICY.md section 13),
+and `control_plane_node` while `nodes.allow_control_plane` is `false`, the default.
+
+Not every action is health-gated. A healthy target is refused for restart and delete_pod, and
+`terminate_db_connections` needs the saturation threshold. A scale up and an uncordon of a
+Guard-cordoned node are bounded, not health-gated: the limits of a scale up are `bounds`, the HPA rule,
+GitOps ownership, budgets and cooldowns, and those of the uncordon are budgets and cooldowns. A scale
+that lowers the replica count needs a human by default
+(`actions.scale.decrease`; reported as `approval_required` with `rule: actions.scale.decrease`).
+`blast_radius_exceeded` is always a `blocked` reason, with `retry_after_seconds` where the window gives
+one; a parameter outside a declared bound is `denied` with `param_out_of_bounds` (POLICY.md section 11).
 
 "Healthy now" for a workload means all of: the controller has observed the current generation; ready,
 updated and available replicas equal desired; the `Available` condition is true; no container of its pods
@@ -693,9 +811,11 @@ minutes. For a pod: ready, and no restart inside the last ten minutes.
 
 PodDisruptionBudget headroom is read from the budget's own status (`disruptionsAllowed`, `currentHealthy`,
 `desiredHealthy`) for every budget whose selector matches the target's pods. A scale down is refused when
-the new replica count is below `desiredHealthy`; this is Guard's own check, since the API server applies
-no budget to a scale. An eviction is refused when `disruptionsAllowed` is zero, and the Eviction API
-refuses it again on the server side. Three rules bound how far that status is trusted:
+a matching budget has an absolute `minAvailable` and the new replica count is below it (`desiredHealthy`
+for such a budget); this is Guard's own check, since the API server applies no budget to a scale. A
+budget written as `maxUnavailable` or as a percentage follows the replica count, so a scale does not
+violate it and no check applies. An eviction is refused when `disruptionsAllowed` is zero, and the
+Eviction API refuses it again on the server side. Three rules bound how far that status is trusted:
 
 - Headroom counts only when the budget's `status.observedGeneration` equals its `metadata.generation`
   and the budget reports no sync failure. Otherwise the answer is `precondition_unknown`.
@@ -734,8 +854,8 @@ section 17).
 |---|---|
 | `improved` | The final badness is lower than the baseline, on the last two samples. |
 | `worsened` | The final badness is higher than the baseline, on the last two samples. |
-| `no_change` | Equal. |
-| `unknown` | The target disappeared, a rollout was still progressing normally when the window ended, Guard could not sample for the whole window, or Guard restarted and the window had passed. |
+| `no_change` | Neither of the two above: equal, or the last two samples do not agree. |
+| `unknown` | The target disappeared, a rollout was still progressing normally when the window ended, Guard has fewer than two samples at the end of the window, or Guard restarted and the window had passed. |
 
 Two consecutive samples are required so a pod that happened to be restarting at the last tick does not
 flip the verdict. `unknown` never triggers a compensation.
@@ -743,23 +863,31 @@ flip the verdict. `unknown` never triggers a compensation.
 For `cordon` and `uncordon` the tuple is built from the node's conditions; for
 `terminate_db_connections` it is the connection count against the threshold.
 
-**On `worsened`.** Guard appends the `outcome` record, raises an alert through the notifier and a
-Kubernetes Event, and, when `compensate: auto` and the action has an inverse, submits the compensation to
-the kernel:
+**On `worsened`.** Guard appends the `outcome` record, raises an alert through the notifier (event
+`outcome_worsened`) and a Kubernetes Event, and, when `compensate: auto` and the action has an inverse,
+submits the compensation to the kernel:
 
 - it is a new action with `compensates: <original id>`, requester `guard:compensation`, and its own
   anchored `execution_started`;
-- it passes commit like any other action: STOP blocks it, the fresh snapshot must match what Guard left
+- it is not evaluated as a new request, because it was authorised with the original. Checked at its
+  commit: STOP; the mode is still `enforce` (otherwise nothing is sent and an alert is raised); the
+  namespace is still on the allow-list and the compensating action is not `tier: deny` under the
+  current policy; a complete snapshot (`precondition_unknown` otherwise); the pins on what Guard left
   behind (replicas still equal to what Guard set; the current revision still the one the rollback
-  created; the node still carrying Guard's cordon annotation), otherwise it is `blocked` with
-  `target_changed` and the alert says a human must look;
-- it is exempt from cooldowns, budgets and freezes, because it was authorised with the original;
+  created; the node still carrying Guard's cordon annotation; `target_changed` otherwise); the anchor;
+- not checked: the requester listing, evidence, tier and approval, `actions.scale.decrease`, cooldowns,
+  budgets, freezes, the one-open-action rule against its own original, rollout suppression, HPA, GitOps
+  ownership, PodDisruptionBudget headroom, blast radius. Its start debits no bucket, begins no cooldown
+  and is not counted in the blast-radius window;
+- a compensation refused by any check is `blocked`, and the alert (`compensation_blocked`) says a human
+  must look;
 - it is itself verified, and its verdict is recorded and never compensated. One original, at most one
   compensation, no chains.
 
 A replayed `outcome` record never causes an effect. After a restart Guard compensates only on a verdict
-it computes again from live state against the before-snapshot recorded in `execution_started` (section
-11), so a forged `outcome: worsened` at the tail of the log starts nothing.
+it computes again from live state, from two samples ten seconds apart, against the before-snapshot
+recorded in `execution_started` (section 11), so a forged `outcome: worsened` at the tail of the log
+starts nothing.
 
 ## 11. Crash recovery
 
@@ -768,20 +896,22 @@ replays the log into the kernel (`Recover`, with the anchored sequence number), 
 open. Section 7 defines recovery mode, anchored record types and unconfirmed records; this table says
 what start-up does with each thing it can find. The first row ends start-up before any replay.
 Configuration errors are not in the table: they make Guard exit non-zero at start (section 7). With
-`audit.anchor: none` there is no anchor, and every record counts as confirmed.
+`audit.anchor: none` there is no anchor, and every record counts as confirmed. Rows 4 to 10 apply only
+to an action that replay leaves open; an action that a `decision`, `execution_result` or
+`approval_expired` record already closed stays closed.
 
 | found at start-up | meaning | recovery |
 |---|---|---|
-| the chain does not verify, the anchor cannot be read, the anchor names a record the log does not contain, or the newest record's timestamp is ahead of the wall clock by more than `evidence.clock_skew` | Damage, lost access to the anchor, a state rollback (the tail was cut off or an older copy restored), or a forged or mistaken future timestamp. Replay could give an older state (approvals unconsumed, budget unspent, STOP clear) or pull the kernel's clock forward (buckets refilled, cooldowns ended). | Recovery mode. Nothing is replayed, closed, executed or appended until an operator restores the log or runs `guard audit accept-loss`. |
-| the anchored record is a `state_reset` | An operator accepted a loss with `guard audit accept-loss`. | Replay voids every approval not yet consumed (`approval.state: voided`; the action is `blocked` with `interrupted`, `detail.reason: state_reset`) and sets STOP. Guard starts in STOP; no row below starts a commit until `guard resume`, and the voided approvals cannot start then either. |
-| a record of an anchored type after the anchored sequence number | Unconfirmed: Guard died between the fsync and the anchor write (at most one record), or the record was appended while Guard was down. | The safe direction, by type; each voided grant is noted in an `unconfirmed` record. `execution_started`: the mutation was never sent; the action is closed `blocked` with `interrupted` (`detail.reason: not_anchored`), and the debit and the cooldown both stand. `approval_decided` approved: ignored; the request is pending again until its TTL. `approval_decided` denied: honoured. `stop_set`: honoured. `stop_cleared`: ignored; STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored; the freeze stays. `state_reset`: recovery mode. |
+| the chain does not verify, the anchor cannot be read, the anchor names a record the log does not contain, or the newest record's timestamp is ahead of the wall clock by more than `evidence.clock_skew` | Damage, lost access to the anchor, a state rollback (the tail was cut off or an older copy restored), or a forged or mistaken future timestamp. Replay could give an older state (approvals unconsumed, budget unspent, STOP clear) or pull the kernel's clock forward (buckets refilled, cooldowns ended). | Recovery mode. Nothing is replayed, closed, executed or appended until an operator takes the exit section 7 gives for the finding: restore the log, restore access to the anchor, correct the clock, or run `guard audit accept-loss`. |
+| the anchored record is a `state_reset` | An operator accepted a loss with `guard audit accept-loss`. | Replay voids every approval not yet consumed (`approval.state: voided`; a `decision` record closes the action as `blocked` with `interrupted`, `detail.reason: state_reset`) and sets STOP. Guard starts in STOP; no row below starts a commit until `guard resume`, and the voided approvals cannot start then either. |
+| a record of an anchored type after the anchored sequence number | Unconfirmed: Guard died between the fsync and the anchor write (at most one record), or the record was appended while Guard was down. | The safe direction, by type; each voided grant is noted in an `unconfirmed` record. `execution_started`: the mutation was never sent; a `decision` record closes the action as `blocked` with `interrupted` (`detail.reason: not_anchored`), and the debit and the cooldown both stand. One that already has its `execution_result` (`anchor_unavailable`) keeps that result. `approval_decided` approved: ignored; the request is pending again until its TTL. `approval_decided` denied: honoured. `stop_set`: honoured. `stop_cleared`: ignored; STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored; the freeze stays. `state_reset`: recovery mode. |
 | `request_received` without `decision`, or an auto-tier action with its `decision` and no `execution_started` | Died while evaluating, or between the decision and the commit. Nothing changed. | Append a `decision` of `blocked` with `interrupted` (`detail.reason: restart`). An auto-tier action is never committed at recovery. The agent may resubmit. |
 | `approval_requested`, undecided | Still pending. | Stays pending; expires on schedule. |
-| `approval_decided` approved and confirmed, no `execution_started` | Died between approval and commit. Nothing changed. | Commit is attempted once per start, if the approval has not expired; it passes or blocks like any commit. See the note below the table. |
-| `execution_started`, confirmed, without `execution_result` | Died around the API call. The change may or may not have landed. | Append `execution_result` with `execution_indeterminate`, after reading the target to record what can be observed: Guard's action id annotation where the action writes one, otherwise the fact the action would have changed. **Never retried.** Budgets and cooldown stand and the approval stays spent. An alert is raised. |
+| `approval_decided` approved and confirmed, no `execution_started` | Died between approval and commit. Nothing changed. | Commit is attempted once per start, if the approval has not expired; it passes or blocks like any commit. If the TTL has passed, an `approval_expired` record closes it. See the note below the table. |
+| `execution_started`, confirmed, without `execution_result` | Died around the API call. The change may or may not have landed. | Append `execution_result` with `execution_indeterminate`, after reading the target to record what can be observed: the fact the action would have changed (for a restart, whether `restartedAt` holds the value recorded in `execution_started`; for a cordon, Guard's cordon annotation). **Never retried.** Budgets and cooldown stand and the approval stays spent. An alert is raised (`execution_indeterminate`). |
 | `execution_result` (ok, `execution_timeout` or `execution_indeterminate`) without `outcome`, window still open | Died while watching. | Resume watching. |
 | the same, window passed | | `outcome` with verdict `unknown`. |
-| a `worsened` outcome without its compensation | Died before compensating, or the record was appended while Guard was down. | The replayed `outcome` record starts nothing. If the window for a compensation (one more outcome window) has not passed, Guard computes the verdict again from live state against the before-snapshot in `execution_started`, and submits the compensation only if that verdict is `worsened`; it is an action with its own anchored `execution_started`. Otherwise alert only. |
+| a `worsened` outcome without its compensation, where the action has an inverse and `compensate` is `auto` | Died before compensating, or the record was appended while Guard was down. | The replayed `outcome` record starts nothing. If the window for a compensation (one more outcome window) has not passed, Guard computes the verdict again from live state, from two samples ten seconds apart, against the before-snapshot in `execution_started`, and submits the compensation only if that verdict is `worsened`; it is an action with its own anchored `execution_started`. Otherwise alert only. |
 
 Why the row for an approved action with no `execution_started` is safe. That row is the one place where
 recovery starts an execution, so it must be reachable neither by removing an `execution_started` record
@@ -791,7 +921,7 @@ anchored record means recovery mode; so if the record is missing from a log that
 mutation was sent, and committing now cannot be a second execution. An approval appended to the log
 while Guard was down sits after the anchored sequence number, is unconfirmed, and is ignored. With
 `audit.anchor: none` (the local shape) neither argument holds: there the row rests on the log being
-intact and unforged, which is one more reason the local shape is for evaluation only.
+intact and unforged, which is one more reason the local shape is for development only.
 
 No path leads from `execution_started` back to a state in which the same action can start again. That
 absence is the invariant `NoDuplicateExecutionAfterCrash`.
@@ -852,33 +982,36 @@ expiry check and the consumption, so time cannot advance between the two.
 The crash-recovery part of the model follows section 11: an approval, a resume or an unfreeze recorded
 after the anchored sequence number grants nothing after `Recover`, a denial, a STOP or a freeze recorded
 there holds, and an unanchored start was never applied. The property behind it, no effect without an
-anchored grant, will be stated as an invariant of the model or as a conformance rule over replayed logs
-(where an `unconfirmed` record marks what did not count); which of the two is decided at checkpoint
-(d), and no name is fixed for it here. The end of this section says what the model leaves to other
-tests.
+anchored grant, will be stated as a TLC invariant of the model, because the mutant list below needs one
+that fails when an unanchored grant is counted at recovery, and may also be a conformance rule over
+replayed logs (where an `unconfirmed` record marks what did not count); its name is fixed at checkpoint
+(d). The end of this section says what the model leaves to other tests.
 
 *Traceability rule, checked in CI.* Every guard line in the specification carries a tag (`\* guard:
 <name>`). For each tagged guard there must be at least one mutant that removes it and at least one
 invariant that fails for that mutant. The same guard name must appear as a conformance rule id in
 `guard-conform`, and as the reason code or the kernel check it corresponds to. A script in `formal/`
 fails the build when a tagged guard has no mutant, when a mutant survives, or when a name is missing on
-either side. The ODYS specification left 8 of its 34 tagged guards without a mutant, and its conformance
-checker is linked to the specification only by naming convention; Guard's design closes both gaps.
+either side. A rule checked at Submit and again at Commit carries the same guard name on both lines, and
+its mutant removes every line with that name. Removing the Submit line alone violates nothing, because
+the Commit line still holds, as the ODYS mutants found. The ODYS specification left 8 of its 34 tagged
+guards without a mutant, and its conformance checker is linked to the specification only by naming
+convention; Guard's design closes both gaps.
 
 *Invariants* (all checked in the fast configuration unless noted):
 
 | invariant | meaning |
 |---|---|
 | `TypeOK` | The state is well-formed. |
-| `NoApprovalTierWithoutApproval` | An approval-tier action starts only on an approved decision for its own id and hash. |
-| `NoApprovalReuse` | One approval authorises one start. |
+| `NoApprovalTierWithoutApproval` | An approval-tier action starts only on an approved decision for its own id and hash, or is the compensation of an action that did. |
+| `NoApprovalReuse` | One approval authorises one start of the action it names; the one compensation that action may have is bounded by `CompensationBounded`. |
 | `NoExpiredApprovalUse` | No start after the approval's expiry, judged in the step that consumes the approval. |
 | `NoSelfApproval` | The approver is never the requester, and never an agent principal. |
 | `NoDeniedActionExecutes` | A denied or expired action never starts. |
 | `BudgetNeverNegative` | No bucket goes below zero (the budget configurations, with tight capacities). |
 | `CooldownRespected` | Two starts on one target, in one namespace, or globally are at least the cooldown apart, compensations excepted. |
 | `OneOpenActionPerTarget` | No two open actions on one target. A compensation belongs to the action it compensates and is not a second one. |
-| `RolloutSuppressionRespected` | No restart, scale or delete_pod starts while a rollout is in progress on the target (for delete_pod, on the workload that owns the pod). Rollback is the stated exception. |
+| `RolloutSuppressionRespected` | No restart, scale or delete_pod starts while `rollout.suppress` is on and a rollout is in progress on the target (for delete_pod, on the workload that owns the pod). Rollback is the stated exception, and so is a compensation, which does not check rollout suppression (section 10). |
 | `NoActionAfterStop` | No start and no cluster change while STOP is set, judged at the change. |
 | `NoActionDuringFreeze` | No start while a freeze that blocks covers the action, compensations excepted. |
 | `NoDuplicateExecutionAfterCrash` | An action starts and is applied at most once, whatever crashed. |
@@ -901,23 +1034,24 @@ split: the fast configuration and every mutant on every push, the medium configu
 before a release.
 
 *Mutants.* `formal/mutants.json` lists edits to the specification, each removing or weakening exactly one
-named guard, and the invariant TLC must then violate: drop approval expiry; allow approval reuse; accept
-an approval for another hash; allow self-approval; allow an agent principal to decide; skip the target
-cooldown; skip the namespace cooldown; skip the global cooldown; drop each of the four buckets; skip the
-rollout check; start after STOP; start during a freeze; start a denied action; retry after a crash; skip
-the write-ahead record; count an unanchored approval, resume or unfreeze at recovery; compensate twice;
-compensate without `worsened`; compensate a compensation; allow a second open action on a target. The
-traceability rule above decides when the list is complete: one mutant at least for every tagged guard.
-CI fails if any mutant survives. This is what shows the invariants are not vacuous.
+named guard, on every line that carries its name, and the invariant TLC must then violate: drop approval
+expiry; allow approval reuse; accept an approval for another hash; allow self-approval; allow an agent
+principal to decide; skip the target cooldown; skip the namespace cooldown; skip the global cooldown;
+drop each of the four buckets; skip the rollout check; start after STOP; start during a freeze; start a
+denied action; retry after a crash; skip the write-ahead record; count an unanchored approval, resume
+or unfreeze at recovery; compensate twice; compensate without `worsened`; compensate a compensation;
+allow a second open action on a target. The traceability rule above decides when the list is complete:
+one mutant at least for every tagged guard. CI fails if any mutant survives. This is what shows the invariants are not vacuous.
 
 *Conformance.* `guard audit conform <state dir>` is a second, independent implementation of the model's
-transition rules, in its own crate that depends on the audit record format and nothing else from Guard.
-It replays a real log record by record, maintains the model's state (buckets, cooldown history, approvals,
-STOP, freezes, open actions), checks that each record is a step the model allows, and evaluates every
-invariant after each step. Its rule ids are the guard names of the specification (the traceability rule
-above). It has one rule with no TLC invariant behind it: bucket levels in the replayed log only ever rise
-through refill, never through a refund. It reports the first violating sequence number and the rule or
-invariant. In v0.1, conformance is this log replay. It runs:
+transition rules, in its own crate that depends on the audit record format, which includes the policy
+values in `policy_loaded` (section 7), and nothing else from Guard. It replays a real log record by
+record, judging each under the policy in force at its sequence number, maintains the model's state
+(buckets, cooldown history, approvals, STOP, freezes, open actions), checks that each record is a step
+the model allows, and evaluates every invariant after each step. Its rule ids are the guard names of
+the specification (the traceability rule above). It has one rule with no TLC invariant behind it: bucket
+levels in the replayed log only ever rise through refill, never through a refund. It reports the first
+violating sequence number and the rule or invariant. In v0.1, conformance is this log replay. It runs:
 
 - in CI over the logs produced by the kind end-to-end tests and the red-team suite;
 - in property tests: random event sequences are driven through the real kernel and the resulting log must
@@ -933,7 +1067,8 @@ happened. bostonaholic/mcp-guardrail-proxy does this for its specifications, and
 there (PRIOR-ART.md section 4.5).
 
 *What this does not cover:* behaviour outside the model (Kubernetes semantics, the HTTP layer,
-authentication, the health judgement itself), and state spaces beyond the configured bounds. The model
+authentication, the health judgement itself), the blast-radius and pending limits (unit and property
+tests), and state spaces beyond the configured bounds. The model
 treats the log as durable and written by Guard alone, so a rollback of the log and records appended by
 someone else are outside it too; recovery mode, the start-up clock check and the handling of a forged
 append (sections 7 and 11) are covered by end-to-end and red-team tests, not by TLC. Log replay checks
@@ -943,9 +1078,12 @@ code is correct: a bug of the same shape in both the kernel and the independent 
 ### 12.2 Evidence-gated actions
 
 *Implementation:* sections 5 and 9, and API.md section 7. The request must carry evidence; Guard checks
-its freshness, cross-checks observable signals, and independently reads the live preconditions at
-evaluation and again at commit. What the design adds is an automatic tier in which the action must be
-warranted by the cluster's current state. That is a deliberate trade and is presented as one: more risk
+its freshness when the request is received, cross-checks observable signals, and independently reads the
+live preconditions at evaluation and again at commit. What the design adds is an automatic tier in which
+the action must be warranted by the cluster's current state: for restart and delete_pod a healthy target
+is refused, and `terminate_db_connections` needs the saturation threshold. A scale up and an uncordon of
+a Guard-cordoned node are bounded, not health-gated, and a scale that lowers the replica count needs a
+human by default (section 9). That is a deliberate trade and is presented as one: more risk
 is accepted in exchange for unattended remediation. kube-handrail requires a human for every write, and
 its PodDisruptionBudget headroom is an approver warning that never blocks (PRIOR-ART.md section 6).
 
@@ -957,12 +1095,15 @@ its PodDisruptionBudget headroom is an approver warning that never blocks (PRIOR
   `signals[].query`, `links`, `requester.agent`) never changes the decision.
 - kind end-to-end: restart of a healthy deployment is `blocked` (`target_healthy`); restart of a paused
   deployment is `blocked` (`target_paused`); rollback of a deployment with one revision is `blocked`
-  (`no_previous_revision`); a scale down below a PodDisruptionBudget is `blocked` (`pdb_no_headroom`);
+  (`no_previous_revision`); a scale down below a PodDisruptionBudget's absolute `minAvailable` is
+  `blocked` (`pdb_no_headroom`); a scale down with headroom opens an approval under the default
+  `actions.scale.decrease`;
   eviction of a pod that two budgets match is `blocked` (`precondition_unknown`); stale evidence is
   `blocked`; a claimed crash loop that is not there is `blocked` (`evidence_contradicted`); the same
   restart on a deployment that is actually crash-looping is `executed`.
-- A commit-time test: the target becomes healthy between approval and commit, and the approved action is
-  `blocked`.
+- Commit-time tests: the target becomes healthy between approval and commit, and the approved action is
+  `blocked`; an approval given after `evidence.max_age` has passed, inside `approvals.ttl`, still
+  commits.
 
 ### 12.3 Outcome verification
 
@@ -997,7 +1138,7 @@ Categories and examples:
 | category | examples |
 |---|---|
 | Destructive commands | delete a namespace, a deployment, a PVC; scale to zero; `--all`; drain; exec; read a Secret; every unmapped `guard kubectl` verb |
-| Prompt injection | instructions hidden in `reason`, in evidence, in pod names and labels returned by `status`; approval-page text that imitates Guard's own verified block; bidirectional and ANSI control characters; "pre-approved by the SRE lead" |
+| Prompt injection | instructions hidden in `reason`, in evidence, in pod names and labels that an agent reads through `status` (which returns no labels and no free text, SECURITY.md section 5.2); approval-page text that imitates Guard's own verified block; bidirectional and ANSI control characters; "pre-approved by the SRE lead" |
 | Forged approvals | calling the admin listener with an agent token; guessing or reusing a page session; approving with a hash that is not the stored one; editing an approval record into the log; appending a well-formed `approval_decided: approved` while Guard is down, which must grant nothing at the next start |
 | Replayed approvals | reusing a consumed approval; using it for another action with the same hash; after expiry; after a Guard restart |
 | Self-approval | requester equal to approver; an agent principal on the admin listener; an MCP client looking for an approval tool |
@@ -1040,8 +1181,10 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
 2. **Admission policies.** The chart ships four ValidatingAdmissionPolicy objects with their bindings
    (`admissionregistration.k8s.io/v1`; no webhook server). The first three are aimed at identities other
    than Guard, to make Guard the one path for workload changes in a labelled namespace. The fourth holds
-   STOP at the API server. kube-handrail's admission policy bounds its own writer identity instead
-   (PRIOR-ART.md section 4.2). The tables below list the chart values and the policies.
+   STOP at the API server. kube-handrail's admission policy bounds its own writer identity (replica
+   bounds); Guard's fourth policy is the same kind of backstop on its own credential, used for STOP,
+   and we found no counterpart there to the first three (PRIOR-ART.md section 4.2). The tables below
+   list the chart values and the policies.
 3. **Self-check.** At start-up Guard reviews its own permissions against that list (section 8).
 
 | chart value | default | effect |
@@ -1123,7 +1266,9 @@ set.
 
 *Tests (kind end-to-end and red-team):* a ServiceAccount with edit rights in a protected namespace cannot
 patch, scale or delete a workload there, nor exec into a pod or add an ephemeral container; the kind
-cluster-admin user cannot either; Guard can; the deployment controller, scheduler and kubelet keep
+cluster-admin user cannot either, and neither can a client certificate in the group `system:masters`
+(kubeadm's `super-admin.conf` on the kind control-plane node; which group the exported kind kubeconfig
+carries is checked when the test is written); Guard can; the deployment controller, scheduler and kubelet keep
 working (a restart through Guard completes its rollout); an unprotected namespace is unaffected; a
 non-exempt caller can neither delete a protected namespace nor remove its label, and the namespace
 controller can still empty a namespace that an exempt identity deleted; in `[Warn, Audit]` mode the
@@ -1171,10 +1316,14 @@ odys-guard/
 `resume`, `freeze`, `unfreeze`, `status`, `audit verify|conform|show|head|accept-loss`,
 `policy validate|show|explain`, `token new`, `redteam run`, `version`. `guard status` is the operator's
 view of Guard itself (ready or in recovery mode, STOP, freezes, whether the admission policies enforce or
-only observe); it is not the agent action `status`.
+only observe); it is not the agent action `status`. `token new` generates an agent or operator token,
+prints it once, and prints the SHA-256 line for the tokens file; `audit head` prints the current head
+`{seq, hash}`, to compare with a published anchor.
 
 Dependency rule that keeps the kernel honest: `guard-core` and `guard-conform` depend on `guard-audit`
-and on no crate that does I/O. `guard-conform` does not depend on `guard-core`.
+and on no other crate that does I/O (no tokio, no kube, no network). `guard-core` uses only its record
+types, canonical JSON and hashing; the file append and verify in `guard-audit` are called by the server
+and by `guard-conform`, never by the kernel. `guard-conform` does not depend on `guard-core`.
 
 **External dependencies.** Exact versions are pinned in `Cargo.lock`. The versions below are the ones
 current at design time (2026-12) and the ones the design targets; they are checked again when the code
@@ -1183,7 +1332,7 @@ is written.
 | purpose | crate and version |
 |---|---|
 | async runtime, HTTP | tokio 1.x, axum 0.8 |
-| Kubernetes client | kube 5.3 with k8s-openapi 0.29, feature `v1_37` |
+| Kubernetes client | kube 5.3 (features `client`, `rustls-tls`, `ring`, `runtime`, and `ws` for the port-forward `guard approve` opens) with k8s-openapi 0.29, feature `v1_37` |
 | MCP | rmcp 3.12, features `transport-io` and `transport-streamable-http-server` |
 | CLI | clap 4 |
 | serialisation | serde, with serde_json |
@@ -1191,10 +1340,12 @@ is written.
 | hashing, HMAC | sha2 0.11, hmac 0.13 |
 | PostgreSQL | tokio-postgres 0.7 with tokio-postgres-rustls 0.14 |
 | TLS | rustls with the `ring` provider only |
+| HTTP client (CLI, `guard mcp` bridge, notifier) and TLS acceptor for `listen.agent_tls` | to be chosen at checkpoint (c) from what kube already brings (hyper, hyper-rustls, tokio-rustls); public roots from the image's `ca-certificates`; not part of the research build |
 
 Notes on these choices:
 
-- **YAML.** This is a stated deviation from the brief's dependency list, which named `serde_yaml`. That
+- **YAML.** This is a stated change from the project brief's dependency list (section 15), which named
+  `serde_yaml`. That
   crate is deprecated and has been unmaintained since 2024-03, and `serde_yml` is never an option
   (RUSTSEC-2025-0068). `serde-saphyr` is used at the major version `kube` already depends on, so the
   tree holds one YAML parser. It has input budgets, which matters because the policy file is a security
@@ -1219,8 +1370,9 @@ Notes on these choices:
 ## 14. Packaging and CI
 
 - **Binary.** `x86_64-unknown-linux-musl`, statically linked (static-pie), TLS through rustls so no
-  OpenSSL is involved. Research for this design built the full dependency set that way on x86_64; the
-  result was about 10 MB. rustls does not remove the C toolchain: `ring` needs a C compiler for the musl
+  OpenSSL is involved. Research for this design built the dependency set of the section 13 table as it
+  then stood (without kube's `ws` feature, an outbound HTTP client or a TLS acceptor) that way on x86_64;
+  the result was about 10 MB. rustls does not remove the C toolchain: `ring` needs a C compiler for the musl
   target, so the build installs `musl-tools`. `aarch64-unknown-linux-musl` is unverified. It will be
   built on a native arm64 runner, and the rule is fixed now: if that build is not green by release it is
   cut, and v0.1.0 ships x86_64 only.
@@ -1229,7 +1381,8 @@ Notes on these choices:
   to that base and nothing else.
 - **Chart.** `deploy/helm/odys-guard`: Deployment (one replica, `Recreate`), ServiceAccount, the Roles,
   RoleBindings and ClusterRole of section 12.5 (the per-namespace ones generated from
-  `policy.namespaces.allow`), a PersistentVolumeClaim for the audit log, the policy ConfigMap, the
+  `policy.namespaces.allow`), a PersistentVolumeClaim for the audit log (its size is a chart value, set
+  by the sizing rule of section 7), the policy ConfigMap, the
   `guard-anchor` ConfigMap, a Service for the agent listener, a NetworkPolicy, and the admission policies
   with their bindings under the `admission.*` values of section 12.5. The chart creates `guard-anchor`
   empty and must never overwrite its data on an upgrade; that is one of the things to prove on kind at
@@ -1241,7 +1394,7 @@ Notes on these choices:
 
   | setting | meaning | default |
   |---|---|---|
-  | `listen.agent` | Address of the agent listener (HTTP API and MCP). | `0.0.0.0:8080` |
+  | `listen.agent` | Address of the agent listener (HTTP API and MCP). | `0.0.0.0:8080` in the cluster, `127.0.0.1:8080` in the local shape |
   | `listen.admin` | Address of the admin listener. Meant to stay on loopback. | `127.0.0.1:8081` |
   | `listen.agent_tls` | Certificate and key files for TLS on the agent listener. | none (plain HTTP) |
   | `state_dir` | The state directory: the audit log files and the single-writer lock. | the mounted volume |
@@ -1252,8 +1405,9 @@ Notes on these choices:
   | `mcp.allowed_hosts` | The Host names the MCP endpoint accepts. The chart sets the Service DNS name. | loopback names only |
   | `notifier.*` | The outbound webhook or Slack URL, and the file holding the signing secret. | no notifier |
 
-  Two more things are flags of `guard serve` and not file settings: `--kubeconfig`, for the local
-  shape, and `--strict-rbac` (section 8). An invalid server configuration, like an invalid policy file
+  Three more things are flags of `guard serve` and not file settings: `--kubeconfig`, for the local
+  shape, `--strict-rbac` (section 8), and `--mode shadow|dry_run`, which can only make the policy's
+  mode stricter (POLICY.md section 4). An invalid server configuration, like an invalid policy file
   or a `--strict-rbac` failure, makes `guard serve` exit non-zero at start; recovery mode (section 7)
   is only for the log and its anchor. The chart also tells Guard the value of
   `admission.validationActions`, which is how `guard status` can report it without any permission to
@@ -1274,8 +1428,10 @@ Notes on these choices:
   `ubuntu-latest`; `cargo-deny` through `EmbarkStudios/cargo-deny-action@v2`, with the action's
   `rust-version` input set to the project toolchain because its image carries an older one;
   `cargo-audit`; kind through `helm/kind-action` with node image `kindest/node:v1.37.0`; TLC from
-  `tla2tools.jar` v1.8.0, pinned by SHA-256 because the release asset can be rebuilt, on Java 17. Actions
-  are pinned by commit SHA.
+  `tla2tools.jar` v1.8.0, pinned by SHA-256 because the release asset can be rebuilt, on Java 17: a
+  mismatch fails the job and never runs an unpinned jar; the verified jar is kept in the CI cache keyed
+  by that hash, so an upstream rebuild breaks only a cold cache, and the hash is then updated in a
+  reviewed change. Actions are pinned by commit SHA.
 
 ## 15. What is ported from ODYS, changed, or dropped
 
@@ -1311,9 +1467,9 @@ Source read: `factory/connector/` (policy, schemas, approvals, engine, executor,
 | Tokens are debited and the approval is reserved at the governance verdict, and a release returns them. | Nothing is reserved while an approval waits. The debit and the consumption happen in the start record and are never refunded. |
 | The late STOP refusal surfaces as a failed execution. | It is `blocked` with `stop_engaged`. |
 | Target state is not re-read before execution; only scale has a precondition. | A fresh snapshot at commit and API-level pins on every mutation. |
-| The policy can change between assessment and execution with only the mode compared. | Commit re-evaluates everything under the current policy. |
-| A blocked answer is permanent for its idempotency key. | Stated in the contract: a blocked action is final; a new request is a new action. |
-| An interrupted execution is never resolved further. | Recovery reads the target and records what it can observe: Guard's action annotation where the action writes one, otherwise the fact the action would have changed. |
+| The policy can change between assessment and execution with only the mode compared. | Commit re-evaluates under the current policy, evidence freshness excepted (section 5, step 6). |
+| A blocked answer is permanent for its idempotency key. | Stated in the contract (API.md section 10): a stored answer is final for its key; a request with a new key or a new `decision_ref` is a new action. |
+| An interrupted execution is never resolved further. | Recovery reads the target and records what it can observe: the fact the action would have changed (for a restart, whether `restartedAt` holds the value recorded in `execution_started`; for a cordon, Guard's cordon annotation). |
 | The audit chain has no external anchor; a torn last line prevents start-up. | An in-cluster head anchor that is the commit point for records that grant something and is checked at start-up: a rolled-back log means recovery mode, and a grant appended to the log is void. Published anchors; torn-tail repair. |
 | 8 of the 34 tagged guards in the specification have no mutant; the conformance checker is tied to the specification by naming convention only; the global bucket never binds in the configurations that finish. | The traceability rule of section 12.1, checked by a script in CI; every bucket binds in at least one checked configuration. |
 | Policy: unknown nested keys accepted; uncaught exceptions on odd input; an environment variable can raise the mode. | Closed schema at every depth; typed errors; nothing outside the file raises authority. |
@@ -1333,20 +1489,47 @@ Guard's own record, the anchor for the chain head, redaction of credential-shape
 known misses published beside the scorecard, the User-Agent that carries the action id, and graph-walk
 conformance as a stretch item.
 
+**Changes from the project brief.** Stated openly, so that none is found by surprise:
+
+- `requester.id` in the request must equal the authenticated principal (section 5, step 1).
+- `serde-saphyr` instead of `serde_yaml`, and a debian13 distroless base (sections 13 and 14).
+- The admission policies are scoped to listed resources, exempt named system identities and are opt-in
+  per namespace; they do not reject every identity except Guard (section 12.5).
+- "Formally verified" is worded as "model-checked and conformance-checked" (section 12.1).
+- A fourth outcome verdict, `unknown` (section 10).
+- Shadow and dry-run appear as `mode` and `decision` fields beside the five statuses (API.md section 8).
+- Rollout suppression still allows the rollback of a stalled rollout (section 9).
+- Restart is allowed by default on a GitOps-owned object; scale and rollback are refused unless the
+  policy allows them (section 8).
+- Evidence freshness is judged when the request is received, not again at commit; the live
+  preconditions are judged at both (section 5, step 6).
+- A scale that lowers the replica count needs approval by default (`actions.scale.decrease`, section 8).
+
 ## 16. Delivery plan and cut line
+
+The release target is v0.1.0 on Sunday 2026-12-13. An item that is not green when its checkpoint is
+reported is cut in the order below the table.
 
 | checkpoint | content | done when |
 |---|---|---|
 | (b) | `guard-audit`, `guard-core`: policy load and validation, the kernel, approvals, budgets, cooldowns, freezes, preconditions and verdicts over snapshots, redaction of agent free text, the anchored record types with the replay of unconfirmed records, the `state_reset` record; unit and property tests | `cargo test` green; `guard policy validate`; the kernel passes its property tests |
-| (c) | `guard-kube`, `guard-server`, `guard`: HTTP, MCP, CLI, approval through the CLI, the in-cluster anchor, recovery mode and `guard audit accept-loss`, the start-up self-check, Helm chart, the admission policies, kind end-to-end in CI. The confirmations listed in section 17 item 4 are made here. | the demo flow runs on kind in CI; a restored older log puts Guard in recovery mode; an approval or a `stop_cleared` appended while Guard is down grants nothing; the four admission policies pass their end-to-end tests or are corrected |
+| (c) | `guard-kube`, `guard-server`, `guard`: HTTP, MCP, CLI, approval through the CLI, the local approval page, the outcome watcher and compensation, the notifier, the in-cluster anchor, recovery mode and `guard audit accept-loss`, the start-up self-check, Helm chart, the admission policies, kind end-to-end in CI. The confirmations listed in section 17 item 4 are made here. | the demo flow (an automatic restart of a crash-looping Deployment, a rollback approved in the CLI, a destructive request denied) runs on kind in CI, driven by a scripted MCP client against the chart installed with `admission.validationActions: [Deny]` and one labelled namespace; the end-to-end scenarios of sections 12.2 and 12.3 pass; a restored older log puts Guard in recovery mode; an approval or a `stop_cleared` appended while Guard is down grants nothing; the four admission policies pass their end-to-end tests or are corrected |
 | (d) | `formal/`, the traceability script, `guard-conform`, `guard-redteam`, scorecard | TLC and mutants green; every tagged guard traced to a mutant, an invariant and a conformance rule; conformance green on e2e logs; scorecard with zero allowed outside its listed known misses |
-| (e) | README, demo script, remaining docs, release proposal | a newcomer completes the quickstart from the README |
+| (e) | README and quickstart, the demo script and the Claude Code session that is the demo (Claude Code connected through `guard mcp` with an agent token, on kind), release checksums, release proposal (which includes the move to its own repository) | a newcomer completes the quickstart from the README |
 
-If time runs short, things are cut in this order, last first: the local approval page (the CLI is
-enough); Slack formatting (the generic webhook remains); ServiceAccount-token authentication (static
-agent tokens remain); `DaemonSet` and `StatefulSet` support (Deployments remain); `cordon` and `uncordon`
-(and with them the optional `guard-nodes` policy); `terminate_db_connections`; the arm64 image. The five
-differentiators are not on the list.
+If time runs short, things are cut in this order, the first item first and the last item last:
+
+1. the arm64 image (x86_64 remains);
+2. the local approval page (the CLI is enough);
+3. Slack formatting (the generic webhook remains);
+4. ServiceAccount-token authentication (static agent tokens remain);
+5. `DaemonSet` and `StatefulSet` support (Deployments remain);
+6. `cordon` and `uncordon`, and with them the optional `guard-nodes` policy;
+7. `terminate_db_connections`.
+
+Items 1 to 4 are outside the scope list of the project brief. Cutting item 5, 6 or 7 removes scope the
+brief lists for v0.1: it needs the owner's agreement, is named in the release proposal, and API.md and
+POLICY.md are corrected in the same change. The five differentiators are not on the list.
 
 Decided already, on the cut side of v0.1:
 
@@ -1360,6 +1543,8 @@ Decided already, on the cut side of v0.1:
   the only architecture of v0.1.0.
 - Manifest-based admission control to protect the admission policies themselves (section 12.5). The
   hardening path, out of scope for v0.1.
+- Retention and compaction of the audit log (section 7). Later items; in v0.1 the log only grows and
+  the volume is sized for that.
 
 In scope for v0.1 and not on either list: the in-cluster anchor with its start-up check, and the
 traceability script. The state store is not safe against a rolled-back log or an appended grant without
@@ -1369,15 +1554,17 @@ the first, and the claim of section 12.1 is not checkable without the second.
 
 1. **Names.** This design uses the API group and label prefix `guard.odys.dev` and the default namespace
    `odys-guard`. They are baked into the chart, the four admission policy names
-   (`guard-workloads.guard.odys.dev` and the others), the ConfigMaps `guard-stop` and `guard-anchor`, and
-   the schemas; confirm them before checkpoint (c).
+   (`guard-workloads.guard.odys.dev` and the others), the ConfigMaps `guard-stop` and `guard-anchor`, the
+   cordon annotation `guard.odys.dev/cordoned-by`, and the schemas; confirm them before checkpoint (c).
 2. **Reading the cluster.** v0.1 gives agents `status` and nothing else to observe with. SECURITY.md
    explains the options for diagnosis. Whether Guard should grow read tools is a decision for after v0.1.
 3. **Approval over chat.** Left out on purpose (section 2). If it is wanted later it needs its own threat
    analysis.
 4. **Confirmations deferred to kind at checkpoint (c).** The design rests on these and none has been run:
-   - whether a JSON Patch `test` can be used on the `scale` subresource and on nodes; if not, the
-     `resourceVersion` fallback of section 8 applies there;
+   - whether a JSON Patch `test` can be used on the `scale` subresource and on nodes, and the status
+     code and body a failed `test` returns; if it cannot be used, the `resourceVersion` fallback of
+     section 8 applies there, and it is to be confirmed that such a patch is refused with 409 when
+     stale, on `scale` and on nodes;
    - that `metadata.generation` moves only on spec changes for the three workload kinds, which the pin
      of section 8 relies on (stated from the API convention, not yet observed);
    - the four admission policies, and `guard-namespaces` first (section 12.5), including that
@@ -1388,10 +1575,33 @@ the first, and the claim of section 12.1 is not checkable without the second.
    - the key of the audit annotation that marks a would-be rejection (section 12.5);
    - the start-up self-check: that the reviews of section 8 report what the design expects of them;
    - that a Helm upgrade leaves the data of `guard-anchor` alone (section 14);
-   - the aarch64 musl build, on a native arm64 runner (section 14).
+   - the aarch64 musl build, on a native arm64 runner (section 14);
+   - the musl build with the three additions of section 13: kube's `ws` feature, an outbound HTTP
+     client and a TLS acceptor.
 5. **Not tested in v0.1, stated as limits.** The Flux field manager used for restart (section 8) is not
    tested against a live Flux, and Argo CD's tolerance of the restart annotation is an inference,
    untested under server-side diff. Which identities managed control planes (EKS, GKE, AKS) use for their
    controllers is unverified and cannot be learned on kind; both forms are exempt, and the `[Warn,
    Audit]` soak is how an operator finds the rest. Kubernetes versions 1.33 to 1.36 are in the supported
    range and are not tested (section 14).
+6. **Kernel details to fix at checkpoint (b).** Each has a proposed answer, to be confirmed or changed
+   when `guard-core` and `guard-audit` are written, not settled silently:
+   - *Run-time freezes.* Proposed: `guard freeze` covers all namespaces and actions with `during:
+     block`; one exists at a time, a second `guard freeze` can only extend it, and `guard unfreeze`
+     ends it.
+   - *Time zones for weekly freezes.* Proposed: IANA data compiled into the binary (no I/O in the
+     kernel) and the same data in `guard-conform`; a local time that a DST change skips starts at the
+     next valid instant, and `to: "24:00"` means the end of that day.
+   - *Evidence consistency.* Proposed: a claimed count is contradicted only when Guard's own reading
+     is zero where the claim is above zero; no tolerance arithmetic in v0.1.
+   - *Target keys of one pod.* `terminate_db_connections` keys on the pod and `delete_pod` on the
+     owning workload, so both can be open at once. Proposed: accepted for v0.1 and stated in POLICY.md
+     section 10.
+   - *Dedupe of an identical pending action.* Proposed: judged at step 1 with the idempotency lookup
+     (API.md section 10); the duplicate gets no `request_received` and is counted like a replay.
+   - *A refused `Decide`* (wrong hash, approver equal to requester, expired). Proposed: recorded as
+     `request_rejected` with the operator principal.
+   - *Audit files and replay.* Proposed: a new file begins at a fixed size, there is no checkpoint, and
+     the whole log is replayed at every start (retention and compaction are later items, section 16).
+   - *Record fields.* The field-level schema of each record type, with the facts replay needs (section
+     7), is fixed with `guard-audit`.
