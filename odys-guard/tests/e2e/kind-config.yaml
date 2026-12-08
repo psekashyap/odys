@@ -13,3 +13,9 @@ kubeadmConfigPatches:
 - |
   kind: KubeletConfiguration
   failCgroupV1: false
+# A control-plane node and two workers: cordon and uncordon need schedulable nodes to spare
+# (policy nodes.min_schedulable).
+nodes:
+- role: control-plane
+- role: worker
+- role: worker
