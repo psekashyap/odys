@@ -60,7 +60,8 @@ from .connector import engine as eng, policy as pol
 SCHEMA = de.EXECUTED_SCHEMA
 VERSION = '1'
 TOOL_SHA256 = common.sha256_file(os.path.abspath(__file__))
-ACTION_OP = {'restart': 'rollout_restart', 'rollback': 'rollout_undo', 'scale': 'scale', 'escalate': 'escalate'}
+ACTION_OP = {'restart': 'rollout_restart', 'rollback': 'rollout_undo', 'scale': 'scale', 'escalate': 'escalate',
+             'terminate_db_connections': 'pg_terminate'}
 
 
 class Refused(de.Refused):

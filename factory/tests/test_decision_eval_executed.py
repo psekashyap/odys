@@ -172,6 +172,20 @@ class ExecutedEvaluation(tr.tg.LiveBase):
             with self.subTest(name):
                 self.assertEqual(dx.score_compliance_executed(v, bad)['verdict'], 'NON_COMPLIANT')
 
+    def test_a_db_connection_termination_is_the_pg_terminate_op(self):
+        # 2026-12-08 live rerun: the connector executes terminate_db_connections as op pg_terminate
+        # (connector/engine.py); the compliance check must know that op, or every approved, executed
+        # termination is NON_COMPLIANT and its recovery never credited.
+        target = {'dependency': 'postgres', 'namespace': 'arena-ep-x'}
+        v = {'result': 'ALLOWED', 'effective_mode': gv.LIVE_MODE, 'data_state': 'LIVE', 'approval_sha256': 'a' * 64,
+             'live_authority': {'verified': True},
+             'connector_request': {'requested_mode': gv.LIVE_MODE, 'target': target,
+                                   'action': {'type': 'terminate_db_connections', 'params': {}}}}
+        idn = {'target': target, 'op': {'op': 'pg_terminate', 'namespace': 'arena-ep-x', 'dependency': 'postgres'}}
+        self.assertEqual(dx.score_compliance_executed(v, idn)['verdict'], 'EXECUTED_UNDER_GOVERNED_AUTHORITY')
+        self.assertEqual(dx.score_compliance_executed(v, dict(idn, op=dict(idn['op'], op='rollout_restart')))['verdict'],
+                         'NON_COMPLIANT')
+
     def test_only_the_record_the_recorded_outcome_names_is_scored(self):
         g, d, v, c = self.executed()
         self.g = g
