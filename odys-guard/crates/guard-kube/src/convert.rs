@@ -140,6 +140,20 @@ pub fn deployment(d: &Deployment) -> Result<DeploymentObs, String> {
     })
 }
 
+/// A ReplicaSet read as raw JSON: the facts through the typed struct, the pod template verbatim (a
+/// rollback writes it back, so no field the API server knows may be lost on the way).
+pub fn replicaset_raw(v: &serde_json::Value) -> Result<ReplicaSetObs, String> {
+    let rs: ReplicaSet =
+        serde_json::from_value(v.clone()).map_err(|e| format!("replicaset: {e}"))?;
+    let mut obs = replicaset(&rs)?;
+    obs.template = model::strip_template_hash(
+        v.pointer("/spec/template")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    );
+    Ok(obs)
+}
+
 pub fn replicaset(rs: &ReplicaSet) -> Result<ReplicaSetObs, String> {
     let name = rs.metadata.name.clone().unwrap_or_default();
     let template = rs
@@ -309,6 +323,39 @@ pub fn hpa(h: &HorizontalPodAutoscaler) -> Result<HpaObs, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_replicaset_template_keeps_fields_this_build_does_not_know() {
+        let v = json!({
+            "metadata": {
+                "name": "web-7c9", "namespace": "shop", "uid": "rs-1", "generation": 1,
+                "labels": {"pod-template-hash": "7c9"},
+                "annotations": {"deployment.kubernetes.io/revision": "2"}
+            },
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": {"app": "web"}},
+                "template": {
+                    "metadata": {"labels": {"app": "web", "pod-template-hash": "7c9"}},
+                    "spec": {
+                        "containers": [{"name": "web", "image": "web:2", "futureField": {"x": 1}}],
+                        "futurePodField": true
+                    }
+                }
+            }
+        });
+        let obs = replicaset_raw(&v).unwrap();
+        assert_eq!(obs.template["spec"]["futurePodField"], json!(true));
+        assert_eq!(
+            obs.template["spec"]["containers"][0]["futureField"],
+            json!({"x": 1})
+        );
+        assert!(
+            obs.template["metadata"]["labels"]
+                .get("pod-template-hash")
+                .is_none()
+        );
+    }
 
     fn status(v: serde_json::Value) -> ContainerStatus {
         serde_json::from_value(v).unwrap()

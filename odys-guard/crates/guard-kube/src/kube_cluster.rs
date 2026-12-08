@@ -22,7 +22,7 @@ use guard_core::mutation::{
 use guard_core::snapshot::{
     GitopsDetect, NamespaceState, Snapshot, SnapshotRequest, SnapshotResult, StopRead, TargetState,
 };
-use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
+use k8s_openapi::api::apps::v1::Deployment;
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
@@ -186,7 +186,9 @@ impl KubeCluster {
         let pdb_path = wire::collection("policy/v1", Some(ns), "poddisruptionbudgets");
         let hpa_path = wire::collection("autoscaling/v2", Some(ns), "horizontalpodautoscalers");
         let (rss, pods, pdbs, hpas) = tokio::join!(
-            self.list::<ReplicaSet>(&rs_path, None),
+            // Raw JSON: the pod template is copied on rollback, and typed structs would drop any
+            // field this build's Kubernetes API types do not know.
+            self.list::<serde_json::Value>(&rs_path, None),
             self.list::<Pod>(&pod_path, pod_selector),
             self.list::<PodDisruptionBudget>(&pdb_path, None),
             self.list::<HorizontalPodAutoscaler>(&hpa_path, None),
@@ -196,7 +198,7 @@ impl KubeCluster {
             replicasets: rss
                 .map_err(|f| e("replicasets", f))?
                 .iter()
-                .map(crate::convert::replicaset)
+                .map(crate::convert::replicaset_raw)
                 .collect::<Result<_, _>>()?,
             pods: pods
                 .map_err(|f| e("pods", f))?
