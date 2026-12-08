@@ -58,8 +58,13 @@ pub enum RequestError {
 /// Parse a body as JSON, refusing duplicate object keys at any depth, non-finite numbers and anything
 /// that is not an object at the top level.
 pub fn parse_strict_json(body: &[u8]) -> Result<Value, RequestError> {
-    let _ = body;
-    unimplemented!("lane checks: strict JSON parse with duplicate-key detection")
+    // TEMP stand-in (HTTP lane): no duplicate-key detection; replaced by the checks lane.
+    let v: Value =
+        serde_json::from_slice(body).map_err(|e| RequestError::InvalidJson(e.to_string()))?;
+    if !v.is_object() {
+        return Err(RequestError::InvalidJson("not an object".into()));
+    }
+    Ok(v)
 }
 
 /// Typed, validated params of each known action, defaults filled in (API.md section 6).
@@ -232,8 +237,124 @@ pub struct ValidatedRequest {
 /// names (no normalisation), `requester.id == principal`, `reason` on a known mutating action; then
 /// classifies action, kind, params and evidence for the kernel.
 pub fn validate(body: &Value, principal: &Principal) -> Result<ValidatedRequest, RequestError> {
-    let _ = (body, principal);
-    unimplemented!("lane checks: request validation")
+    // TEMP stand-in (HTTP lane): the shape checks the HTTP tests need; replaced by the checks lane.
+    let obj = body
+        .as_object()
+        .ok_or_else(|| RequestError::InvalidJson("not an object".into()))?;
+    let mut problems = Vec::new();
+    for k in obj.keys() {
+        if ![
+            "action",
+            "target",
+            "params",
+            "requester",
+            "reason",
+            "evidence",
+            "decision_ref",
+            "options",
+        ]
+        .contains(&k.as_str())
+        {
+            problems.push(FieldProblem::new(format!("/{k}"), "unknown field"));
+        }
+    }
+    let action = obj
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if action.is_empty() {
+        problems.push(FieldProblem::new("/action", "required"));
+    }
+    let rid = obj
+        .get("requester")
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_str);
+    if rid.is_none() {
+        problems.push(FieldProblem::new("/requester/id", "required"));
+    }
+    let known = ActionName::parse(action);
+    let reason = obj
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if known.is_some_and(ActionName::is_mutating) && reason.is_none() {
+        problems.push(FieldProblem::new(
+            "/reason",
+            "required for a mutating action",
+        ));
+    }
+    let target = match obj.get("target") {
+        None => TargetSel::None,
+        Some(t) => {
+            let ns = t
+                .get("namespace")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let kind = t.get("kind").and_then(Value::as_str).unwrap_or_default();
+            let name = t.get("name").and_then(Value::as_str).unwrap_or_default();
+            if !is_dns_subdomain(name) {
+                problems.push(FieldProblem::new("/target/name", "not a valid name"));
+            }
+            match TargetKind::parse(kind) {
+                Some(kind) => TargetSel::Known {
+                    target: Target {
+                        namespace: ns,
+                        kind,
+                        name: name.into(),
+                    },
+                },
+                None => TargetSel::UnsupportedKind {
+                    namespace: ns,
+                    kind: kind.into(),
+                    name: name.into(),
+                },
+            }
+        }
+    };
+    if !problems.is_empty() {
+        return Err(RequestError::Invalid(problems));
+    }
+    if rid != Some(principal.to_string().as_str()) {
+        return Err(RequestError::RequesterMismatch);
+    }
+    let raw_params = obj
+        .get("params")
+        .cloned()
+        .unwrap_or(Value::Object(Default::default()));
+    let params = match known {
+        Some(ActionName::Restart) => Ok(Params::Restart),
+        Some(ActionName::Status) => Ok(Params::Status),
+        Some(ActionName::ListPending) => Ok(Params::ListPending),
+        Some(ActionName::Scale) => raw_params
+            .get("replicas")
+            .and_then(Value::as_i64)
+            .map(|replicas| Params::Scale { replicas })
+            .ok_or_else(|| vec![FieldProblem::new("/params/replicas", "required")]),
+        _ => Err(vec![FieldProblem::new(
+            "/params",
+            "not supported by the stand-in",
+        )]),
+    };
+    Ok(ValidatedRequest {
+        principal: principal.clone(),
+        action: match known {
+            Some(name) => ActionSel::Known { name },
+            None => ActionSel::Unknown {
+                name: action.into(),
+            },
+        },
+        target,
+        params,
+        raw_params,
+        labels: RequesterLabels::default(),
+        reason,
+        evidence: EvidenceCheck::Missing,
+        decision_ref: obj
+            .get("decision_ref")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        dry_run: false,
+    })
 }
 
 /// `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
