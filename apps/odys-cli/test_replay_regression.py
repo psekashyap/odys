@@ -164,5 +164,60 @@ class PodCrashEffect(unittest.TestCase):
             self.assertEqual(self.judge(self.episode(pods, journal))[0]['plane_effect'], 'NOT_OBSERVED', (pods, journal))
 
 
+
+class CompoundMemberEffect(unittest.TestCase):
+    """A member whose target an ODYS remediation replaced is OBSERVED on its original instance when the sealed live
+    decisions carry evidence of it (the service, or a caller's call slot to it) inside [applied_at, remediation at)."""
+    EP = 'ep-0000000000000000c0mp'
+
+    def store(self, evidence, cutoff='2026-12-08T12:09:52.000Z'):
+        import base64
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        run = os.path.join(d, 'runs', self.EP)
+        os.makedirs(os.path.join(run, 'state', 'run', 'journal', self.EP))
+        os.makedirs(os.path.join(run, 'state', 'run', 'world-artifacts', 'worlds'))
+        os.makedirs(os.path.join(run, 'inputs'))
+        with open(os.path.join(run, 'state', 'run', 'journal', self.EP, 'F-ERROR-RATE.json'), 'w') as f:
+            json.dump({'fault_id': 'F-ERROR-RATE', 'applied_at': '2026-12-08T12:09:40.59Z', 'recovery': 'RECOVERED',
+                       'replaced_by_remediation': {'decision_id': 'gov:dec-1', 'at': '2026-12-08T12:11:31Z'}}, f)
+        with open(os.path.join(run, 'inputs', 'targets.json'), 'w') as f:
+            json.dump({'episode': {'faults': {'F-ERROR-RATE': {'service': 'svc-002'}}}}, f)
+        cfg = 'calls:\n    - target: svc-007\n      kind: sync\n    - target: svc-002\n      kind: sync\n'
+        with open(os.path.join(run, 'state', 'run', 'world-artifacts', 'worlds', 'materialized-x.json'), 'w') as f:
+            json.dump({'WorldFiles': {'configs/svc-010.yaml': base64.b64encode(cfg.encode()).decode()}}, f)
+        with open(os.path.join(run, 'state', 'experiment.log'), 'w') as f:
+            f.write('fault\tF-ERROR-RATE\tTARGET_NATIVE_TTL\tAPPLIED\tUNVERIFIABLE\tRECOVERY_NOT_OBSERVED\n')
+        psr = os.path.join(d, 'post-seal')
+        tick = os.path.join(psr, 'campaign-x', 'live', self.EP, '0007', 'brain')
+        os.makedirs(tick)
+        with open(os.path.join(tick, 'decision.json'), 'w') as f:
+            json.dump({'decision_id': 'dec-7', 'data_cutoff': cutoff, 'evidence': [{'summary': evidence}]}, f)
+        out = os.path.join(d, 'out')
+        with open(os.devnull, 'w') as null:
+            old, sys.stdout = sys.stdout, null
+            try:
+                self.assertEqual(rr.main(['compound-member-effect', '--store', d, '--post-seal-root', psr, '--out', out]), 0)
+            finally:
+                sys.stdout = old
+        with open(os.path.join(out, 'COMPOUND-MEMBER-EFFECT.json')) as f:
+            return json.load(f)['members']
+
+    def test_a_caller_slot_to_the_service_before_the_restart_is_its_effect(self):
+        m = self.store('downstream-call failure ratio svc-010[c1] confirmed above its baseline band at T (baseline 0)')
+        self.assertEqual([(x['recorded']['effect'], x['replayed_effect']) for x in m], [('UNVERIFIABLE', 'OBSERVED')])
+
+    def test_the_service_itself_named_with_a_slot_suffix_counts(self):
+        self.assertEqual(self.store('queue depth svc-002[q0]: baseline 0 -> 11, 2 of 2 points (STRONG)')[0]['replayed_effect'],
+                         'OBSERVED')
+
+    def test_another_slot_another_service_or_after_the_restart_stays_unverifiable(self):
+        for txt, cut in (('downstream-call failure ratio svc-010[c0] confirmed above its baseline band', None),
+                         ('HTTP 5xx ratio svc-0021 confirmed above its baseline band', None),
+                         ('HTTP 5xx ratio svc-002 confirmed above its baseline band', '2026-12-08T12:11:40.000Z')):
+            got = self.store(txt, **({'cutoff': cut} if cut else {}))[0]['replayed_effect']
+            self.assertEqual(got, 'UNVERIFIABLE', (txt, cut))
+
+
 if __name__ == '__main__':
     unittest.main()

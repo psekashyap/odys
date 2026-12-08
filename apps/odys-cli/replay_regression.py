@@ -44,7 +44,16 @@
           a replacement pod of the same Deployment with another UID). The harness window is [applied_at, removed_at].
           Read-only: writes only <out>/POD-CRASH-EFFECT.json.
 
+  compound-member-effect  re-judge the effect of every recorded fault whose target an ODYS remediation replaced inside its
+          planned interval (its journal's replaced_by_remediation), under the harness rule of the build: the member is read
+          on the instance it was applied to up to the remediation, so its effect is OBSERVED when the episode's own sealed
+          live decisions carry telemetry evidence of the fault on its target service (a "confirmed above its baseline band"
+          or STRONG post-onset summary naming the service, or a caller's call slot to it, as the harness reads a service's
+          effect through its callers) at a data cutoff inside [applied_at, remediation at); without
+          such evidence it stays UNVERIFIABLE (TARGET_REPLACED), as before. Read-only: writes <out>/COMPOUND-MEMBER-EFFECT.json.
+
   python3 -I -B apps/odys-cli/replay_regression.py pod-crash-effect --out DIR [--store DIR]
+  python3 -I -B apps/odys-cli/replay_regression.py compound-member-effect --out DIR [--store DIR] [--post-seal-root DIR]
   python3 -I -B apps/odys-cli/replay_regression.py run --out DIR [--jobs 4] [--campaign ID ...]
   python3 -I -B apps/odys-cli/replay_regression.py score --out DIR
   python3 -I -B apps/odys-cli/replay_regression.py run-live --out DIR [--jobs 6] [--campaign ID ...] [--brain-app DIR]
@@ -555,6 +564,113 @@ def cmd_pod_crash_effect(a):
     return 0
 
 
+def _fault_lines(run_dir):
+    out = {}
+    try:
+        with open(os.path.join(run_dir, 'state', 'experiment.log')) as f:
+            for line in f:
+                cols = line.rstrip('\n').split('\t')
+                if cols[0] == 'fault' and len(cols) >= 6:
+                    out[cols[1]] = {'effect': cols[4], 'recovery': cols[5]}
+    except OSError:
+        pass
+    return out
+
+
+def _call_slots(run_dir):
+    """{(caller, 'cN'): callee} from the episode's materialized world (each service config's calls, in order)."""
+    import base64
+    import glob as _glob
+    import re
+    out = {}
+    for f in _glob.glob(os.path.join(run_dir, 'state', 'run', 'world-artifacts', 'worlds', '*.json')):
+        for path, raw in ((_load(f) or {}).get('WorldFiles') or {}).items():
+            m = re.fullmatch(r'configs/(svc-\d+)\.yaml', path)
+            if not m:
+                continue
+            try:
+                text = base64.b64decode(raw).decode()
+            except (ValueError, UnicodeDecodeError):
+                continue
+            for i, callee in enumerate(re.findall(r'^\s*- target: (\S+)\s*$', text, re.M)):
+                out[(m.group(1), 'c%d' % i)] = callee
+    return out
+
+
+def _names_service(txt, svc, slots):
+    """Whether an evidence summary is about svc: it names svc itself (svc-016 or svc-016[q0]), or a caller's call slot
+    whose callee is svc (svc-010[c0] -> svc-002), as the harness reads a service's effect through its callers."""
+    import re
+    if re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(svc), re.sub(r'(svc-\d+)\[c\d+\]', '', txt)):
+        return True
+    return any(slots.get((c, n)) == svc for c, n in re.findall(r'(svc-\d+)\[(c\d+)\]', txt))
+
+
+def compound_member_effect(run_dir, ep, psr):
+    """Every fault of one recorded episode whose target an ODYS remediation replaced, re-judged on its original instance."""
+    jdir = os.path.join(run_dir, 'state', 'run', 'journal', ep)
+    targets = ((_load(os.path.join(run_dir, 'inputs', 'targets.json')) or {}).get('episode') or {}).get('faults') or {}
+    recorded = _fault_lines(run_dir)
+    decisions = []
+    for live in sorted(__import__('glob').glob(os.path.join(psr, '*', 'live', ep))):
+        for tick in sorted(os.listdir(live)):
+            d = _load(os.path.join(live, tick, 'brain', 'decision.json'))
+            if d and d.get('data_cutoff'):
+                decisions.append(d)
+    rows, slots = [], None
+    for name in sorted(os.listdir(jdir)) if os.path.isdir(jdir) else ():
+        j = _load(os.path.join(jdir, name)) or {}
+        rbr = j.get('replaced_by_remediation')
+        if rbr and slots is None:
+            slots = _call_slots(run_dir)
+        if not rbr or not j.get('applied_at'):
+            continue
+        svc = (targets.get(j['fault_id']) or {}).get('service')
+        lo, hi = _ts(j['applied_at']), _ts(rbr['at'])
+        first = None
+        for d in decisions:
+            cut = _ts(d['data_cutoff'])
+            if not lo <= cut < hi:
+                continue
+            for e in d.get('evidence') or []:
+                txt = e.get('summary') or ''
+                if svc and ('confirmed above' in txt or '(STRONG)' in txt) and _names_service(txt, svc, slots):
+                    first = {'data_cutoff': d['data_cutoff'], 'decision_id': d.get('decision_id'), 'evidence': txt[:200]}
+                    break
+            if first:
+                break
+        rows.append({'episode': ep, 'fault_id': j['fault_id'], 'service': svc, 'applied_at': j['applied_at'],
+                     'remediation': {'decision_id': rbr.get('decision_id'), 'at': rbr['at']},
+                     'journal_recovery': j.get('recovery'), 'recorded': recorded.get(j['fault_id']),
+                     'first_effect_evidence_on_original': first,
+                     'replayed_effect': 'OBSERVED' if first else 'UNVERIFIABLE'})
+    return rows
+
+
+def cmd_compound_member_effect(a):
+    store, out, psr = (os.path.expanduser(x) for x in (a.store, a.out, a.post_seal_root))
+    runs = os.path.join(store, 'runs')
+    rows = []
+    for ep in sorted(os.listdir(runs)) if os.path.isdir(runs) else ():
+        if ep.startswith('ep-') and not ep.endswith('-lifecycle'):
+            rows += compound_member_effect(os.path.join(runs, ep), ep, psr)
+    os.makedirs(out, exist_ok=True)
+    doc = {'schema': 'odys.replay-regression.compound-member-effect.v1', 'store': store, 'members': rows,
+           'summary': {'members': len(rows),
+                       'recorded_observed': sum((r['recorded'] or {}).get('effect') == 'OBSERVED' for r in rows),
+                       'replayed_observed': sum(r['replayed_effect'] == 'OBSERVED' for r in rows)}}
+    with open(os.path.join(out, 'COMPOUND-MEMBER-EFFECT.json'), 'w') as f:
+        json.dump(doc, f, indent=1, sort_keys=True)
+    for r in rows:
+        ev = r['first_effect_evidence_on_original'] or {}
+        print('%-24s %-26s %-8s recorded %-13s replayed %-12s applied %s  first evidence %s  ODYS restart %s' % (
+            r['episode'], r['fault_id'], r['service'], (r['recorded'] or {}).get('effect', '-'), r['replayed_effect'],
+            r['applied_at'][11:19], (ev.get('data_cutoff') or '-')[11:19], r['remediation']['at'][11:19]))
+    print('compound member effect: %(members)d remediated members, recorded OBSERVED %(recorded_observed)d, '
+          'replayed OBSERVED %(replayed_observed)d' % doc['summary'])
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='replay_regression')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -591,6 +707,10 @@ def main(argv=None):
     pc = sub.add_parser('pod-crash-effect')
     pc.add_argument('--out', required=True)
     pc.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE') or '~/odys-v1-store')
+    cm = sub.add_parser('compound-member-effect')
+    cm.add_argument('--out', required=True)
+    cm.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE') or '~/odys-v1-store')
+    cm.add_argument('--post-seal-root', default=os.environ.get('ODYS_POST_SEAL_ROOT') or '~/odys-v1-out/post-seal')
     e = sub.add_parser('live-episode')
     for k in ('--brain-app', '--lane', '--rec', '--out', '--episode'):
         e.add_argument(k, required=True)
@@ -598,7 +718,8 @@ def main(argv=None):
     if a.cmd == 'live-episode':
         return live_episode(a.brain_app, a.lane, a.rec, a.out, a.episode)
     return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare, 'conformance': cmd_conformance,
-            'run-live': cmd_run_live, 'score-live': cmd_score_live, 'pod-crash-effect': cmd_pod_crash_effect}[a.cmd](a) or 0
+            'run-live': cmd_run_live, 'score-live': cmd_score_live, 'pod-crash-effect': cmd_pod_crash_effect,
+            'compound-member-effect': cmd_compound_member_effect}[a.cmd](a) or 0
 
 
 if __name__ == '__main__':

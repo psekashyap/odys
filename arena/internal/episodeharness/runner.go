@@ -1033,6 +1033,20 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 
 		return e.recover(ctx, lc, rep, key, resolved, h, step)
 	}
+	// A fault that keeps its planned interval (an overlapping compound member)
+	// is read on the instance it was applied to while that instance holds it,
+	// so an ODYS remediation that replaces the instance inside the interval
+	// (a restart of the cause's service) leaves the effect read up to that
+	// replacement instead of no read at all.
+	var orig *originalEffectRead
+	if !adaptive {
+		var err error
+		if orig, err = e.readEffectOnOriginal(ctx, resolved, h, rec, start, deadline); err != nil {
+			effectRec.close(clock.Now(), StopCancelled)
+
+			return err
+		}
+	}
 	if err := clock.SleepUntil(ctx, deadline); err != nil {
 		effectRec.close(clock.Now(), StopCancelled)
 
@@ -1065,6 +1079,19 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 		// Evidence from an instance other than the one the mutation landed
 		// on describes a process that never held the fault. That is not an
 		// absence of effect, it is an absence of evidence (DB5-010).
+		if targetReplaced(rec, ev) && orig != nil && orig.status == episode.EffectObserved {
+			// The effect was observed on the original instance before it was
+			// replaced: that read, over [applied, last read on it), is the
+			// effect, and recovery starts from the replacement.
+			effectRec.Criterion = string(orig.status)
+			effectRec.close(orig.at, StopEffectEstablished)
+			step(actuator.StepObserveEffect, string(orig.status), &orig.ev)
+			if err := lc.RecordEffect(orig.status); err != nil {
+				return err
+			}
+
+			return e.recover(ctx, lc, rep, key, resolved, h, step)
+		}
 		if targetReplaced(rec, ev) {
 			effect = episode.EffectUnverifiable
 			effectRec.Criterion = string(effect)
@@ -1092,6 +1119,59 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	}
 
 	return e.recover(ctx, lc, rep, key, resolved, h, step)
+}
+
+// originalEffectRead is the last natural effect read taken on the instance a
+// fault was applied to, and when it was taken.
+type originalEffectRead struct {
+	status episode.EffectStatus
+	ev     fault.Evidence
+	at     time.Time
+}
+
+// readEffectOnOriginal polls the effect over [start, now) every EffectPoll
+// until the deadline, keeping the last natural read (OBSERVED or
+// NOT_OBSERVED) that came from the instance the fault was applied to. It
+// stops at the first read from another instance: the instance holding the
+// fault was replaced, and nothing after that is evidence about it. A read
+// that fails is no read; the deadline still bounds the poll.
+func (e *episodeRun) readEffectOnOriginal(
+	ctx context.Context,
+	resolved fault.Resolved,
+	h fault.FaultHandle,
+	rec controlstate.Record,
+	start, deadline time.Time,
+) (*originalEffectRead, error) {
+	clock, poll := e.r.Clock, e.r.phasePolicy().EffectPoll
+	var last *originalEffectRead
+	for {
+		now := clock.Now()
+		if !now.Before(deadline) {
+			return last, nil
+		}
+		next := now.Add(poll)
+		if next.After(deadline) {
+			next = deadline
+		}
+		if err := clock.SleepUntil(ctx, next); err != nil {
+			return nil, err
+		}
+		at := clock.Now()
+		w := fault.ObservationWindow{Start: start, End: at}
+		if !at.Before(deadline) || w.Validate() != nil {
+			continue
+		}
+		es, ev, err := resolved.Actuator().ObserveEffect(ctx, h, w)
+		if err != nil {
+			continue
+		}
+		if targetReplaced(rec, ev) {
+			return last, nil
+		}
+		if (es == episode.EffectObserved || es == episode.EffectNotObserved) && naturalEvidence(ev, fault.EvidenceEffect, w) {
+			last = &originalEffectRead{status: es, ev: ev, at: at}
+		}
+	}
 }
 
 // StepHoldToBackstop is the harness step of a FactoryFaultVersion fault held
