@@ -102,8 +102,17 @@ impl Params {
     /// The params object as echoed in the resource and hashed: defaults filled in, no `action` tag,
     /// absent optionals omitted.
     pub fn to_json(&self) -> Value {
-        let _ = self;
-        unimplemented!("lane checks: params to json")
+        // TEMP stand-in (kernel lane).
+        let mut v = serde_json::to_value(self).unwrap_or(Value::Null);
+        if let Some(m) = v.as_object_mut() {
+            m.remove("action");
+            m.retain(|_, x| !x.is_null());
+        }
+        if v.is_null() {
+            Value::Object(serde_json::Map::new())
+        } else {
+            v
+        }
     }
 }
 
@@ -268,8 +277,13 @@ pub fn action_hash(
     params: &Value,
     requester: &Principal,
 ) -> String {
-    let _ = (cluster_uid, action, target, params, requester);
-    unimplemented!("lane checks: action hash")
+    // TEMP stand-in (kernel lane).
+    let t = target.map(|t| {
+        serde_json::json!({"kind": t.get("kind"), "name": t.get("name"), "namespace": t.get("namespace")})
+    });
+    let v = serde_json::json!({"v": 1, "cluster": cluster_uid, "action": action, "target": t,
+        "params": params, "requester": requester.to_string()});
+    guard_audit::canonical::canonical_sha256(&v).unwrap_or_else(|_| "sha256:invalid".into())
 }
 
 /// The idempotency digest (DESIGN.md section 5, step 1): of (principal, `Idempotency-Key`) when the header
@@ -282,8 +296,15 @@ pub fn idempotency_digest(
     action_hash: &str,
     dry_run: bool,
 ) -> Option<String> {
-    let _ = (principal, header, decision_ref, action_hash, dry_run);
-    unimplemented!("lane checks: idempotency digest")
+    // TEMP stand-in (kernel lane).
+    let v = match (header, decision_ref) {
+        (Some(h), _) => serde_json::json!({"p": principal.to_string(), "k": h}),
+        (None, Some(d)) => {
+            serde_json::json!({"p": principal.to_string(), "d": d, "h": action_hash, "dry": dry_run})
+        }
+        (None, None) => return None,
+    };
+    guard_audit::canonical::canonical_sha256(&v).ok()
 }
 
 /// Helper used by tests and the CLI: whether a kind string is one Guard acts on.
