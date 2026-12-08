@@ -31,14 +31,16 @@ from odys_brain.decide import decide  # noqa: E402
 from odys_brain.view import View  # noqa: E402
 
 T0 = synth.T0
-FROZEN_POLICY_SHA256 = '4ee032c9ca4a0989dd02f7fa056990839185d56a280e73ed62e46dd3bd4af9ca'   # Brain 0.3.0 schedule, expires_after_s 150 (owner 2026-12-07; was 02a69194...)
+FROZEN_POLICY_SHA256 = '13aad5f3a898009bcac35f5bb8270c6bdd67a3a317fc3a74a0c56fe79b7fb7c3'   # Brain 0.3.0 schedule, stop rule on the detector's anomalous points (sustained moderate latency; post-cycle fix item 1, was 4ee032c9..., before 02a69194...)
 # The Brain source whose records OFF must reproduce byte for byte: the last commit that changed apps/odys-brain,
 # contracts or the committed model authority. Re-pinned from dbc3adc7 (H3a) after the intended Brain changes since, each
 # of which changed the records of these cases: the explanation bundle (3401e896), earned model authority (062ece91,
 # 692f3d2d, d2459ab6, 00a13689), the CP3.1 wording follow-ups (934ed215) and the owner-approved terminate_db_connections
 # proposal (d86b2061). The Brain's records have been unchanged from d86b2061 to e424cc8e and to odys-work 0243906c.
+# Re-pinned from f861a389 to d8ccc029 for the post-cycle evidence-quality change (robust grading, non-localizing
+# signals, metric lock signature, explaining-set grade, sustained moderate latency), judged on the replay regression.
 # A later intended Brain change re-pins this to its commit, with the reason; an unintended one fails here.
-FROZEN_SOURCE = 'f861a389ce51f322a7a68660f1972cfa3f83a3b0'
+FROZEN_SOURCE = 'd8ccc0296b070e46c0345fa680b94114fd49052b'
 # since 692f3d2d the Brain refuses to run without the committed model authority, so it is archived with the source
 FROZEN_ALSO = ('apps/odys-models/MODEL-AUTHORITY.json',)
 
