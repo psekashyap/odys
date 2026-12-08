@@ -310,7 +310,16 @@ pub(crate) fn validate(
     let dry_run = options(&mut f, top);
     let raw_params = match top.get("params") {
         None => Some(Map::new()),
-        Some(Value::Object(p)) => Some(p.clone()),
+        Some(Value::Object(p)) => {
+            // A fraction (or an integer past 2^53-1) has no canonical form: kept as its JSON text, so
+            // the request can still be hashed, recorded and decided (a typed param refuses the string).
+            let mut v = Value::Object(p.clone());
+            guard_audit::canonical::stringify_unrepresentable(&mut v);
+            match v {
+                Value::Object(p) => Some(p),
+                _ => None,
+            }
+        }
         Some(_) => {
             f.wrong_type("/params", "an object");
             None

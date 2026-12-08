@@ -25,6 +25,33 @@ pub enum CanonicalError {
     Serialize(String),
 }
 
+/// Replace every number that has no canonical form (a fraction, or an integer outside
+/// `-(2^53-1)..=2^53-1`) by its JSON text as a string, so agent-written JSON can always be hashed and
+/// recorded. Returns whether anything was replaced.
+pub fn stringify_unrepresentable(v: &mut Value) -> bool {
+    match v {
+        Value::Number(n) => {
+            let ok = n
+                .as_i64()
+                .is_some_and(|i| i.unsigned_abs() <= MAX_SAFE_INTEGER)
+                || n.as_u64().is_some_and(|u| u <= MAX_SAFE_INTEGER);
+            if ok {
+                false
+            } else {
+                *v = Value::String(n.to_string());
+                true
+            }
+        }
+        Value::Array(a) => a
+            .iter_mut()
+            .fold(false, |acc, x| stringify_unrepresentable(x) | acc),
+        Value::Object(m) => m
+            .values_mut()
+            .fold(false, |acc, x| stringify_unrepresentable(x) | acc),
+        _ => false,
+    }
+}
+
 /// Canonical JSON text of `v`.
 pub fn to_canonical_string(v: &serde_json::Value) -> Result<String, CanonicalError> {
     let mut out = String::new();
@@ -167,6 +194,19 @@ mod tests {
         assert_eq!(canon(&v), r#"{"a":{},"b":[1,2,{"a":"x","z":null}]}"#);
         assert_eq!(canon(&json!([])), "[]");
         assert_eq!(canon(&json!({})), "{}");
+    }
+
+    #[test]
+    fn unrepresentable_numbers_become_strings() {
+        let mut v =
+            serde_json::json!({"a": 2.5, "b": [1, 1.0e300], "c": 9007199254740993u64, "d": 3});
+        assert!(stringify_unrepresentable(&mut v));
+        assert_eq!(v["a"], "2.5");
+        assert_eq!(v["c"], "9007199254740993");
+        assert_eq!(v["d"], 3);
+        assert!(to_canonical_string(&v).is_ok());
+        let mut w = serde_json::json!({"x": 1});
+        assert!(!stringify_unrepresentable(&mut w));
     }
 
     #[test]

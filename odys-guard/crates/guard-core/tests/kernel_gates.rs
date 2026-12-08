@@ -526,3 +526,29 @@ fn scale_params_and_kinds_come_from_the_checks() {
     assert_eq!(s.status(&id), Some(Status::Denied));
     assert!(s.codes(&id).contains(&C::KindNotSupported));
 }
+
+#[test]
+fn fractional_params_are_recorded_and_refused() {
+    let mut s = Shell::new(policy());
+    for (action, params) in [
+        ("scale", serde_json::json!({"replicas": 2.5})),
+        ("frobnicate", serde_json::json!({"x": 0.5, "big": 1.0e300})),
+    ] {
+        let body = serde_json::json!({
+            "action": action,
+            "target": {"namespace": "shop", "kind": "Deployment", "name": "checkout"},
+            "params": params,
+            "requester": {"id": "agent:bot"},
+            "reason": "test",
+        });
+        let req = guard_core::request::validate(&body, &agent()).expect("validated");
+        let id = s.submit(&req, &sick("checkout", T0));
+        assert_eq!(
+            s.status(&id),
+            Some(Status::Denied),
+            "{action}: {:?}",
+            s.codes(&id)
+        );
+    }
+    s.assert_replay_matches();
+}
