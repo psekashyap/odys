@@ -811,7 +811,9 @@ everything else is yours to set, within the validation rules of section 19.
 - `guard policy show --effective` prints the policy as JSON with every default filled in, except that the
   `experimental` block is left out when every switch has its default.
 - `guard policy explain --action scale --namespace shop --requester agent:x` prints the effective limits
-  for one case and which key each comes from.
+  for one case and which key each comes from. An action whose `experimental` switch is off shows as
+  `tier: deny  (experimental.<switch> is off)`, and for `restart`, `scale` and `delete_pod` it says
+  whether StatefulSet and DaemonSet targets are on (section 21).
 - At start-up an invalid policy file is a configuration error: Guard exits non-zero, visibly. It does not
   enter recovery mode, which is only for the integrity of the audit log and its anchor (DESIGN.md
   section 7).
@@ -894,8 +896,9 @@ its commit.
 
 ## 21. Experimental features
 
-Actions added after the core each have a switch. A switch defaults to on once the feature's end-to-end
-and failure tests pass in CI on a real cluster, and stays off until then. While a switch is off, Guard
+Actions added after the core each have a switch. A switch defaults to on only once the feature's
+end-to-end and failure tests pass in CI on a real cluster; `cordon` stays off even so, because a worsened
+cordon is only simulated on kind, never shown with a worker that really fails (DESIGN.md section 16.1). While a switch is off, Guard
 refuses the action as if this build did not have it (`action_not_permitted` or `kind_not_supported`,
 `detail.reason: not_implemented`), at submit and again at commit.
 

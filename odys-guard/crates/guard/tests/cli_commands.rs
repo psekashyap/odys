@@ -755,6 +755,56 @@ async fn mcp_bridge_submits_as_the_token_principal() {
 }
 
 #[tokio::test]
+async fn policy_explain_says_an_action_behind_an_experimental_switch_that_is_off_is_denied() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("policy.yaml");
+    std::fs::write(
+        &f,
+        "apiVersion: guard.odys.dev/v1alpha1\nkind: Policy\nnamespaces:\n  allow: [shop]\n\
+         requesters:\n  - id: agent:x\n",
+    )
+    .unwrap();
+    let f = f.display().to_string();
+    let explain = |action: &'static str| {
+        let f = f.clone();
+        async move {
+            let o = run([
+                "policy",
+                "explain",
+                "--file",
+                &f,
+                "--action",
+                action,
+                "--requester",
+                "agent:x",
+            ]
+            .map(String::from)
+            .to_vec())
+            .await;
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            out(&o)
+        }
+    };
+    for (action, switch) in [
+        ("cordon", "cordon"),
+        ("uncordon", "cordon"),
+        ("terminate_db_connections", "terminate_db_connections"),
+    ] {
+        let t = explain(action).await;
+        assert!(
+            t.contains(&format!("tier: deny  (experimental.{switch} is off)")),
+            "{action}: {t}"
+        );
+    }
+    let t = explain("restart").await;
+    assert!(!t.contains("tier: deny"), "{t}");
+    assert!(
+        t.contains("StatefulSet and DaemonSet targets: on  (experimental.statefulset_daemonset)"),
+        "{t}"
+    );
+}
+
+#[tokio::test]
 async fn policy_explain_names_the_key_of_each_limit() {
     let dir = tempfile::tempdir().unwrap();
     let f = dir.path().join("policy.yaml");

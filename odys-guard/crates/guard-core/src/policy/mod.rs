@@ -85,6 +85,18 @@ impl Experimental {
     pub fn is_default(&self) -> bool {
         *self == Experimental::default()
     }
+
+    /// The switch an action needs, by name, and whether it is on. `None` for an action no switch
+    /// gates (StatefulSet and DaemonSet targets are gated by kind, `statefulset_daemonset`).
+    pub fn switch_for(&self, action: ActionName) -> Option<(&'static str, bool)> {
+        match action {
+            ActionName::Cordon | ActionName::Uncordon => Some(("cordon", self.cordon)),
+            ActionName::TerminateDbConnections => {
+                Some(("terminate_db_connections", self.terminate_db_connections))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

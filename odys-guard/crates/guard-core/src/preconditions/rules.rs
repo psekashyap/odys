@@ -25,12 +25,10 @@ pub(super) fn unknown(reason: &str, message: impl Into<String>) -> Reason {
 /// Whether this build acts on `action` under this policy: cordon, uncordon and
 /// terminate_db_connections are Phase 2 (lane D) and need their `experimental` switch.
 pub(crate) fn action_implemented(policy: &Policy, action: ActionName) -> bool {
-    let x = &policy.experimental;
-    match action {
-        ActionName::Cordon | ActionName::Uncordon => x.cordon,
-        ActionName::TerminateDbConnections => x.terminate_db_connections,
-        _ => true,
-    }
+    policy
+        .experimental
+        .switch_for(action)
+        .is_none_or(|(_, on)| on)
 }
 
 /// Whether this build acts on `kind` for a mutating action under this policy. StatefulSet and

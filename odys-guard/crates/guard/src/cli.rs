@@ -429,7 +429,11 @@ fn policy_explain(
     };
     let c = p.common(name);
     let me = p.requester(requester);
+    let switched_off = p.experimental.switch_for(name).filter(|(_, on)| !on);
     let tier = match me {
+        _ if let Some((switch, _)) = switched_off => {
+            format!("deny  (experimental.{switch} is off)")
+        }
         None => "deny  (requester not listed in requesters[])".to_string(),
         Some(r) if !r.actions.matches(action) => {
             format!("deny  (requesters[{requester}].actions does not include {action})")
@@ -442,6 +446,16 @@ fn policy_explain(
     println!("action: {action}");
     println!("requester: {requester}");
     println!("tier: {tier}");
+    if matches!(action, "restart" | "scale" | "delete_pod") {
+        println!(
+            "StatefulSet and DaemonSet targets: {}  (experimental.statefulset_daemonset)",
+            if p.experimental.statefulset_daemonset {
+                "on"
+            } else {
+                "off"
+            }
+        );
+    }
     if let Some(ns) = namespace {
         let allowed = p.namespace_allowed(ns, "odys-guard");
         let in_scope = me.is_some_and(|r| r.namespaces.matches(ns));
