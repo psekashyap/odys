@@ -840,15 +840,89 @@ def m5_sc_provenance(result):
             'limitations': list(M5_SC_LIMITATIONS)}
 
 
+# ---- The M5 golden parity record the runtime scores under (owner, post-cycle fix phase, 2026-12-08). `formula_parity.py
+#      reference` (the Linux run against the training-host reference export installed in the model root) writes PASS entries
+#      for M5-D01 / M5-D02 into this host's parity record, common.PARITY_FILE. golden_honoured() checks such an entry against
+#      the live bundle and runtime; for a FITTED_FORMULA stream it lets the stream score only when the entry is, byte for
+#      byte (canonical JSON sha256), the one pinned in the committed M5_RECORD_PIN, the pin names the installed artifact files
+#      and fitted identity, and the entry, the pin and the reference export installed beside the artifacts name one SHA256SUMS.
+#      No signature and no adoption: the pin is a hash in this checkout. The scores stay SHADOW: M5 has no threshold (verdict
+#      NO_THRESHOLD), is not fused by the Brain (contracts FUSED_STREAMS) and has no level in MODEL-AUTHORITY.json.
+M5_RECORD_PIN = os.path.join(common.APP_DIR, 'M5-PARITY-RECORD.json')
+M5_RECORD_PIN_SCHEMA = 'odys.models.m5-parity-record-pin.v1'
+M5_GOLDEN_PASS_PREFIX = 'M5 golden-vector parity record (pinned; SHADOW scoring only): '
+
+
+def m5_entry_sha256(entry):
+    """sha256 of the canonical JSON of one parity-record entry (contracts.sha256_obj): what the pin names."""
+    return common.contracts().sha256_obj(entry)
+
+
+def m5_record_problems(entry, bundle):
+    """Why this golden PASS entry is not the pinned M5 parity record for the live bundle ([] = it is). Read at every call."""
+    sid = bundle.spec.stream_id
+    try:
+        pin = json.loads(_read(M5_RECORD_PIN))
+    except (OSError, ValueError):
+        return ['the M5 parity record pin %s cannot be read' % os.path.basename(M5_RECORD_PIN)]
+    if not isinstance(pin, dict) or pin.get('schema') != M5_RECORD_PIN_SCHEMA:
+        return ['%s is not an %s pin' % (os.path.basename(M5_RECORD_PIN), M5_RECORD_PIN_SCHEMA)]
+    s = _d(pin, 'streams', sid)
+    if not isinstance(s, dict):
+        return ['the pin names no parity entry for %s' % sid]
+    why = []
+    if not (_hex64(s.get('entry_sha256')) and isinstance(entry, dict) and m5_entry_sha256(entry) == s['entry_sha256']):
+        why.append('the parity entry is not the pinned one (altered, or from another run)')
+    if s.get('fitted_model_identity') != bundle.spec.raw.get('fitted_model_identity'):
+        why.append('the pin is for another fitted model identity')
+    if not bundle.hashes or s.get('files_sha256') != bundle.hashes:
+        why.append('the pin is for other artifact files')
+    try:
+        installed = _sha(_read(os.path.join(M5_REFERENCE_EXPORT, 'SHA256SUMS')))
+    except OSError:
+        installed = None
+    named = _d(entry, 'reference', 'export_sha256sums_sha256')
+    if installed is None:
+        why.append('the M5 reference export is not installed beside the artifacts')
+    elif not (_hex64(installed) and pin.get('reference_export_sha256sums_sha256') == named == installed):
+        why.append('the entry, the pin and the installed reference export do not name one export SHA256SUMS')
+    return why
+
+
+def m5_golden_record(entry, bundle, result):
+    """`result` unless it is a golden PASS of a FITTED_FORMULA stream: that one scores only as the pinned record
+    (m5_record_problems), and is then named by M5_GOLDEN_PASS_PREFIX, which the runner requires before it emits an M5 score.
+    A pass of M5_SHADOW_COMPUTATIONAL_PARITY and every refusal are returned unchanged. A replay closed to its recorded gate
+    state (M5_SC_REPLAY_ENV) gets the golden result unchanged, so M5 abstains as it did when the outputs were recorded."""
+    ok, _, detail = result
+    if not ok or bundle.spec.kind != 'FITTED_FORMULA' or str(detail).startswith(M5_SC_PASS_PREFIX):
+        return result
+    if os.environ.get(M5_SC_REPLAY_ENV) == M5_SC_REPLAY_CLOSED:
+        return result
+    why = m5_record_problems(entry, bundle)
+    if why:
+        return False, 'GOLDEN_VECTOR_PARITY_UNVERIFIED', 'M5 golden PASS is not the pinned parity record: ' + '; '.join(why)
+    return True, None, M5_GOLDEN_PASS_PREFIX + detail
+
+
+def m5_golden_pass(result):
+    """True when the gate result `result` (ok, reason, detail) is a pass of the pinned M5 golden parity record."""
+    ok, _, detail = result
+    return bool(ok) and isinstance(detail, str) and detail.startswith(M5_GOLDEN_PASS_PREFIX)
+
+
 def honoured(entry, bundle):
     """(ok, reason, detail): the parity gate that the runner and FormulaArtifact.require_parity call. golden_honoured() and,
-    only for an M5 stream whose golden parity is UNVERIFIED, the separate M5_SHADOW_COMPUTATIONAL_PARITY class."""
+    only for an M5 stream whose golden parity is UNVERIFIED, the separate M5_SHADOW_COMPUTATIONAL_PARITY class; an M5
+    golden PASS counts only as the pinned record (m5_golden_record)."""
     golden = golden_honoured(entry, bundle)
     try:
-        return m5_shadow_computational(entry, bundle, golden)
+        return m5_golden_record(entry, bundle, m5_shadow_computational(entry, bundle, golden))
     except Exception as e:      # a check that cannot run is a refusal, never a pass
         ok, reason, detail = golden
-        return golden if ok else (False, reason, '%s; %s check failed: %s' % (detail, M5_SC_CLASS, type(e).__name__))
+        if ok and getattr(bundle.spec, 'kind', None) != 'FITTED_FORMULA':
+            return golden
+        return False, reason or 'GOLDEN_VECTOR_PARITY_UNVERIFIED', '%s; %s check failed: %s' % (detail, M5_SC_CLASS, type(e).__name__)
 
 
 def load_record(path=None):
