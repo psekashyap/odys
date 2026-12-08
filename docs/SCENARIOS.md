@@ -20,14 +20,14 @@ names are kept in one table, `factory/scenario_names.py`, which `odys` and Missi
 | `postgres-lock-contention` | `F04` | holds row locks in PostgreSQL so the queries of its callers wait | none: no application action restores a datastore; the Brain escalates | escalation only |
 | `redis-latency` | `F05` | slows the answers of a Redis cache | none: the Brain escalates | escalation only |
 | `bad-deploy` | `F06` | rolls a faulty image out to one deployment | roll back to the previous revision | needs human approval (HIGH risk) |
-| `kafka-consumer-lag` | `F07` | slows a Kafka consumer so that its lag grows | scale the consumers by one | recommendation (LOW risk) |
-| `rabbitmq-consumer-lag` | `F08` | slows a RabbitMQ consumer so that its queue grows | scale the consumers by one | recommendation (LOW risk) |
+| `kafka-consumer-lag` | `F07` | slows a Kafka consumer so that its lag grows | restart the slowed consumer | recommendation (LOW risk) |
+| `rabbitmq-consumer-lag` | `F08` | slows a RabbitMQ consumer so that its queue grows | restart the slowed consumer | recommendation (LOW risk) |
 | `object-store-latency` | `F09` | slows the answers of the MinIO object store | none: the Brain escalates | escalation only |
 | `chained-latency-pod-crash` | `DC-1v2` | latency on a calling service, then a pod crash of its direct synchronous callee (one causal chain) | one action per decision: restart for the latency, escalation for the crash | recommendation (LOW risk) |
 | `chained-errors-pod-crash` | `DC-2v2` | errors on a calling service, then a pod crash of a direct callee (one causal chain) | one action per decision: restart for the errors, escalation for the crash | recommendation (LOW risk) |
 | `errors-plus-bad-deploy` | `IC-1` | errors on one service and a faulty rollout on an unrelated service (two independent branches) | one action per decision: restart for the errors, or a rollback (with approval) for the bad deploy | recommendation; the rollback needs human approval (HIGH risk) |
 | `errors-plus-pod-crash` | `IC-2v2` | errors on one service and a pod crash on an unrelated service (independent) | one action per decision: restart for the errors, escalation for the crash | recommendation (LOW risk) |
-| `chained-kafka-lag-pod-crash` | `QW-1v2` | a Kafka consumer slowdown, then a pod crash of that same consumer | one action per decision: scale the consumers for the lag, escalation for the crash | recommendation (LOW risk) |
+| `chained-kafka-lag-pod-crash` | `QW-1v2` | a Kafka consumer slowdown, then a pod crash of that same consumer | one action per decision: restart the consumer for the lag, escalation for the crash | recommendation (LOW risk) |
 
 The remediation tier is what governance would ask of the Brain's action: a LOW-risk recommendation needs no approval,
 a HIGH-risk action needs one, and escalation only means no application action is defined (a person is paged). A

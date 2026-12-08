@@ -103,7 +103,7 @@
     "kafka-consumer-lag"
    ],
    "name": "kafka-consumer-lag",
-   "remediation": "scale the consumers by one",
+   "remediation": "restart the slowed consumer",
    "tier": "recommendation (LOW risk)"
   },
   {
@@ -117,7 +117,7 @@
     "rabbitmq-consumer-lag"
    ],
    "name": "rabbitmq-consumer-lag",
-   "remediation": "scale the consumers by one",
+   "remediation": "restart the slowed consumer",
    "tier": "recommendation (LOW risk)"
   },
   {
@@ -211,7 +211,7 @@
     "pod-crash"
    ],
    "name": "chained-kafka-lag-pod-crash",
-   "remediation": "one action per decision: scale the consumers for the lag, escalation for the crash",
+   "remediation": "one action per decision: restart the consumer for the lag, escalation for the crash",
    "tier": "recommendation (LOW risk)"
   }
  ],

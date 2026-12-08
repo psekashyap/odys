@@ -40,10 +40,10 @@ SCENARIOS = (
      'roll back to the previous revision', 'needs human approval (HIGH risk)'),
     ('kafka-consumer-lag', 'F07', 'family', ('F07',),
      'slows a Kafka consumer so that its lag grows',
-     'scale the consumers by one', 'recommendation (LOW risk)'),
+     'restart the slowed consumer', 'recommendation (LOW risk)'),
     ('rabbitmq-consumer-lag', 'F08', 'family', ('F08',),
      'slows a RabbitMQ consumer so that its queue grows',
-     'scale the consumers by one', 'recommendation (LOW risk)'),
+     'restart the slowed consumer', 'recommendation (LOW risk)'),
     ('object-store-latency', 'F09', 'family', ('F09',),
      'slows the answers of the MinIO object store',
      'none: the Brain escalates', 'escalation only'),
@@ -62,7 +62,7 @@ SCENARIOS = (
      'one action per decision: restart for the errors, escalation for the crash', 'recommendation (LOW risk)'),
     ('chained-kafka-lag-pod-crash', 'QW-1v2', 'compound', ('F07', 'F01'),
      'a Kafka consumer slowdown, then a pod crash of that same consumer',
-     'one action per decision: scale the consumers for the lag, escalation for the crash', 'recommendation (LOW risk)'),
+     'one action per decision: restart the consumer for the lag, escalation for the crash', 'recommendation (LOW risk)'),
 )
 
 # The scoped compound identities the records carry (planner.COMPOUNDS[code]['id']) of the offered compounds, so a
