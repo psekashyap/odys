@@ -73,13 +73,17 @@ pub fn database_unobservable() -> Value {
     json!({"target": "database", "observable": false})
 }
 
-/// A database sample from a measurement: `Err` when Guard could not measure.
+/// A database sample from a measurement, against the threshold of `saturation_percent` (the entry
+/// recorded in the mutation): `Err` when Guard could not measure.
 pub fn database_sample(
     read: &guard_core::snapshot::DbRead,
+    saturation_percent: i64,
 ) -> Result<HealthSnapshot, ClusterError> {
     match read {
-        guard_core::snapshot::DbRead::Measured { .. } => guard_core::health::db_snapshot(read)
-            .ok_or_else(|| ClusterError::Api("database not measured".into())),
+        guard_core::snapshot::DbRead::Measured { .. } => {
+            guard_core::health::db_snapshot(read, saturation_percent)
+                .ok_or_else(|| ClusterError::Api("database not measured".into()))
+        }
         guard_core::snapshot::DbRead::Unmeasured { reason } => Err(ClusterError::Api(format!(
             "database not measured: {reason}"
         ))),

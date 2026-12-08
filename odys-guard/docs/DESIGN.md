@@ -1055,8 +1055,13 @@ Two consecutive samples are required so a pod that happened to be restarting at 
 flip the verdict. `unknown` never triggers a compensation.
 
 For `cordon` and `uncordon` the tuple is built from the node's conditions; for
-`terminate_db_connections` it is the connection count against the threshold. Its samples are taken on
-the database recorded in the started mutation (a pod that is gone or replaced samples as gone), and
+`terminate_db_connections` it is one value, whether the connection count is at or above the saturation
+threshold of the entry recorded in the started mutation (`db_threshold`); the count itself does not
+enter it. Guard acts only on a saturated database, so its verdict is `improved` when the last two
+samples are below the threshold and `no_change` otherwise: a purge that leaves the database saturated
+has not helped, and a calm database whose pool reconnects a few sessions has not got worse. Its
+samples are taken on the database recorded in the started mutation (a pod that is gone or replaced
+samples as gone), and
 `terminate_db_connections` has no compensation. Recovery records an interrupted one as not observable:
 a terminated session leaves nothing Guard can read.
 

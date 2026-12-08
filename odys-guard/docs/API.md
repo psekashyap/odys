@@ -1182,7 +1182,8 @@ Rules the schema language cannot express, enforced by Guard:
         "node_pressure": { "type": "boolean" },
         "unschedulable": { "type": "boolean" },
         "db_connections": { "type": "integer", "minimum": 0 },
-        "db_max_connections": { "type": "integer", "minimum": 0 }
+        "db_max_connections": { "type": "integer", "minimum": 0 },
+        "db_threshold": { "type": "integer", "minimum": 0 }
       }
     }
   }
@@ -1193,7 +1194,10 @@ Clients must ignore fields they do not know and must treat an unknown reason cod
 
 A `HealthSnapshot` holds numbers, booleans and enumerations only. The replica, crash-loop, rollout and
 revision fields are present for a workload or a pod, the `node_*` fields and `unschedulable` for a Node,
-and the `db_*` fields for `terminate_db_connections`.
+and the `db_*` fields for `terminate_db_connections`: the client backends Guard measured, the server's
+`max_connections`, and `db_threshold`, the saturation threshold of the registry entry recorded in the
+started mutation (`ceil(db_max_connections * saturation_percent / 100)`), which the outcome verdict
+compares the count against.
 
 ### StatusResult
 

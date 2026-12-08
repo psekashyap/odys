@@ -87,6 +87,14 @@ impl Mutation {
             Mutation::SetUnschedulable { .. } => None,
         }
     }
+
+    /// The registry entry a `terminate_db_connections` recorded (`None` for every other mutation).
+    pub fn database(&self) -> Option<&crate::policy::Database> {
+        match self {
+            Mutation::TerminateDb { db, .. } => Some(db),
+            _ => None,
+        }
+    }
 }
 
 /// How an execution ended (DESIGN.md section 8, "Results").

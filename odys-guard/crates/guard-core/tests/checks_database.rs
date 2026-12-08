@@ -294,10 +294,14 @@ fn the_plan_refuses_a_pod_without_an_ip() {
 #[test]
 fn the_outcome_baseline_of_a_database_is_its_connection_count() {
     let t = TargetState::Pod(Box::new(db_pod(90)));
-    let h = outcome_baseline(&t).expect("baseline");
+    let h = outcome_baseline(&t, Some(&orders())).expect("baseline");
     assert_eq!(h.db_connections, Some(90));
     assert_eq!(h.db_max_connections, Some(100));
+    // saturation_percent 80 of max_connections 100: the verdict compares against 80.
+    assert_eq!(h.db_threshold, Some(80));
     assert_eq!(h.desired, None);
+    // Without the registry entry recorded in the mutation there is no threshold, so no baseline.
+    assert_eq!(outcome_baseline(&t, None), None);
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! section 16 used for outcomes and `status`.
 
 use crate::action::TargetKind;
+use crate::policy::Database;
 use crate::resource::{GuardView, PdbView, StatusResult};
 use crate::snapshot::{
     DbRead, GitopsOwner, NodeFacts, PdbFacts, PodFacts, PodProblems, RolloutState, TargetState,
@@ -41,6 +42,11 @@ pub struct HealthSnapshot {
     pub db_connections: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub db_max_connections: Option<i64>,
+    /// The saturation threshold the connection count is judged against:
+    /// `ceil(db_max_connections * saturation_percent / 100)` with the registry entry recorded in the
+    /// started mutation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_threshold: Option<i64>,
 }
 
 /// "Healthy now" for a workload: the controller observed the current generation; ready, updated and
@@ -108,10 +114,15 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
 /// A pod counts as a workload of one.
 /// The outcome baseline recorded in `execution_started`: the health of what the outcome watcher will
 /// sample. For a managed pod that is its owning workload (the pod itself is gone after the delete).
-pub fn outcome_baseline(t: &TargetState) -> Option<HealthSnapshot> {
+///
+/// `database` is the registry entry recorded in a `terminate_db_connections` mutation: its baseline is
+/// the database's connection count against that entry's threshold (`None` without the entry).
+pub fn outcome_baseline(t: &TargetState, database: Option<&Database>) -> Option<HealthSnapshot> {
     match t {
         // terminate_db_connections: the database's connection count (DESIGN.md section 10).
-        TargetState::Pod(p) if p.db.is_some() => db_snapshot(p.db.as_ref()?),
+        TargetState::Pod(p) if p.db.is_some() => {
+            db_snapshot(p.db.as_ref()?, database?.saturation_percent)
+        }
         TargetState::Pod(p) => match (&p.owner, p.owner_facts.as_deref()) {
             (crate::snapshot::PodOwner::Workload { .. }, Some(o)) => Some(workload_snapshot(o)),
             _ => Some(pod_snapshot(p)),
@@ -132,8 +143,9 @@ pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
     }
 }
 
-/// The health of a measured database; `None` when Guard could not measure it.
-pub fn db_snapshot(d: &DbRead) -> Option<HealthSnapshot> {
+/// The health of a measured database against the threshold of `saturation_percent`; `None` when Guard
+/// could not measure it.
+pub fn db_snapshot(d: &DbRead, saturation_percent: i64) -> Option<HealthSnapshot> {
     match d {
         DbRead::Measured {
             connections,
@@ -141,6 +153,10 @@ pub fn db_snapshot(d: &DbRead) -> Option<HealthSnapshot> {
         } => Some(HealthSnapshot {
             db_connections: Some(*connections),
             db_max_connections: Some(*max_connections),
+            db_threshold: Some(crate::preconditions::saturation_threshold(
+                *max_connections,
+                saturation_percent,
+            )),
             ..HealthSnapshot::default()
         }),
         DbRead::Unmeasured { .. } => None,

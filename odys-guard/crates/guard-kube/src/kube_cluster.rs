@@ -1003,7 +1003,7 @@ impl Cluster for KubeCluster {
             Ok((_, None)) => return Ok(None),
             Ok((_, Some(ip))) => ip,
         };
-        observe::database_sample(&self.measure_db(db, &ip).await).map(Some)
+        observe::database_sample(&self.measure_db(db, &ip).await, db.saturation_percent).map(Some)
     }
 
     async fn observe_interrupted(&self, mutation: &Mutation) -> Option<Value> {

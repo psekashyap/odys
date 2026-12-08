@@ -249,6 +249,8 @@ async fn samples_count_connections_until_the_pod_is_replaced() {
     let s = c.sample_database(&m).await.unwrap().unwrap();
     assert_eq!(s.db_connections, Some(6));
     assert_eq!(s.db_max_connections, Some(10));
+    // saturation_percent 80 of the entry in the mutation, against max_connections 10.
+    assert_eq!(s.db_threshold, Some(8));
     c.execute(&m, &ExecCtx::default()).await;
     let s = c.sample_database(&m).await.unwrap().unwrap();
     assert_eq!(s.db_connections, Some(3));

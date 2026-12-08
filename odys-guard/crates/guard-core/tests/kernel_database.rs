@@ -165,6 +165,11 @@ fn approved_and_committed_with_the_commit_pod_and_a_connection_baseline() {
     assert_eq!(plan.target, target());
     assert_eq!(plan.before.db_connections, Some(88));
     assert_eq!(plan.before.db_max_connections, Some(100));
+    assert_eq!(
+        plan.before.db_threshold,
+        Some(80),
+        "saturation_percent of the recorded entry"
+    );
     s.assert_replay_matches();
 }
 

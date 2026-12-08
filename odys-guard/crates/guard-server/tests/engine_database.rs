@@ -210,7 +210,8 @@ async fn a_database_that_does_not_recover_is_reported_without_compensation() {
     let h = H::on(cluster(), &on()).await;
     let r = submit(&h, three()).await;
     h.approve(&r.id).await.expect("approve");
-    // Clients reconnect at once: the database is fuller than before.
+    // Clients reconnect at once: the database is fuller than before, but it was saturated already
+    // (it has to be, for Guard to act), so it is still on the same side of the threshold.
     {
         let mut st = h.cluster.st();
         let db = st.database_mut(NS, POD).unwrap();
@@ -219,7 +220,7 @@ async fn a_database_that_does_not_recover_is_reported_without_compensation() {
         }
     }
     let out = finish(&h, &r.id, 2).await;
-    assert_eq!(verdict(&out), Some(VerdictView::Worsened));
+    assert_eq!(verdict(&out), Some(VerdictView::NoChange));
     assert_eq!(
         h.executed(),
         1,

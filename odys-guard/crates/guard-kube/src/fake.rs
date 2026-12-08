@@ -1524,6 +1524,7 @@ impl Cluster for FakeCluster {
             namespace,
             pod,
             pod_uid,
+            db,
             ..
         } = mutation
         else {
@@ -1540,7 +1541,8 @@ impl Cluster for FakeCluster {
         if !present {
             return Ok(None);
         }
-        crate::observe::database_sample(&st.measure(namespace, pod)).map(Some)
+        crate::observe::database_sample(&st.measure(namespace, pod), db.saturation_percent)
+            .map(Some)
     }
 
     async fn observe_interrupted(&self, mutation: &Mutation) -> Option<Value> {
