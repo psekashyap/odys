@@ -1,0 +1,181 @@
+# Fixture workloads for lane E on kind (tests/lane_e.rs): the failure cases of DESIGN.md section 12.3.
+# Applied with workloads.yaml (scripts/e2e-up.sh), then `e-roll` gets its second revision:
+#   kubectl -n guard-e2e set env deployment/e-roll REVISION=2
+# Every pod carries app=<deployment name>. progressDeadlineSeconds is short everywhere, so a rollout
+# that cannot finish reads as stalled (not progressing) well inside the 30 s outcome window.
+#
+# Crash on demand: the `e-*` scale targets read CRASH from the ConfigMap e-switches (key = their name)
+# when a pod starts. A test sets the key to "yes" before it scales up: the new pods crash-loop, the
+# running ones keep running. ConfigMaps are not under the admission policy, so the test may edit it.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: e-switches, namespace: guard-e2e }
+data:
+  e-grow: "no"
+  e-stop: "no"
+  e-third: "no"
+  e-gone: "no"
+  e-kill: "no"
+---
+# Crash-looping until restarted (the restartedAt annotation reaches the container through the downward
+# API): a restart is `improved`.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-fixable, namespace: guard-e2e, labels: { app: e-fixable } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-fixable } }
+  template:
+    metadata: { labels: { app: e-fixable } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo crashing until restarted; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: RESTARTED_AT
+              valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping whatever happens, one replica, Recreate (the restart replaces the one pod, it does not
+# add a second): a restart is `no_change`.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-stuck, namespace: guard-e2e, labels: { app: e-stuck } }
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 15
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: e-stuck } }
+  template:
+    metadata: { labels: { app: e-stuck } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Revision 1 crash-loops, revision 2 (after `set env REVISION=2`) runs: a rollback goes to a broken
+# revision, is `worsened`, and Guard rolls forward to revision 2.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-roll, namespace: guard-e2e, labels: { app: e-roll } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-roll } }
+  template:
+    metadata: { labels: { app: e-roll } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$REVISION\" = 1 ] && { echo revision 1 is broken; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy at 2 replicas; crash on demand. One per scenario, so cooldowns never meet.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-grow, namespace: guard-e2e, labels: { app: e-grow } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-grow } }
+  template:
+    metadata: { labels: { app: e-grow } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$CRASH\" = yes ] && { echo crashing on demand; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: CRASH
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-grow, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-stop, namespace: guard-e2e, labels: { app: e-stop } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-stop } }
+  template:
+    metadata: { labels: { app: e-stop } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$CRASH\" = yes ] && { echo crashing on demand; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: CRASH
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-stop, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-third, namespace: guard-e2e, labels: { app: e-third } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-third } }
+  template:
+    metadata: { labels: { app: e-third } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$CRASH\" = yes ] && { echo crashing on demand; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: CRASH
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-third, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-gone, namespace: guard-e2e, labels: { app: e-gone } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-gone } }
+  template:
+    metadata: { labels: { app: e-gone } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$CRASH\" = yes ] && { echo crashing on demand; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: CRASH
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-gone, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-kill, namespace: guard-e2e, labels: { app: e-kill } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-kill } }
+  template:
+    metadata: { labels: { app: e-kill } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ \"$CRASH\" = yes ] && { echo crashing on demand; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env:
+            - name: CRASH
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-kill, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

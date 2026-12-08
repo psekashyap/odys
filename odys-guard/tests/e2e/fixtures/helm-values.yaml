@@ -2,7 +2,7 @@
 # writes:  EXTRA_VALUES=tests/e2e/fixtures/helm-values.yaml tests/e2e/scripts/install.sh
 # `policy` is policy.yaml in this directory, nested; a unit test of guard-e2e keeps the two equal. The
 # chart derives Guard's namespaced RBAC from `policy.namespaces.allow`, so the policy goes in through the
-# chart. Helm merges maps, so the chart's cordon and uncordon `deny` entries stay.
+# chart. The cordon and uncordon entries here replace the chart's `deny` defaults (lane D).
 server:
   # The suites reach the agent listener through a port-forward, so MCP sees these Host names.
   extraMcpAllowedHosts: ["127.0.0.1", "localhost"]
@@ -46,6 +46,10 @@ policy:
   rollout:
     suppress: true
     settle: 5s
+  nodes:                          # lanes D and E: kind has one control-plane node and two workers
+    max_cordoned: 1
+    min_schedulable: 1
+    allow_control_plane: false
   stop:
     configmap: guard-stop
   outcome:
@@ -74,5 +78,17 @@ policy:
       when_healthy: block
       cooldown: 45s
       budget: { capacity: 100, refill_every: 10s }
+    cordon:
+      tier: approval
+      cooldown: 0s
+      budget: { capacity: 100, refill_every: 10s }
+      outcome: { window: 30s }
+    uncordon:
+      tier: auto
+      only_guard_cordoned: true
+      cooldown: 0s
+      budget: { capacity: 100, refill_every: 10s }
+      outcome: { window: 30s }
   experimental:
     statefulset_daemonset: true
+    cordon: true                  # lane D: cordon and uncordon (POLICY.md section 21)

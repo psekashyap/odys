@@ -393,6 +393,231 @@ impl E2e {
     }
 }
 
+// ---- lanes D and E: nodes, crash switches, exempt writes, a hard kill of Guard ----
+
+/// Guard's cordon annotation on a node.
+pub const CORDON_ANNOTATION: &str = "guard.odys.dev/cordoned-by";
+
+/// An identity the admission policy exempts (a built-in controller), for the "someone else changed it"
+/// scenarios: the kind administrator itself is refused in the protected namespace.
+pub const EXEMPT_IDENTITY: &str = "system:serviceaccount:kube-system:generic-garbage-collector";
+
+impl E2e {
+    /// A request body for a node action (cordon, uncordon): a Node target has no namespace.
+    pub fn node_body(&self, who: Who, action: &str, node: &str) -> Value {
+        json!({
+            "action": action,
+            "target": { "kind": "Node", "name": node },
+            "requester": { "id": self.principal(who) },
+            "reason": "guard-e2e scenario",
+            "evidence": self.evidence(),
+        })
+    }
+
+    pub async fn node(&self, name: &str) -> Result<Value> {
+        self.h.kubectl_json(&["get", "node", name]).await
+    }
+
+    /// `(workers, control-plane nodes)`, each sorted by name.
+    pub async fn node_names(&self) -> Result<(Vec<String>, Vec<String>)> {
+        let list = self.h.kubectl_json(&["get", "nodes"]).await?;
+        let (mut workers, mut cp) = (Vec::new(), Vec::new());
+        for n in list
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+        {
+            let name = n
+                .pointer("/metadata/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let labels = n.pointer("/metadata/labels").cloned().unwrap_or_default();
+            if labels
+                .get("node-role.kubernetes.io/control-plane")
+                .is_some()
+            {
+                cp.push(name);
+            } else {
+                workers.push(name);
+            }
+        }
+        workers.sort();
+        cp.sort();
+        Ok((workers, cp))
+    }
+
+    /// `spec.unschedulable` of a node (absent is false) and Guard's annotation on it.
+    pub async fn node_state(&self, name: &str) -> Result<(bool, Option<String>)> {
+        let n = self.node(name).await?;
+        let unschedulable = n
+            .pointer("/spec/unschedulable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let by = n
+            .pointer("/metadata/annotations")
+            .and_then(|a| a.get(CORDON_ANNOTATION))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        Ok((unschedulable, by))
+    }
+
+    /// Every worker schedulable and without Guard's annotation, as kubectl leaves it. Run before and
+    /// after each node scenario, whatever happened in between.
+    pub async fn reset_nodes(&self) -> Result<()> {
+        let (workers, _) = self.node_names().await?;
+        for w in &workers {
+            let out = self.h.kubectl(&["uncordon", w]).await?;
+            ensure!(out.ok(), "kubectl uncordon {w}: {}", out.stderr);
+            let gone = format!("{CORDON_ANNOTATION}-");
+            let out = self.h.kubectl(&["annotate", "node", w, &gone]).await?;
+            ensure!(out.ok(), "kubectl annotate {w}: {}", out.stderr);
+        }
+        Ok(())
+    }
+
+    /// Set the crash switch of an `e-*` workload (fixtures/workloads-lane-e.yaml): pods started while it
+    /// is on crash-loop.
+    pub async fn set_crash(&self, key: &str, on: bool) -> Result<()> {
+        let ns = self.ns();
+        let patch = json!({"data": {key: if on { "yes" } else { "no" }}}).to_string();
+        let out = self
+            .h
+            .kubectl(&[
+                "-n",
+                &ns,
+                "patch",
+                "configmap",
+                "e-switches",
+                "--type",
+                "merge",
+                "-p",
+                &patch,
+            ])
+            .await?;
+        ensure!(out.ok(), "set crash switch {key}: {}", out.stderr);
+        Ok(())
+    }
+
+    /// kubectl in the e2e namespace as [`EXEMPT_IDENTITY`].
+    pub async fn kubectl_exempt(&self, args: &[&str]) -> Result<ProcOut> {
+        let ns = self.ns();
+        let mut a = vec!["--as", EXEMPT_IDENTITY, "-n", ns.as_str()];
+        a.extend_from_slice(args);
+        self.h.kubectl(&a).await
+    }
+
+    /// Kubernetes Events in Guard's namespace with this reason.
+    pub async fn guard_events(&self, reason: &str) -> Result<Vec<Value>> {
+        let ns = self.h.cfg.guard_namespace.clone();
+        let sel = format!("reason={reason}");
+        let list = self
+            .h
+            .kubectl_json(&["-n", &ns, "get", "events", "--field-selector", &sel])
+            .await?;
+        Ok(list
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// Wait until the action's compensation has left `none`.
+    pub async fn wait_compensation(&self, who: Who, id: &str, timeout: Duration) -> Result<Value> {
+        self.h
+            .wait_action(who, id, timeout, |b| {
+                b.pointer("/outcome/compensation/state")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s != "none")
+            })
+            .await
+    }
+
+    /// Kill Guard's pod at once (no grace period, as a crash or a node loss would), then wait until a
+    /// new pod is ready. The port-forward loop reconnects by itself.
+    pub async fn kill_guard(&self) -> Result<()> {
+        let ns = self.h.cfg.guard_namespace.clone();
+        let release = std::env::var("GUARD_RELEASE").unwrap_or_else(|_| "odys-guard".into());
+        let d = self
+            .h
+            .kubectl_json(&["-n", &ns, "get", "deployment", &release])
+            .await?;
+        let selector = d
+            .pointer("/spec/selector/matchLabels")
+            .and_then(Value::as_object)
+            .context("no selector on Guard's Deployment")?
+            .iter()
+            .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default()))
+            .collect::<Vec<_>>()
+            .join(",");
+        let pods = |v: &Value| -> Vec<(String, bool)> {
+            v.get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|p| {
+                    let name = p.pointer("/metadata/name")?.as_str()?.to_string();
+                    let ready = p
+                        .pointer("/status/conditions")
+                        .and_then(Value::as_array)
+                        .is_some_and(|cs| {
+                            cs.iter().any(|c| {
+                                c.get("type").and_then(Value::as_str) == Some("Ready")
+                                    && c.get("status").and_then(Value::as_str) == Some("True")
+                            })
+                        });
+                    Some((name, ready))
+                })
+                .collect()
+        };
+        let old: Vec<String> = pods(
+            &self
+                .h
+                .kubectl_json(&["-n", &ns, "get", "pods", "-l", &selector])
+                .await?,
+        )
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+        let out = self
+            .h
+            .kubectl(&[
+                "-n",
+                &ns,
+                "delete",
+                "pod",
+                "-l",
+                &selector,
+                "--grace-period=0",
+                "--force",
+                "--wait=false",
+            ])
+            .await?;
+        ensure!(out.ok(), "kill Guard: {}", out.stderr);
+        let start = Instant::now();
+        loop {
+            let now = self
+                .h
+                .kubectl_json(&["-n", &ns, "get", "pods", "-l", &selector])
+                .await?;
+            if pods(&now)
+                .iter()
+                .any(|(n, ready)| *ready && !old.contains(n))
+            {
+                break;
+            }
+            ensure!(
+                start.elapsed() < Duration::from_secs(240),
+                "no new Guard pod ready within 240 s"
+            );
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        self.h.wait_ready(Duration::from_secs(120)).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

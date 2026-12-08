@@ -117,9 +117,6 @@ policy:
     allow: [${DEMO_NAMESPACE}]
   requesters:
     - id: "agent:e2e"
-  actions:
-    cordon: { tier: deny }
-    uncordon: { tier: deny }
 admission:
   validationActions: [${ADMISSION_ACTIONS//,/, }]
 EOF
