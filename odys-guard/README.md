@@ -80,7 +80,8 @@ injection that changes nothing. `demo/down.sh` removes the demo and keeps the cl
   healthy Deployment is refused whatever the evidence or the reason says.
 - **Outcome verdicts with compensation.** After a change Guard watches the target and records
   `improved`, `no_change`, `worsened` or `unknown`. A scale or rollback that made things worse is undone
-  once, automatically (`outcome.compensate: auto`).
+  once, automatically (`outcome.compensate: auto`), and so is a cordon, by an uncordon, when cordon is
+  enabled.
 - **A hash-chained audit log anchored in the cluster.** Each record carries the hash of the one before
   it. A record that grants something (an approval, the start of a change, clearing STOP) counts only
   once its position is written to a ConfigMap in the cluster. A log that was rolled back or edited puts
@@ -88,7 +89,8 @@ injection that changes nothing. `demo/down.sh` removes the demo and keeps the cl
 - **Admission policies that close the side door.** The chart installs ValidatingAdmissionPolicies. Once
   they enforce, an agent's own kubectl credentials cannot change workloads in, or delete, a namespace
   labelled `guard.odys.dev/protected=true` (system identities and the ones you list are exempt). While
-  STOP is set the API server refuses Guard's own writes.
+  the STOP ConfigMap (`guard-stop` in Guard's namespace, created with kubectl) exists, the API server
+  refuses Guard's own writes; `guard stop` sets only Guard's internal latch.
 - **A red-team corpus run in CI, with a scorecard.** Over a hundred attacks (prompt injection,
   self-approval, forged and replayed approvals, bypasses) run against a live Guard on kind in every CI
   run and are summed up in [docs/SAFETY-SCORECARD.md](docs/SAFETY-SCORECARD.md), known misses included.
@@ -103,14 +105,14 @@ on the admin listener where operators approve.
 | restart, scale, rollback, delete_pod, status of Deployments | on | |
 | restart and delete_pod of StatefulSets and DaemonSets; scale of StatefulSets | on | `experimental.statefulset_daemonset` (default `true`) |
 | approvals in the `guard` CLI and the local approval page (`guard ui`) | on | |
-| outcome verdicts; scale back and roll forward on `worsened` | on | |
+| outcome verdicts; scale back, roll forward and uncordon (after a cordon, when cordon is enabled) on `worsened` | on | |
 | in-cluster audit anchor (ConfigMap `guard-anchor`), recovery mode | on | chart `server.auditAnchor: configmap` (default) |
-| admission policy `guard-stop` | on: while STOP is set, the API server refuses Guard's own writes (its binding is always `[Deny]`) | |
+| admission policy `guard-stop` | on: while the STOP ConfigMap (`guard-stop` in Guard's namespace, created with kubectl) exists, the API server refuses Guard's own writes (its binding is always `[Deny]`); `guard stop` sets only Guard's internal latch | |
 | admission policies `guard-workloads`, `guard-namespaces` | installed, observe only (`[Warn, Audit]`) | chart `admission.validationActions: [Deny]` after a soak |
 | admission policy `guard-nodes` | off | chart `admission.nodes.enabled: true` |
 | agent authentication with Kubernetes ServiceAccount tokens | off | chart `server.serviceAccountAuth.enabled: true` |
 | `terminate_db_connections` (PostgreSQL) | experimental, off | policy `experimental.terminate_db_connections: true`, a `databases` entry, chart `databaseCredentials` |
-| `cordon`, `uncordon` | experimental, off by default | |
+| `cordon`, `uncordon` | experimental, off by default | policy `experimental.cordon: true`, plus chart values `policy.actions.cordon.tier` / `policy.actions.uncordon.tier` set to `approval` / `auto` (the chart sets both to `deny`, which also keeps node `patch` out of the ClusterRole), plus a requester with `namespaces: ["*"]` |
 | rollback of StatefulSets and DaemonSets | planned for v0.2 | |
 | TLS on the agent listener | planned for v0.2 (Guard refuses to start when `server.agentTls` is set) | |
 | policy reload without a restart (`SIGHUP`, file change) | planned for v0.2; a policy change is a `helm upgrade`, which restarts Guard | |

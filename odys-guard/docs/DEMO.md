@@ -61,7 +61,7 @@ kubectl's current context says. The two namespaces the demo creates carry the la
 `guard.odys.dev/demo=true`, and `demo/down.sh` deletes nothing else.
 
 `demo/values.yaml` keeps the chart defaults (in-cluster audit anchor, `guard-stop`, NetworkPolicy, strict
-RBAC) and changes three things:
+RBAC) and changes four things:
 
 - the admission policies enforce (`admission.validationActions: [Deny]`; the chart default only
   observes). From then on the kind administrator cannot change the workloads in `guard-demo` or delete
@@ -71,6 +71,8 @@ RBAC) and changes three things:
   approval, and evidence is required.
 - shorter waits, so the demo takes minutes: outcome window 30 seconds, rollout settle 10 seconds, no
   namespace cooldown.
+- `server.extraMcpAllowedHosts` adds `127.0.0.1` and `localhost`, so MCP through the port-forward passes
+  the Host check (SECURITY.md section 5.5); the chart default holds only the Service DNS names.
 
 ## Connect Claude Code
 
