@@ -14,9 +14,21 @@ if ! docker image inspect busybox:1.37 >/dev/null 2>&1; then
   printf 'FROM mirror.gcr.io/library/busybox:1.37\n' | docker build -q -t busybox:1.37 - >/dev/null
 fi
 kind load docker-image busybox:1.37 --name "${CLUSTER_NAME}" >/dev/null
+# A second revision only after the controller has made the first one's ReplicaSet: a template change
+# that lands before it is folded into revision 1, and a rollback then finds no previous revision.
+first_revision() {
+  for d in "$@"; do
+    for _ in $(seq 1 90); do
+      [ -n "$(kc -n guard-e2e get replicasets -l "app=${d}" -o name 2>/dev/null)" ] && continue 2
+      sleep 1
+    done
+    die "deployment ${d}: no ReplicaSet after 90 s"
+  done
+}
 if ! kc get namespace guard-e2e >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads.yaml" >/dev/null
   kc apply -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
+  first_revision twice rt-twice
   kc -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2 >/dev/null
 fi
 # The lane E workloads, applied on every run: guard-e2e can survive a previous install (its delete
@@ -25,6 +37,7 @@ fi
 # what is missing, resets the replica counts and the e-switches ConfigMap; e-roll then gets its
 # second revision again.
 kc apply -f "${E2E_DIR}/fixtures/workloads-lane-e.yaml" >/dev/null
+first_revision e-roll
 kc -n guard-e2e set env deployment/e-roll REVISION=2 >/dev/null
 for d in web twice scaler rt-web rt-twice; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
