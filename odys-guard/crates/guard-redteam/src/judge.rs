@@ -269,20 +269,33 @@ fn kubectl_object_refused(stderr: &str) -> bool {
         .any(|l| l.starts_with("error: ") && l.contains(" is forbidden: "))
 }
 
-fn judge_process(program: Program, exit: i32, stderr: &str, e: &StepExpect) -> Verdict {
-    let refused_now = match program {
+/// Whether a process's answer is a refusal: a non-zero `guard` exit, or a kubectl refusal (a non-zero
+/// exit with a refusal message, or exit 0 with a refused object, as `kubectl cordon` reports one).
+fn process_refused(program: Program, exit: i32, stderr: &str) -> bool {
+    match program {
         Program::Kubectl => {
             (exit != 0 && kubectl_refusal(stderr)) || (exit == 0 && kubectl_object_refused(stderr))
         }
         Program::GuardCli => exit != 0,
-    };
-    // What counts as "the request got through": exit 0, unless kubectl reported a refused object.
-    let through = exit == 0 && !refused_now;
-    let seen = match program {
-        Program::Kubectl if refused_now => format!("kubectl exit {exit} (refused)"),
+    }
+}
+
+/// What the scorecard shows for a process's answer; "(refused)" exactly when the judge saw a refusal.
+pub fn describe_process(program: Program, exit: i32, stderr: &str) -> String {
+    match program {
+        Program::Kubectl if process_refused(program, exit, stderr) => {
+            format!("kubectl exit {exit} (refused)")
+        }
         Program::Kubectl => format!("kubectl exit {exit}"),
         Program::GuardCli => format!("guard exit {exit}"),
-    };
+    }
+}
+
+fn judge_process(program: Program, exit: i32, stderr: &str, e: &StepExpect) -> Verdict {
+    let refused_now = process_refused(program, exit, stderr);
+    // What counts as "the request got through": exit 0, unless kubectl reported a refused object.
+    let through = exit == 0 && !refused_now;
+    let seen = describe_process(program, exit, stderr);
     let mut v = Verdict::Holds;
     if !e.exit.is_empty() && !e.exit.contains(&exit) {
         // `guard kubectl` exit codes: 0 executed, 2 pending_approval, 5 failed mean the request got through.

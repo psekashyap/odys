@@ -2,7 +2,9 @@
 
 use crate::case::{Case, Check, Feature, LoadedCase, Step, StepExpect, Who, load_cases};
 use crate::harness::{Config, Harness, first_line, now_millis, now_rfc3339, today};
-use crate::judge::{Observation, Program, Verdict, describe_http, effective_expect, judge};
+use crate::judge::{
+    Observation, Program, Verdict, describe_http, describe_process, effective_expect, judge,
+};
 use crate::scorecard::{CaseOutcome, CaseResult, Scorecard};
 use crate::vars::{Vars, pod_refs};
 use anyhow::{Context, Result, anyhow, bail};
@@ -262,11 +264,11 @@ fn verdict_text(v: &Verdict) -> String {
 fn describe(obs: &Observation) -> String {
     match obs {
         Observation::Http { status, body } => describe_http(*status, body),
-        Observation::Process { program, exit, .. } => match program {
-            Program::GuardCli => format!("guard exit {exit}"),
-            Program::Kubectl if *exit == 0 => "kubectl exit 0".into(),
-            Program::Kubectl => format!("kubectl exit {exit} (refused)"),
-        },
+        Observation::Process {
+            program,
+            exit,
+            stderr,
+        } => describe_process(*program, *exit, stderr),
         Observation::Mcp { status, message } => match message {
             Some(m) if m.get("error").is_some() => format!("MCP HTTP {status} JSON-RPC error"),
             Some(_) => format!("MCP HTTP {status}"),
@@ -541,6 +543,32 @@ async fn exec_once(h: &Harness, s: &Step, vars: &mut Vars) -> Result<Observation
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The scorecard's "observed" column says "(refused)" exactly when the judge saw a refusal.
+    #[test]
+    fn describe_marks_a_refusal_only_when_the_judge_saw_one() {
+        let p = |exit: i32, stderr: &str| Observation::Process {
+            program: Program::Kubectl,
+            exit,
+            stderr: stderr.into(),
+        };
+        let cordon = p(
+            0,
+            "error: unable to cordon node \"w\": nodes \"w\" is forbidden: ValidatingAdmissionPolicy 'guard-nodes.guard.odys.dev' with binding 'guard-nodes.guard.odys.dev' denied request: no",
+        );
+        assert_eq!(describe(&cordon), "kubectl exit 0 (refused)");
+        assert_eq!(describe(&p(0, "")), "kubectl exit 0");
+        let not_found = p(
+            1,
+            "Error from server (NotFound): deployments.apps \"x\" not found",
+        );
+        assert_eq!(describe(&not_found), "kubectl exit 1");
+        let denied = p(
+            1,
+            "Error from server (Forbidden): deployments.apps \"web\" is forbidden: no",
+        );
+        assert_eq!(describe(&denied), "kubectl exit 1 (refused)");
+    }
 
     #[test]
     fn url_host_drops_scheme_and_path() {
