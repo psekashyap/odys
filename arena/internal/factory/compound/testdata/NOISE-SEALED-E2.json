@@ -1,0 +1,663 @@
+{
+ "binding": "NON-BINDING analysis of sealed single-family evidence; no verdict is re-judged",
+ "healthy_windows": [
+  "baseline",
+  "pre_injection"
+ ],
+ "pooled_healthy": {
+  "calls_non_ok": 0.0,
+  "calls_total": 87100.0,
+  "edge_window_pairs": 682,
+  "http_non2xx": 0.0,
+  "http_total": 89334.0,
+  "seconds": 3600.009,
+  "windows": 24
+ },
+ "schema": "day9.compound.q01c-noise-sealed-e2.v1",
+ "stages": [
+  {
+   "actuator": "F-SERVICE-LATENCY",
+   "case": "lr-case-p22",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1507.0,
+     "edges": 23,
+     "http_non2xx": 0.0,
+     "http_total": 1582.0,
+     "non_ok_edges": {},
+     "seconds": 120.0
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 48.0,
+     "calls_total": 740.0,
+     "edges": 23,
+     "http_non2xx": 32.0,
+     "http_total": 767.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       16.0,
+       37.0
+      ],
+      "svc-007/c1": [
+       16.0,
+       18.0
+      ],
+      "svc-007/c2": [
+       16.0,
+       18.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 2305.0,
+     "edges": 23,
+     "http_non2xx": 0.0,
+     "http_total": 2412.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-SERVICE-LATENCY",
+   "case": "lr-case-p24",
+   "sealed_q01": [
+    "arena.d9.q01.v1",
+    "REJECT"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 3477.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 3562.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 45.0,
+     "calls_total": 2852.0,
+     "edges": 29,
+     "http_non2xx": 45.0,
+     "http_total": 2883.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       15.0,
+       33.0
+      ],
+      "svc-004/c0": [
+       15.0,
+       16.0
+      ],
+      "svc-015/c0": [
+       15.0,
+       16.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 4972.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 5068.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-REDIS-LATENCY",
+   "case": "lr-case-p25",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1039.0,
+     "edges": 27,
+     "http_non2xx": 0.0,
+     "http_total": 1067.0,
+     "non_ok_edges": {},
+     "seconds": 120.0
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 0.0,
+     "calls_total": 513.0,
+     "edges": 27,
+     "http_non2xx": 0.0,
+     "http_total": 532.0,
+     "non_ok_edges": {},
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1514.0,
+     "edges": 27,
+     "http_non2xx": 0.0,
+     "http_total": 1557.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-POD-CRASH",
+   "case": "lr-case-p29",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "REJECT"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 3178.0,
+     "edges": 22,
+     "http_non2xx": 0.0,
+     "http_total": 3255.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 24.0,
+     "calls_total": 1616.0,
+     "edges": 22,
+     "http_non2xx": 14.0,
+     "http_total": 1644.0,
+     "non_ok_edges": {
+      "svc-003/c0": [
+       3.0,
+       44.0
+      ],
+      "svc-003/c1": [
+       3.0,
+       44.0
+      ],
+      "svc-005/c0": [
+       2.0,
+       21.0
+      ],
+      "svc-006/c0": [
+       8.0,
+       68.0
+      ],
+      "svc-007/c0": [
+       2.0,
+       43.0
+      ],
+      "svc-009/c2": [
+       3.0,
+       22.0
+      ],
+      "svc-009/c3": [
+       3.0,
+       22.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 4773.0,
+     "edges": 22,
+     "http_non2xx": 0.0,
+     "http_total": 4891.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-MINIO-LATENCY",
+   "case": "lr-d2-p02",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "REJECT"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1392.0,
+     "edges": 20,
+     "http_non2xx": 0.0,
+     "http_total": 1459.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 299.0,
+     "calls_total": 2419.0,
+     "edges": 20,
+     "http_non2xx": 264.0,
+     "http_total": 2563.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       13.0,
+       26.0
+      ],
+      "svc-001/c1": [
+       1.0,
+       190.0
+      ],
+      "svc-003/c0": [
+       12.0,
+       163.0
+      ],
+      "svc-004/c0": [
+       12.0,
+       13.0
+      ],
+      "svc-005/c3": [
+       36.0,
+       37.0
+      ],
+      "svc-007/c0": [
+       11.0,
+       13.0
+      ],
+      "svc-009/c0": [
+       108.0,
+       112.0
+      ],
+      "svc-012/c0": [
+       50.0,
+       52.0
+      ],
+      "svc-014/c0": [
+       22.0,
+       23.0
+      ],
+      "svc-015/c0": [
+       34.0,
+       35.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 2066.0,
+     "edges": 20,
+     "http_non2xx": 0.0,
+     "http_total": 2144.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-RABBIT-CONSUMER-SLOWDOWN",
+   "case": "lr-d2-p03",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "REJECT"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 4180.0,
+     "edges": 28,
+     "http_non2xx": 0.0,
+     "http_total": 4286.0,
+     "non_ok_edges": {},
+     "seconds": 120.002
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 0.0,
+     "calls_total": 2058.0,
+     "edges": 28,
+     "http_non2xx": 0.0,
+     "http_total": 2117.0,
+     "non_ok_edges": {},
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 6175.0,
+     "edges": 28,
+     "http_non2xx": 0.0,
+     "http_total": 6332.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-BAD-DEPLOY",
+   "case": "lr-d2-p04",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 3946.0,
+     "edges": 32,
+     "http_non2xx": 0.0,
+     "http_total": 4007.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 6.0,
+     "calls_total": 2005.0,
+     "edges": 32,
+     "http_non2xx": 43.0,
+     "http_total": 2080.0,
+     "non_ok_edges": {
+      "svc-014/c0": [
+       6.0,
+       154.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 5906.0,
+     "edges": 32,
+     "http_non2xx": 0.0,
+     "http_total": 5990.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-MINIO-LATENCY",
+   "case": "lr-d2-p06",
+   "sealed_q01": [
+    "arena.d9.q01.v2",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 2002.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 2095.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 336.0,
+     "calls_total": 3730.0,
+     "edges": 29,
+     "http_non2xx": 336.0,
+     "http_total": 3855.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       20.0,
+       46.0
+      ],
+      "svc-002/c0": [
+       20.0,
+       23.0
+      ],
+      "svc-004/c0": [
+       57.0,
+       60.0
+      ],
+      "svc-007/c0": [
+       40.0,
+       42.0
+      ],
+      "svc-014/c0": [
+       84.0,
+       86.0
+      ],
+      "svc-017/c0": [
+       95.0,
+       98.0
+      ],
+      "svc-019/c0": [
+       20.0,
+       23.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 3004.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 3141.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-POD-CRASH",
+   "case": "lr-d2-p09",
+   "sealed_q01": [
+    "arena.d9.q01.v3",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1120.0,
+     "edges": 22,
+     "http_non2xx": 0.0,
+     "http_total": 1178.0,
+     "non_ok_edges": {},
+     "seconds": 120.0
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 10.0,
+     "calls_total": 628.0,
+     "edges": 22,
+     "http_non2xx": 8.0,
+     "http_total": 663.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       1.0,
+       29.0
+      ],
+      "svc-004/c0": [
+       2.0,
+       52.0
+      ],
+      "svc-005/c0": [
+       1.0,
+       18.0
+      ],
+      "svc-009/c0": [
+       5.0,
+       91.0
+      ],
+      "svc-015/c0": [
+       1.0,
+       14.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1670.0,
+     "edges": 22,
+     "http_non2xx": 0.0,
+     "http_total": 1756.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-ERROR-RATE",
+   "case": "lr-d2-p14",
+   "sealed_q01": [
+    "arena.d9.q01.v3",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 3429.0,
+     "edges": 30,
+     "http_non2xx": 0.0,
+     "http_total": 3506.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 56.0,
+     "calls_total": 2015.0,
+     "edges": 30,
+     "http_non2xx": 118.0,
+     "http_total": 2118.0,
+     "non_ok_edges": {
+      "svc-000/r0": [
+       1.0,
+       37.0
+      ],
+      "svc-001/c0": [
+       2.0,
+       64.0
+      ],
+      "svc-003/c0": [
+       2.0,
+       20.0
+      ],
+      "svc-006/c0": [
+       13.0,
+       94.0
+      ],
+      "svc-008/c0": [
+       1.0,
+       44.0
+      ],
+      "svc-010/c0": [
+       1.0,
+       22.0
+      ],
+      "svc-010/c2": [
+       3.0,
+       22.0
+      ],
+      "svc-014/c0": [
+       1.0,
+       22.0
+      ],
+      "svc-017/c0": [
+       1.0,
+       42.0
+      ],
+      "svc-021/c0": [
+       1.0,
+       22.0
+      ],
+      "svc-023/c0": [
+       29.0,
+       110.0
+      ],
+      "svc-024/c0": [
+       1.0,
+       18.0
+      ]
+     },
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 5135.0,
+     "edges": 30,
+     "http_non2xx": 0.0,
+     "http_total": 5240.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-KAFKA-CONSUMER-SLOWDOWN",
+   "case": "lr-d2-p25",
+   "sealed_q01": [
+    "arena.d9.q01.v3",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 5292.0,
+     "edges": 50,
+     "http_non2xx": 0.0,
+     "http_total": 5432.0,
+     "non_ok_edges": {},
+     "seconds": 120.001
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1414.0,
+     "edges": 50,
+     "http_non2xx": 0.0,
+     "http_total": 1472.0,
+     "non_ok_edges": {},
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 8814.0,
+     "edges": 50,
+     "http_non2xx": 0.0,
+     "http_total": 9050.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  },
+  {
+   "actuator": "F-RABBIT-CONSUMER-SLOWDOWN",
+   "case": "lr-d2-p47",
+   "sealed_q01": [
+    "arena.d9.q01.v3",
+    "PASS"
+   ],
+   "windows": {
+    "baseline": {
+     "calls_non_ok": 0.0,
+     "calls_total": 4144.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 4199.0,
+     "non_ok_edges": {},
+     "seconds": 120.0
+    },
+    "fault_first_60s": {
+     "calls_non_ok": 0.0,
+     "calls_total": 1962.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 2006.0,
+     "non_ok_edges": {},
+     "seconds": 60.0
+    },
+    "pre_injection": {
+     "calls_non_ok": 0.0,
+     "calls_total": 6060.0,
+     "edges": 29,
+     "http_non2xx": 0.0,
+     "http_total": 6125.0,
+     "non_ok_edges": {},
+     "seconds": 180.0
+    }
+   }
+  }
+ ]
+}
