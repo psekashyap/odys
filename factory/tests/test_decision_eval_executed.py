@@ -31,7 +31,8 @@ def _recovery_tests():
 
 
 tr = _recovery_tests()  # the C1-C suite's governed execution and sealed-stage fixtures (reused, not copied)
-O = tr.O
+O = tr.O              # the action timeline anchor: the governed restart runs at O + 45
+OPENED = tr.OPENED    # the fixture incident's opened_at (O - 60), where the fixture telemetry turns bad
 
 
 def truth(removed_at=None, expected='restart', target='checkout', episode='shop'):
@@ -85,8 +86,8 @@ class ExecutedEvaluation(tr.tg.LiveBase):
         self.assertEqual(e2['appropriateness']['verdict'], 'INAPPROPRIATE_WRONG_ACTION')
         self.tearDown()
         self.setUp()
-        for name, err in (('recovered before the incident opened', lambda t: 0.5 if O - 60 <= t < O - 30 else tr.healthy(t)),
-                          ('recovery under way when the action started', lambda t: 0.5 if O <= t < O + 15 else tr.healthy(t))):
+        for name, err in (('recovered before the incident opened', lambda t: 0.5 if OPENED - 60 <= t < OPENED - 30 else tr.healthy(t)),
+                          ('recovery under way when the action started', lambda t: 0.5 if OPENED <= t < O + 15 else tr.healthy(t))):
             with self.subTest(name):
                 self.tearDown()
                 self.setUp()
