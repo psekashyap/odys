@@ -38,6 +38,9 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
+/// How long a repeat of an idempotency key waits for the first request with that key to be answered.
+const REPLAY_WAIT: Duration = Duration::from_secs(60);
+
 /// The time source. Tests use a manual clock; Guard uses the system clock.
 pub trait Clock: Send + Sync {
     fn now(&self) -> UnixMillis;
@@ -572,7 +575,9 @@ impl Engine {
         match received {
             Received::Replay { action_id } => {
                 drop(w);
-                let r = self.resource_or_404(&action_id)?;
+                // A repeat that arrives while the first request with that key is still being
+                // processed waits for it (API.md section 10).
+                let r = self.wait_answered(&action_id).await?;
                 return Ok(Submitted {
                     resource: r,
                     replay: true,
@@ -581,7 +586,7 @@ impl Engine {
             Received::Conflict => return Err(ApiError::IdempotencyConflict),
             Received::DuplicatePending { action_id } => {
                 drop(w);
-                let r = self.resource_or_404(&action_id)?;
+                let r = self.wait_answered(&action_id).await?;
                 return Ok(Submitted {
                     resource: r,
                     replay: true,
@@ -1004,6 +1009,45 @@ impl Engine {
         }
     }
 
+    /// The resource of `id` once it has a status (its first request has been answered). The first
+    /// request is bounded by the snapshot, anchor and executor timeouts, so this waits at most
+    /// [`REPLAY_WAIT`].
+    async fn wait_answered(&self, id: &str) -> Result<ActionResource, ApiError> {
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + REPLAY_WAIT;
+        loop {
+            if let Some(r) = self.with_kernel(|k| k.resource(id))? {
+                return Ok(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Err(ApiError::NotReady(
+                    "the first request with this idempotency key is still being processed".into(),
+                ));
+            }
+        }
+    }
+
+    /// Long-poll (API.md section 5): wait until the `status` or the `outcome.verdict` of `seen`'s
+    /// action differs from `seen`, or `deadline` passes; then return the current resource either way.
+    async fn wait_changed(
+        &self,
+        seen: ActionResource,
+        deadline: Duration,
+    ) -> Result<ActionResource, ApiError> {
+        let verdict = |r: &ActionResource| r.outcome.as_ref().map(|o| o.verdict);
+        let mut rx = self.shell.changed.subscribe();
+        let until = tokio::time::Instant::now() + deadline;
+        loop {
+            let r = self.resource_or_404(&seen.id)?;
+            if r.status != seen.status || verdict(&r) != verdict(&seen) {
+                return Ok(r);
+            }
+            if tokio::time::timeout_at(until, rx.changed()).await.is_err() {
+                return Ok(r);
+            }
+        }
+    }
+
     /// Wait until the outcome of `id` is recorded (tests).
     pub async fn wait_outcome(&self, id: &str, deadline: Duration) -> Option<ActionResource> {
         let mut rx = self.shell.changed.subscribe();
@@ -1183,9 +1227,7 @@ impl GuardApi for Engine {
             return Err(ApiError::NotFound);
         }
         match wait {
-            Some(d) if r.status == Status::PendingApproval && !d.is_zero() => {
-                self.wait_closed(id, d).await.ok_or(ApiError::NotFound)
-            }
+            Some(d) if !d.is_zero() => self.wait_changed(r, d).await,
             _ => Ok(r),
         }
     }
