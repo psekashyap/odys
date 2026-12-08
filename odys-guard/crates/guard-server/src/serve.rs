@@ -64,6 +64,16 @@ pub fn load_policy(cfg: &ServerConfig) -> Result<(Policy, String), String> {
     }
 }
 
+/// Every registered database must have its credentials mounted (and its CA file with `tls:
+/// require`), whether or not `experimental.terminate_db_connections` is on: Guard refuses to start
+/// otherwise (POLICY.md section 3). The message names the files, never their contents.
+pub fn check_databases(policy: &Policy, dir: &std::path::Path) -> Result<(), String> {
+    for db in &policy.databases {
+        guard_kube::postgres::check_credentials(dir, db)?;
+    }
+    Ok(())
+}
+
 fn parse_addr(what: &str, s: &str) -> Result<SocketAddr, String> {
     s.parse()
         .map_err(|e| format!("listen.{what} {s:?} is not an address:port: {e}"))
@@ -88,6 +98,10 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
     }
 
     let (policy, source) = load_policy(&cfg)?;
+    check_databases(
+        &policy,
+        std::path::Path::new(guard_kube::postgres::CREDENTIALS_DIR),
+    )?;
     for w in policy.warnings() {
         tracing::warn!(warning = %w, "policy");
     }
@@ -269,5 +283,46 @@ mod tests {
         assert!(spec.serviceaccount_auth);
         assert!(spec.actions.contains(&ActionName::Cordon));
         assert!(!spec.actions.contains(&ActionName::Uncordon));
+    }
+
+    fn with_orders(tls: &str) -> Policy {
+        let extra = if tls == "require" {
+            "    server_name: orders-postgres.shop.svc\n"
+        } else {
+            ""
+        };
+        guard_core::policy::load_policy_str(
+            &format!(
+                "apiVersion: guard.odys.dev/v1alpha1\nkind: Policy\nnamespaces:\n  allow: [shop]\n\
+                 databases:\n  - name: orders\n    namespace: shop\n    pod: orders-postgres-0\n    \
+                 credentials: orders\n    tls: {tls}\n{extra}"
+            ),
+            "odys-guard",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_registered_database_without_its_mounted_credentials_is_refused_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = with_orders("require");
+        let err = check_databases(&policy, dir.path()).unwrap_err();
+        assert!(err.contains("orders") && err.contains("username"), "{err}");
+        let base = dir.path().join("orders");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("username"), "guard\n").unwrap();
+        std::fs::write(base.join("password"), "secret\n").unwrap();
+        let err = check_databases(&policy, dir.path()).unwrap_err();
+        assert!(err.contains("ca.crt") && !err.contains("secret"), "{err}");
+        std::fs::write(base.join("ca.crt"), "-----BEGIN CERTIFICATE-----\n").unwrap();
+        assert_eq!(check_databases(&policy, dir.path()), Ok(()));
+        // tls: disable needs no CA file.
+        std::fs::remove_file(base.join("ca.crt")).unwrap();
+        assert_eq!(check_databases(&with_orders("disable"), dir.path()), Ok(()));
+        // No entries, nothing to check.
+        assert_eq!(
+            check_databases(&Policy::builtin_default(), dir.path()),
+            Ok(())
+        );
     }
 }
