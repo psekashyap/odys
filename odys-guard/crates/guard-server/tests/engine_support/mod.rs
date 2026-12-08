@@ -118,13 +118,7 @@ impl H {
     }
 
     pub async fn with_policy(yaml: &str) -> H {
-        let cluster = Arc::new(FakeCluster::new());
-        {
-            let mut st = cluster.st();
-            st.add_deployment(NS, "web", 2);
-        }
-        make_sick(&cluster, "web");
-        H::on(cluster, yaml).await
+        H::on(sick_cluster(), yaml).await
     }
 
     /// A fresh Guard over the given cluster.
@@ -158,7 +152,7 @@ impl H {
             engine,
         } = self;
         drop(engine);
-        let engine = start(&dir, &policy_yaml, &cluster, &anchor, &notes).await;
+        let engine = start_when_unlocked(&dir, &policy_yaml, &cluster, &anchor, &notes).await;
         H {
             tmp,
             dir,
@@ -299,6 +293,41 @@ impl H {
     }
 }
 
+/// Start a Guard once the previous one on `dir` has released the log (a background step that was
+/// running when its last handle was dropped finishes first, as a process exit would).
+pub async fn start_when_unlocked(
+    dir: &Path,
+    yaml: &str,
+    cluster: &Arc<FakeCluster>,
+    anchor: &Arc<FakeAnchor>,
+    notes: &Arc<Recorder>,
+) -> Engine {
+    let end = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let c: Arc<dyn Cluster> = cluster.clone();
+        let a: Arc<dyn Anchor> = anchor.clone();
+        let n: Arc<dyn Notify> = notes.clone();
+        match Engine::start(
+            opts(dir),
+            policy_of(yaml),
+            c,
+            a,
+            Some(n),
+            Arc::new(FakeClock(cluster.clone())),
+        )
+        .await
+        {
+            Ok(e) => return e,
+            Err(guard_server::engine::EngineError::Write(
+                guard_audit::writer::WriteError::Locked(_),
+            )) if tokio::time::Instant::now() < end => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(e) => panic!("engine starts: {e}"),
+        }
+    }
+}
+
 pub async fn start(
     dir: &Path,
     yaml: &str,
@@ -349,5 +378,91 @@ pub fn make_sick(cluster: &FakeCluster, name: &str) {
             reason: "NewReplicaSetAvailable".into(),
             last_update: Some(then),
         });
+    }
+}
+
+/// A cluster with a settled Deployment `web` of 2 replicas whose pods crash-loop.
+pub fn sick_cluster() -> Arc<FakeCluster> {
+    let cluster = Arc::new(FakeCluster::new());
+    cluster.st().add_deployment(NS, "web", 2);
+    make_sick(&cluster, "web");
+    cluster
+}
+
+/// A cluster with a Deployment `web` at revision 2 whose rollout stalled: a rollback candidate.
+pub async fn rollback_cluster() -> Arc<FakeCluster> {
+    let cluster = sick_cluster();
+    let (uid, generation) = {
+        let mut st = cluster.st();
+        let d = st.deployment_mut(NS, "web").unwrap();
+        d.template["spec"]["containers"][0]["image"] = json!("registry.example/app:2");
+        (d.uid.clone(), d.generation)
+    };
+    // A spec change through the fake's own restart path creates revision 2.
+    let m = guard_core::mutation::Mutation::Restart {
+        namespace: NS.into(),
+        kind: guard_core::action::TargetKind::Deployment,
+        name: "web".into(),
+        uid,
+        generation,
+        restarted_at: "2025-12-01T00:00:00Z".into(),
+        add_annotations_map: true,
+        field_manager: "test".into(),
+    };
+    let r = cluster.execute(&m, &guard_kube::ExecCtx::default()).await;
+    assert!(
+        matches!(r, guard_core::mutation::ExecResult::Ok { .. }),
+        "{r:?}"
+    );
+    {
+        let mut st = cluster.st();
+        st.executed.clear();
+        st.apply_health(NS, "web", HealthChange::Stalled);
+    }
+    cluster
+}
+
+/// Copy the state directory as it is now: what a Guard killed at this instant leaves behind.
+pub fn copy_state(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+impl H {
+    /// A second Guard started on a copy of this one's state directory as it is now (a crash), with
+    /// the given anchor head, over `cluster` (whose clock is set to this Guard's clock plus `later`).
+    /// This Guard keeps running on its own directory.
+    pub async fn crash_copy(
+        &self,
+        head: Option<guard_audit::AnchorHead>,
+        cluster: Arc<FakeCluster>,
+        later: Dur,
+    ) -> H {
+        let tmp = Arc::new(tempfile::tempdir().expect("tempdir"));
+        let dir = tmp.path().join("state");
+        copy_state(&self.dir, &dir);
+        cluster.st().now = self.now().saturating_add(later);
+        let anchor = Arc::new(FakeAnchor::default());
+        *anchor.head.lock().unwrap() = head;
+        let notes = Arc::new(Recorder::default());
+        let engine = start(&dir, &self.policy_yaml, &cluster, &anchor, &notes).await;
+        H {
+            tmp,
+            dir,
+            cluster,
+            anchor,
+            notes,
+            policy_yaml: self.policy_yaml.clone(),
+            engine,
+        }
+    }
+
+    pub fn head(&self) -> Option<guard_audit::AnchorHead> {
+        self.anchor.head.lock().unwrap().clone()
     }
 }

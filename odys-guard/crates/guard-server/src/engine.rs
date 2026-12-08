@@ -34,7 +34,7 @@ use guard_kube::{Anchor, Cluster, ExecCtx};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, Weak};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
@@ -138,7 +138,9 @@ struct Shell {
     counters: Counters,
 }
 
-/// The engine. Cheap to clone; every clone drives the same Guard.
+/// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
+/// watchers) holds it only while working, so dropping the last handle stops Guard and releases the log
+/// (a commit or compensation already under way finishes first).
 #[derive(Clone)]
 pub struct Engine {
     shell: Arc<Shell>,
@@ -187,6 +189,10 @@ impl Engine {
 
     fn now(&self) -> UnixMillis {
         self.shell.clock.now()
+    }
+
+    fn upgrade(weak: &Weak<Shell>) -> Option<Engine> {
+        weak.upgrade().map(|shell| Engine { shell })
     }
 
     fn set_not_ready(&self, why: impl Into<String>) {
@@ -386,9 +392,9 @@ impl Engine {
             self.spawn_watch(id.clone());
         }
         for id in &plan.rejudge_worsened {
-            let e = self.clone();
+            let weak = Arc::downgrade(&self.shell);
             let id = id.clone();
-            tokio::spawn(async move { e.rejudge_worsened(id).await });
+            tokio::spawn(Engine::rejudge_worsened(weak, id));
         }
         for id in &plan.commit_once {
             let e = self.clone();
@@ -858,36 +864,65 @@ impl Engine {
     // ---------------------------------------------------------------------------------------------
 
     fn spawn_watch(&self, id: String) {
-        let e = self.clone();
+        let weak = Arc::downgrade(&self.shell);
         tokio::spawn(async move {
-            if let Err(err) = e.watch(&id).await {
+            if let Err(err) = Engine::watch(weak, &id).await {
                 tracing::error!(action = %id, error = %err, "outcome watch failed");
             }
         });
     }
 
-    async fn watch(&self, id: &str) -> Result<(), EngineError> {
-        let Some(plan) = self.with_kernel(|k| k.outcome_plan(id))? else {
+    fn sample_interval(&self) -> Duration {
+        Duration::from_millis(
+            u64::try_from(self.shell.opts.sample_interval.0.max(10)).unwrap_or(10),
+        )
+    }
+
+    /// The outcome watcher. It holds the engine only while it works, never across a sleep, so an
+    /// engine whose last handle is dropped stops (and releases the log) without waiting for windows.
+    async fn watch(weak: Weak<Shell>, id: &str) -> Result<(), EngineError> {
+        let Some(e) = Engine::upgrade(&weak) else {
             return Ok(());
         };
-        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
+        let Some(plan) = e.with_kernel(|k| k.outcome_plan(id))? else {
+            return Ok(());
+        };
+        let interval = e.sample_interval();
+        drop(e);
         let mut samples: Vec<Sample> = Vec::new();
         loop {
-            let now = self.now();
+            let Some(e) = Engine::upgrade(&weak) else {
+                return Ok(());
+            };
+            let now = e.now();
+            drop(e);
             if now.0 >= plan.ends_at.0 {
                 break;
             }
-            tokio::time::sleep(
-                interval.min(Duration::from_millis((plan.ends_at.0 - now.0).max(1) as u64)),
-            )
-            .await;
-            let s = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+            let left = u64::try_from((plan.ends_at.0 - now.0).max(1)).unwrap_or(1);
+            tokio::time::sleep(interval.min(Duration::from_millis(left))).await;
+            let Some(e) = Engine::upgrade(&weak) else {
+                return Ok(());
+            };
+            let s = e.shell.cluster.sample(&plan.target).await.ok().flatten();
             samples.push(s);
         }
-        let (verdict, why) = guard_core::verdict::judge(&plan.before, &samples, plan.desired_after);
+        let Some(e) = Engine::upgrade(&weak) else {
+            return Ok(());
+        };
+        e.finish_watch(id, &plan, &samples).await
+    }
+
+    async fn finish_watch(
+        &self,
+        id: &str,
+        plan: &guard_core::kernel::OutcomePlan,
+        samples: &[Sample],
+    ) -> Result<(), EngineError> {
+        let (verdict, why) = guard_core::verdict::judge(&plan.before, samples, plan.desired_after);
         let after = samples.last().cloned().flatten();
         let now = self.now();
-        self.step(|k| vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), &samples, now)])
+        self.step(|k| vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), samples, now)])
             .await?;
         if verdict == Verdict::Worsened {
             self.shell
@@ -944,21 +979,28 @@ impl Engine {
 
     /// After a restart: compensate only on a verdict computed again from live state (two samples ten
     /// seconds apart) against the before-snapshot in `execution_started`.
-    async fn rejudge_worsened(&self, id: String) {
-        let Ok(Some(plan)) = self.with_kernel(|k| k.outcome_plan(&id)) else {
+    async fn rejudge_worsened(weak: Weak<Shell>, id: String) {
+        let Some(e) = Engine::upgrade(&weak) else {
             return;
         };
-        let interval = Duration::from_millis(self.shell.opts.sample_interval.0.max(100) as u64);
-        let a = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        let Ok(Some(plan)) = e.with_kernel(|k| k.outcome_plan(&id)) else {
+            return;
+        };
+        let interval = e.sample_interval();
+        let a = e.shell.cluster.sample(&plan.target).await.ok().flatten();
+        drop(e);
         tokio::time::sleep(interval).await;
-        let b = self.shell.cluster.sample(&plan.target).await.ok().flatten();
+        let Some(e) = Engine::upgrade(&weak) else {
+            return;
+        };
+        let b = e.shell.cluster.sample(&plan.target).await.ok().flatten();
         let (verdict, _) = guard_core::verdict::judge(&plan.before, &[a, b], plan.desired_after);
         if verdict == Verdict::Worsened {
-            if let Err(e) = self.compensate(&id).await {
-                tracing::error!(action = %id, error = %e, "compensation after restart failed");
+            if let Err(err) = e.compensate(&id).await {
+                tracing::error!(action = %id, error = %err, "compensation after restart failed");
             }
         } else {
-            self.alert(AlertKind::CompensationBlocked, Some(&id));
+            e.alert(AlertKind::CompensationBlocked, Some(&id));
         }
     }
 
@@ -966,14 +1008,18 @@ impl Engine {
     // Background
     // ---------------------------------------------------------------------------------------------
 
+    /// The ticker holds the engine only during a tick: it ends when the last handle is dropped.
     fn spawn_ticker(&self) {
-        let e = self.clone();
+        let weak = Arc::downgrade(&self.shell);
         let period = self.shell.opts.tick_interval;
         tokio::spawn(async move {
             let mut t = tokio::time::interval(period);
             t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 t.tick().await;
+                let Some(e) = Engine::upgrade(&weak) else {
+                    return;
+                };
                 if e.not_ready().is_some() {
                     continue;
                 }

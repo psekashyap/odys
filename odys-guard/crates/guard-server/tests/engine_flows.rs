@@ -20,41 +20,8 @@ fn refused_code(r: Result<impl std::fmt::Debug, ApiError>) -> String {
     }
 }
 
-/// A Deployment `web` with a second revision, whose rollout then stalled: a rollback candidate.
 async fn rollback_ready() -> H {
-    let h = H::new().await;
-    {
-        let mut st = h.cluster.st();
-        let d = st.deployment_mut(NS, "web").unwrap();
-        d.template["spec"]["containers"][0]["image"] = json!("registry.example/app:2");
-    }
-    // A spec change through the fake's own restart path creates revision 2.
-    let (uid, generation) = {
-        let st = h.cluster.st();
-        let d = st.deployment(NS, "web").unwrap();
-        (d.uid.clone(), d.generation)
-    };
-    let m = Mutation::Restart {
-        namespace: NS.into(),
-        kind: guard_core::action::TargetKind::Deployment,
-        name: "web".into(),
-        uid,
-        generation,
-        restarted_at: "2025-12-01T00:00:00Z".into(),
-        add_annotations_map: true,
-        field_manager: "test".into(),
-    };
-    let r = guard_kube::Cluster::execute(&*h.cluster, &m, &guard_kube::ExecCtx::default()).await;
-    assert!(
-        matches!(r, guard_core::mutation::ExecResult::Ok { .. }),
-        "{r:?}"
-    );
-    {
-        let mut st = h.cluster.st();
-        st.executed.clear();
-        st.apply_health(NS, "web", HealthChange::Stalled);
-    }
-    h
+    H::on(rollback_cluster().await, POLICY).await
 }
 
 #[tokio::test]
