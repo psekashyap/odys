@@ -42,15 +42,13 @@ async fn restart_outcome(e: &E2e, name: &str) -> Result<Value> {
 }
 
 /// Scale `name` from 2 to 3 with its crash switch on: the third pod crash-loops. Returns the action
-/// id; the switch is off again when this returns (pods read it only when they start).
+/// id. The switch stays on (a pod reads it when its container starts, after the scale returns); each
+/// `e-*` workload belongs to one scenario, and the namespace is re-created for every run.
 async fn scale_into_a_broken_image(e: &E2e, name: &str) -> Result<String> {
     ensure!(e.replicas(name).await? == 2, "{name} does not start at 2");
     e.set_crash(name, true).await?;
     let body = e.scale_body(Who::Agent, name, 3);
-    let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await;
-    let off = e.set_crash(name, false).await;
-    let a = a?;
-    off?;
+    let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
     ensure!(
         a.status == 200 && status(&a.body) == "executed",
         "scale {name} to 3: {}",

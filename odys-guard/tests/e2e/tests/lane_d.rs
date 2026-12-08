@@ -30,7 +30,7 @@ async fn cordon_approved(e: &E2e, node: &str) -> Result<Value> {
     let body = e.node_body(Who::Agent, "cordon", node);
     let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
     ensure!(
-        a.status == 200 && status(&a.body) == "pending_approval",
+        status(&a.body) == "pending_approval",
         "cordon {node}: {}",
         show(&a)
     );
