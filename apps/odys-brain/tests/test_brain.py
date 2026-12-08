@@ -154,6 +154,18 @@ class TestConnectorCompatibility(unittest.TestCase):
         self.assertEqual(intents['scale'], 'REJECT')
         self.assertEqual(sum(i == 'SELECT' for i in intents.values()), 1)
 
+    def test_queue_consumer_slowdown_restarts_the_consumer(self):
+        # owner decision 5: the slowed consumer workload is restarted (catalogue restart_workload), whether or not its
+        # replica count is observed; escalation is the fallback, scaling is rejected
+        from odys_brain.decide import candidate_actions
+        view = synth_view('db')
+        lead = {'component': ('queue', 'svc-011', 'q0'), 'mechanism': 'QUEUE_CONSUMER_SLOWDOWN', 'hypothesis_id': 'h-q',
+                'suspected_component': 'svc-011/queue:q0'}
+        plan, _ = candidate_actions(view, synth.T0 + 450, lead)
+        intents = {a['kind']: i for a, i, _ in plan}
+        self.assertEqual(intents, {'restart': 'SELECT', 'scale': 'REJECT', 'escalate': 'CANDIDATE'})
+        self.assertEqual(next(a for a, i, _ in plan if i == 'SELECT')['target'], 'deployment/svc-011')
+
     def test_lock_contention_with_its_signature_proposes_terminate_db_connections_else_escalates(self):
         """B: a DB_LOCK_CONTENTION leader whose investigation found the write-concentrated failure signature selects
         terminate_db_connections (HIGH, on the world's one PostgreSQL) with escalation as the fallback; without the

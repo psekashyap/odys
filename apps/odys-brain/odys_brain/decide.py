@@ -136,9 +136,14 @@ def candidate_actions(view, t, leader, why=()):
                (act('scale', {'replicas': pods + 1}), 'REJECT', 'more callers add load to the degraded datastore'),
                (act('rollback', {}), 'REJECT', norollout('no change of %s to undo' % w))]
     elif m == 'QUEUE_CONSUMER_SLOWDOWN':
-        out = [(act('scale', {'replicas': pods + 1}, npods=pods + 1), 'SELECT', 'more consumers drain the backlog'),
-               (act('restart', {}), 'REJECT', 'a restart pauses consumption and grows the backlog'),
-               (esc('suspected slowdown of the consumer of %s' % comp), 'CANDIDATE', 'fallback if scaling is not approved')]
+        # the consumer workload itself slowed (its consume time rose; R2 weakens a slowdown inherited from a
+        # slower call below it): restart it to clear the degraded consumer process, as for an own-processing LATENCY
+        # leader. A restart pauses consumption only for the rollout; more replicas would each stay slow.
+        out = [(act('restart', {}), 'SELECT', 'the consumer %s of %s slowed in its own processing; restart it to clear '
+                'a degraded consumer process (the backlog drains once it consumes at its baseline rate)' % (w, comp)),
+               (act('scale', {'replicas': pods + 1}, npods=pods + 1), 'REJECT', 'more replicas of a slowed consumer each '
+                'stay slow: they do not restore its consume rate'),
+               (esc('suspected slowdown of the consumer of %s' % comp), 'CANDIDATE', 'fallback if the restart is not approved')]
     else:
         out = [(esc('unlocalized incident; no modelled mechanism explains it'), 'SELECT',
                 'no modelled cause is supported: hand over to a human')]
