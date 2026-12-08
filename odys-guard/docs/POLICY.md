@@ -5,7 +5,7 @@ allowed range, and what Guard does with it.
 
 The policy is one YAML file. Guard validates it when it loads and refuses to run with a policy it does not
 fully understand. With no policy file at all Guard runs the built-in defaults shown here, which allow
-nothing to be changed until you list at least one namespace.
+nothing to be changed: no requester is listed and no namespace is allowed.
 
 Contents
 
@@ -36,8 +36,8 @@ Contents
 
 - **Deny by default.** An action, namespace or requester the policy does not name is refused.
 - **Safe with no configuration.** The defaults below are the shipped policy. They are chosen so that a
-  first install can do no harm: no namespace is allowed, destructive actions need a human, every mutating
-  action needs evidence.
+  first install can do no harm: no requester is listed, no namespace is allowed, destructive actions need
+  a human, every mutating action needs evidence.
 - **Closed schema.** An unknown key at any depth is an error, and so is a duplicate key. A typo must never
   turn a limit off silently.
 - **An envelope the policy cannot leave.** A small set of limits is compiled into Guard (section 18). A
@@ -62,9 +62,10 @@ requesters:
   - id: "agent:claude-code"
 ```
 
-With it, `agent:claude-code` can restart, scale (within bounds) and evict a pod in `shop` without
-approval when the target is actually unhealthy; a rollback or a database connection purge waits for an
-operator; everything else is denied.
+With it, `agent:claude-code` can restart a workload or evict a pod in `shop` without approval when the
+target is actually unhealthy, and scale within bounds. A rollback or a node cordon waits for an operator;
+an uncordon of a node Guard itself cordoned does not. A database connection purge needs an instance
+registered under `databases` and then waits for an operator too. Everything else is denied.
 
 ## 3. Full schema with defaults
 
@@ -120,7 +121,11 @@ rollout:                        # section 13
   settle: 2m                    # also wait this long after a rollout completes
 
 gitops:                         # section 14
-  detect: [argocd, flux]        # which ownership markers to look for; [] disables detection
+  detect: [argocd, flux]        # which built-in ownership signals to look for
+  extra_markers: []             # more markers, for example for Argo CD label tracking; with
+                                # detect: [] and no extra markers, detection is off
+  # - label: app.kubernetes.io/instance
+  # - annotation: example.com/managed-by
 
 freezes: []                     # section 12
 # - name: weekend
@@ -133,11 +138,13 @@ freezes: []                     # section 12
 #   to:   "2026-11-30T00:00:00Z"
 
 stop:                           # section 15
-  configmap: guard-stop         # a ConfigMap of this name in Guard's namespace engages STOP
+  configmap: guard-stop         # a ConfigMap of this name in Guard's namespace engages STOP by existing;
+                                # a human creates it, Guard only reads it
 
 outcome:                        # section 16
   window: 3m                    # how long Guard watches the target after executing
   compensate: auto              # auto | off
+  # actions.<name>.outcome overrides either value for one action; an action that sets none inherits
 
 nodes:
   max_cordoned: 1               # nodes cordoned by Guard at the same time
@@ -164,7 +171,7 @@ actions:                        # section 17
     max_pods: 20                # refuse to restart a workload with more replicas than this
     cooldown: 10m               # per target
     budget: { capacity: 3, refill_every: 10m }
-    outcome: { window: 3m }
+    # outcome: not set, so the top-level outcome.window applies
 
   scale:
     tier: auto
@@ -179,7 +186,7 @@ actions:                        # section 17
     gitops_owned: block
     cooldown: 5m
     budget: { capacity: 3, refill_every: 10m }
-    outcome: { window: 3m, compensate: auto }
+    # outcome: not set, so the top-level outcome.window and outcome.compensate apply
 
   rollback:
     tier: approval              # floor: cannot be auto
@@ -188,23 +195,24 @@ actions:                        # section 17
     max_pods: 50
     cooldown: 30m
     budget: { capacity: 1, refill_every: 30m }
-    outcome: { window: 5m, compensate: auto }
+    outcome: { window: 5m }     # compensate not set: inherits outcome.compensate
 
   delete_pod:
     tier: auto
     when_healthy: block
     unmanaged_pods: deny        # deny | require_approval
-    evict: true                 # use the Eviction API so PodDisruptionBudgets are enforced by the API server
+    evict: true                 # use the Eviction API so PodDisruptionBudgets are enforced by the API server;
+                                # false deletes directly and needs the delete verb on pods (section 17)
     max_percent_of_owner: 34    # pods of one workload disrupted inside blast_radius.window, rounded up
     cooldown: 2m                # per owning workload
     budget: { capacity: 5, refill_every: 5m }
-    outcome: { window: 3m }
+    # outcome: not set, so the top-level outcome.window applies
 
   cordon:
     tier: approval
     cooldown: 0s
     budget: { capacity: 2, refill_every: 30m }
-    outcome: { window: 2m, compensate: auto }
+    outcome: { window: 2m }     # compensate not set: inherits outcome.compensate
 
   uncordon:
     tier: auto
@@ -291,8 +299,16 @@ live precondition, because those never depended on the agent's claims.
 - `max_pending_per_requester`, `max_pending_total`: a request that would exceed either is `blocked` with
   `pending_limit_reached`. This bounds approval fatigue: an agent cannot bury an operator in requests.
 - An identical action already pending (same action hash) returns the existing request.
-- A request is opened for approval only when every other gate already passes. An operator is never asked
-  to approve something that a cooldown, budget, freeze or precondition would then block.
+- A request is opened for approval only when every other gate passes at that moment. An operator is not
+  asked to approve something that a cooldown, budget, freeze or precondition already blocks.
+- Nothing is reserved while a request waits: no budget token and no cooldown slot. Another action can use
+  the budget in the meantime. Every gate is decided again at execution (stage 6 in section 20), and the
+  approval views show the live gate state next to the request, for example "would be blocked now by
+  `cooldown_active`". (The target itself stays `target_busy` for other requests, section 10.)
+- An approval authorises one execution. It is consumed in the audit record that starts the execution, the
+  same record that debits the budgets, and it is spent even if the API server then rejects the call. An
+  approved action that fails the checks before that record is `blocked` and closed; its approval cannot
+  be used again either, because it was bound to that action. A new request needs a new approval.
 
 There is no auto-approval setting. `tier: auto` is how an action is made automatic; an action whose floor
 is `approval` cannot be made automatic by any key in this file.
@@ -303,7 +319,7 @@ A budget is a token bucket with integer arithmetic:
 
 - it holds at most `capacity` tokens and starts full;
 - it gains one token every `refill_every`;
-- an executed action takes one token from each of four buckets: its action bucket
+- an action whose execution starts takes one token from each of four buckets: its action bucket
   (`actions.<name>.budget`), the target's bucket (`budgets.per_target`, keyed by namespace, kind and
   name), the requester's bucket (`budgets.per_requester`) and `budgets.global`;
 - if any of the four is empty the action is `blocked` with `budget_exhausted`, `detail.scope` says which,
@@ -311,7 +327,13 @@ A budget is a token bucket with integer arithmetic:
 
 Tokens are taken at the moment execution starts, in the same audit record that starts it. Requests that
 are denied or blocked take none, so an agent cannot spend another agent's budget by sending requests that
-fail. (A separate request rate limit protects Guard itself; see API.md.)
+fail. A request waiting for approval holds none either (section 8). (A separate request rate limit
+protects Guard itself; see API.md.)
+
+There are no refunds. Once that record is written the tokens are never returned, whatever the API server
+then answers: an action that ends `failed` keeps its debit, and its cooldown stands (section 10). A bucket
+level rises only through refill. The reason: after a timeout or a 5xx answer Guard cannot know that
+nothing changed, and a refund would let requests that keep failing at the API server repeat without limit.
 
 A compensating action (section 16) takes no tokens: it was authorised together with the action it undoes.
 
@@ -326,10 +348,21 @@ Read actions do not use budgets.
 
 A request inside a cooldown is `blocked` with `cooldown_active`.
 
+A cooldown starts when execution starts, in the same audit record as the budget debit, and like the debit
+it stands if the action then ends `failed`. A request waiting for approval starts none. For `delete_pod`
+the per-target cooldown is counted per owning workload, not per pod.
+
 Independently of cooldowns, a target has at most one open action. While an action on a target is awaiting
 approval, executing, being verified or being compensated, another mutating request for the same target is
 `blocked` with `target_busy`. This keeps the outcome verdict attributable to one action and keeps a
 compensation from colliding with a new change.
+
+Guard v0.1 has no separate flapping rule. Oscillation on one target (scale up, then down, then up again;
+cordon, then uncordon) is bounded by the per-target cooldown and the per-target budget
+(`budgets.per_target`: by default 2 tokens, one refilled every 30 minutes). Both count every action on the
+target whatever its direction. Where the per-target cooldown is `0s`, as it is for `cordon` and `uncordon`
+by default, the per-target budget alone is the bound. A rule that looks at direction reversal is a later
+item.
 
 ## 11. Blast radius
 
@@ -346,6 +379,15 @@ pods affected. This is the limit that stops an agent from walking through a name
 time while staying inside every per-target rule.
 
 Exceeding any of them is `denied` with `blast_radius_exceeded` and `rule` naming the key.
+
+The per-action and the per-namespace limits both apply to every action, and the smaller one decides. With
+the defaults, `max_pods_per_namespace` (30) is reached before `actions.rollback.max_pods` (50): a rollback
+of a Deployment with more than 30 replicas needs a higher `max_pods_per_namespace`.
+
+A restart or a rollback replaces pods at the pace of the workload's own rollout strategy.
+PodDisruptionBudgets do not limit a rolling update (they govern evictions), and Guard makes no budget
+check for either action; `max_pods` and the per-namespace limits are the bounds. PodDisruptionBudget
+headroom is checked for `delete_pod` (section 17) and for a scale down.
 
 ## 12. Change freezes
 
@@ -372,15 +414,67 @@ With `rollout.suppress: true` Guard reads the rollout state of the target and:
 - blocks `rollback` while a rollout is progressing normally, and allows it when the rollout is stalled or
   failed, or when the workload is stable but unhealthy. Rolling back is what a stalled rollout calls for.
 
+A paused Deployment is a separate case with no policy key. When the target has `spec.paused: true`,
+`restart` and `rollback` are `blocked` with `target_paused`, whatever `rollout.suppress` says: a template
+change does not roll out while the Deployment is paused, so the action would do nothing until someone
+resumed it. `kubectl` refuses both on a paused Deployment as well.
+
 ## 14. GitOps-owned objects
 
 Guard recognises objects managed by Argo CD or Flux from their tracking labels and annotations and from
 their field managers. `actions.<name>.gitops_owned` then decides: `allow`, `require_approval` or `block`
 (`gitops_owned`).
 
-Defaults: `scale` and `rollback` are blocked on GitOps-owned objects, because the controller will revert
-them and the cluster will disagree with the repository in the meantime. `restart` is allowed: it changes
-only a pod-template annotation that is not in the repository.
+**Detection.** `gitops.detect` selects the built-in signals. An object counts as GitOps-owned when it
+carries any signal of a listed tool:
+
+| `detect` entry | signals |
+|---|---|
+| `argocd` | the annotation `argocd.argoproj.io/tracking-id`, when the id names the object it sits on (annotation tracking is the default since Argo CD 3.0; a copied object carrying another object's id does not count); the field manager `argocd-controller`, which is present only when Argo CD syncs with server-side apply |
+| `flux` | the label `kustomize.toolkit.fluxcd.io/name` or `helm.toolkit.fluxcd.io/name`; the field manager `kustomize-controller` |
+
+The label `app.kubernetes.io/instance` alone is not a signal. Helm charts set it on every release, so it
+does not show that a GitOps controller manages the object. Argo CD's older label tracking (its default
+before 3.0) writes only that label, or the key set with `application.instanceLabelKey`, so a cluster that
+still uses it needs `gitops.extra_markers`:
+
+```yaml
+gitops:
+  extra_markers:
+    - label: app.kubernetes.io/instance
+```
+
+`extra_markers` is a list, empty by default. Each entry is one `label` key or one `annotation` key; an
+object that carries the key, with any value, counts as GitOps-owned. The key must be a valid Kubernetes
+label or annotation key. With the entry above every object whose Helm chart sets that label counts as
+owned, whether or not Argo CD manages it, which errs on the strict side. An extra marker does not say
+which tool owns the object, so the Flux rule for restart below applies only to objects that carry Flux's
+own signals.
+
+Detection reads markers on the object and nothing else. An object managed by a tool or a tracking method
+that leaves none of these markers is not recognised, and Guard treats it as not GitOps-owned.
+
+**Defaults for scale and rollback.** Both are blocked on GitOps-owned objects, because the controller
+reverts a change to a field the repository defines, and the cluster disagrees with the repository in the
+meantime. Argo CD with self-heal reverts it in about 5 seconds; without self-heal the change stays until
+the next sync. Flux reverts it at its next reconcile interval, which is minutes.
+
+**Default for restart.** `restart` is allowed, with a caveat. A restart sets one pod-template annotation,
+`kubectl.kubernetes.io/restartedAt`, which the repository does not define. The two tools treat it
+differently:
+
+- Argo CD tolerates the annotation. Its behaviour for it under server-side diff is unverified.
+- Flux removes the annotation at its next reconcile, which causes a second rollout, when the write came
+  from a field manager Flux takes over (`kubectl` is one of them). Flux documents the field manager
+  `flux-client-side-apply` as preserved.
+
+So on a target detected as Flux-owned (which needs `flux` in `gitops.detect`) Guard will send the restart
+patch with the field manager `flux-client-side-apply`. Every other Kubernetes write Guard makes uses the
+field manager `odys-guard`.
+
+The limit of this default: it is not tested against a live Flux in v0.1, and an operator who set Flux's
+`--override-manager` flag can still see a second rolling restart. If that is unacceptable, set
+`actions.restart.gitops_owned: block`.
 
 ## 15. STOP
 
@@ -388,16 +482,34 @@ STOP is a latch. While it is set, no mutating action starts: new requests are `b
 `stop_engaged`, pending approvals cannot execute, and compensations do not run (an alert is raised
 instead).
 
-It can be set three ways, any of which is enough:
+It can be set two ways, either of which is enough:
 
-- `guard stop -m "reason"`;
+- `guard stop -m "reason"`, which sets the latch inside Guard;
 - creating the ConfigMap named by `stop.configmap` in Guard's namespace
-  (`kubectl -n odys-guard create configmap guard-stop`), which works even if Guard is unreachable;
-- the same ConfigMap also switches the admission policy shipped with Guard to refuse mutations from
-  Guard's own ServiceAccount in protected namespaces, so STOP holds at the API server too.
+  (`kubectl -n odys-guard create configmap guard-stop`), which works even if Guard is unreachable.
 
-Only an operator clears it (`guard resume`, and deleting the ConfigMap if it was created). Setting and
-clearing are audit records.
+The ConfigMap's existence is the signal; its content is ignored. A human creates it. Guard's
+ServiceAccount holds only `get` on that one name, so Guard can read the signal and can neither create nor
+remove it, and `guard stop` does not create it. Guard reads it under its action lock immediately before
+every change (stage 6 in section 20).
+
+The same ConfigMap also holds STOP at the API server. It is the parameter of an admission policy shipped
+with Guard (`guard-stop.guard.odys.dev`, SECURITY.md section 6.2). While the ConfigMap exists, the API
+server refuses every write that Guard's own ServiceAccount attempts on the resources that policy matches:
+the workload resources Guard acts on, and node updates. This holds in every namespace Guard can write to,
+not only in namespaces labelled as protected, so a Guard that is hung, faulty or compromised is stopped
+too. Three things to know:
+
+- There is a short propagation delay. The API server reads policy parameters from a watch cache, so the
+  refusal begins shortly after the ConfigMap is created and ends shortly after it is deleted.
+- The refusal covers Kubernetes writes. `terminate_db_connections` is not one; only Guard's own latch
+  stops it.
+- The Helm chart writes the ConfigMap's name into Guard's Role and into the binding of that policy.
+  `stop.configmap` must name the same ConfigMap as the chart.
+
+Only an operator clears STOP: `guard resume` for the latch, and deleting the ConfigMap if it was created.
+STOP stays engaged while either is set. Setting and clearing the latch are audit records. The ConfigMap is
+created and deleted outside Guard, so who did that is in the API server audit log, not in Guard's.
 
 ## 16. Outcome verification and compensation
 
@@ -426,7 +538,7 @@ it happens at most once. The outcome of a compensation is recorded and never com
 
 | key | actions | values | default |
 |---|---|---|---|
-| `tier` | all | `auto`, `approval`, `deny` | see section 3 |
+| `tier` | all | `auto`, `approval`, `deny` (read actions: `auto`, `deny`) | see section 3 |
 | `kinds` | restart, scale, rollback | subset of the kinds the action supports | all supported |
 | `when_healthy` | restart, delete_pod | `block`, `require_approval` | `block` |
 | `gitops_owned` | restart, scale, rollback | `allow`, `require_approval`, `block` | per action |
@@ -439,12 +551,35 @@ it happens at most once. The outcome of a compensation is recorded and never com
 | `only_guard_cordoned` | uncordon | boolean | `true` |
 | `cooldown` | mutating actions | duration | per action |
 | `budget` | mutating actions | `{capacity, refill_every}` | per action |
-| `outcome.window` | mutating actions | duration | `outcome.window` |
+| `outcome.window` | mutating actions | duration | `outcome.window`; rollback 5m, cordon 2m, terminate_db_connections 2m |
 | `outcome.compensate` | scale, rollback, cordon | `auto`, `off` | `outcome.compensate` |
 
 An action left out of `actions` keeps its defaults. To switch an action off, set `tier: deny`. A limit
 set to zero is a validation error where zero would silently disable the action (for example
 `max_pods: 0`); use `tier: deny` to say what you mean.
+
+**`when_hpa` (scale).** The HorizontalPodAutoscaler controller re-syncs about every 15 seconds and
+overrides a manual change to the replica count of its target. A scale through Guard on a target an
+autoscaler owns would not last, so the default is `block` (`hpa_managed`). With `require_approval` an
+operator can approve the scale, and the autoscaler can still override it at a following sync.
+
+**`evict` (delete_pod).** With `evict: true`, the default, Guard uses the Eviction API, and the API server
+enforces PodDisruptionBudgets. Guard checks first, and no policy key relaxes the check:
+
+- a budget that covers the pod and has no headroom is `blocked` with `pdb_no_headroom`;
+- Guard trusts a budget's headroom only when its `status.observedGeneration` equals its
+  `metadata.generation` and it reports no sync failure; otherwise the answer is `precondition_unknown`;
+- more than one budget matching the pod makes the Eviction API answer 500, so Guard refuses first:
+  `precondition_unknown` with `detail.reason: multiple_pdbs`.
+
+If the API server still answers 429 to the eviction, because the budget changed between Guard's read and
+its request, nothing was changed and the action ends `failed` with `execution_error` and
+`detail.reason: pdb_refused`; its budget tokens stay debited (section 9).
+
+With `evict: false` Guard deletes the pod directly. The API server applies no PodDisruptionBudget to a
+direct delete, so only Guard's own headroom check stands. Guard then needs the `delete` verb on `pods` in
+the allowed namespaces, which the Helm chart grants only with this setting; with the default Guard cannot
+delete a pod other than through an eviction.
 
 ## 18. The envelope: limits a policy cannot loosen
 
@@ -496,14 +631,15 @@ Guard evaluates in a fixed order and reports every reason it finds at the first 
    evidence presence. Refusals here are `denied`.
 3. Time and state Guard holds itself: STOP, freezes, evidence freshness, pending limits, one open action
    per target, cooldowns, budgets. Refusals here are `blocked`.
-4. Live cluster state: the namespace, the target, its health, rollout state, PodDisruptionBudgets,
-   autoscalers, GitOps ownership, blast radius, evidence consistency. Refusals are `blocked` or `denied`
-   as listed in API.md section 8. If Guard cannot read what it needs, it refuses
+4. Live cluster state: the namespace, the target, its health, rollout and paused state,
+   PodDisruptionBudgets, autoscalers, GitOps ownership, blast radius, evidence consistency. Refusals are
+   `blocked` or `denied` as listed in API.md section 8. If Guard cannot read what it needs, it refuses
    (`precondition_unknown`).
 5. Tier: `auto` continues; `approval` opens a request and waits.
 6. At execution, immediately before the change and under Guard's single action lock: stages 2 to 4 again
    against the current policy and the current cluster, the approval (present, unexpired, unused, bound to
-   this action), then budgets are debited and the start is written to the audit log.
+   this action), then budgets are debited and the start is written to the audit log. Nothing was held
+   for the action before this point, and nothing is refunded after it (sections 8 and 9).
 
 Stage 6 is the one that matters for safety. Stages 2 to 5 exist to answer early and to avoid asking a
 human about something that cannot run.

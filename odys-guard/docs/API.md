@@ -153,7 +153,7 @@ Idempotency-Key: 7c1f6c0e-…          (optional)
 | `target.name` | string (DNS subdomain) | yes | Exactly one object. No selectors, no wildcards, no `--all`. |
 | `params` | object | no (default `{}`) | Action parameters, section 6. |
 | `requester` | object | yes | `id` (required, must equal the authenticated principal), `agent`, `model`, `session`, `on_behalf_of` (optional strings, self-reported). |
-| `reason` | string | yes for mutating actions | Why. Free text for humans. Untrusted; never interpreted. |
+| `reason` | string | yes for mutating actions | Why. Free text for humans. Untrusted; never interpreted. Credential-shaped strings are redacted before it is stored (section 7). |
 | `evidence` | object | yes for mutating actions (policy can relax per action) | Section 7. |
 | `decision_ref` | string | no | The agent's own reference to the decision behind this request (a decision id, a trace id). Recorded; used for idempotency (section 10). |
 | `options.dry_run` | boolean | no | Evaluate everything, change nothing. A request may ask for a stricter mode than the server's; it can never ask for a looser one. |
@@ -223,7 +223,7 @@ DESIGN.md has the full lifecycle.
 | `outcome` | object or null | Present once `status` is `executed`. `verdict` is `pending`, `improved`, `no_change`, `worsened` or `unknown`. `before` and `after` are health snapshots of the target. `compensation.state` is `none`, `not_available`, `executed`, `blocked`, `failed`; `compensation.action_id` links the compensating action when there is one. |
 | `result` | object or null | For read actions (`status`, `list_pending`): the data. Null for mutating actions. |
 | `compensates` | string | Present only on a compensating action: the id of the action it undoes. Such an action has `requester.id` `guard:compensation`, is created by Guard itself, and is visible to the requester of the original action. |
-| `audit_ref` | object | `{seq, hash}` of the latest audit record about this action. `guard audit show <seq>` prints it; `guard audit verify` proves the chain it sits in. |
+| `audit_ref` | object | `{seq, hash}` of the latest audit record about this action. `guard audit show <seq>` prints it; `guard audit verify` checks the chain it sits in. Every Kubernetes request Guard sends for the action carries the User-Agent `odys-guard/<version> (<action id>)`, so the API server's audit log can be joined to Guard's by action id. |
 | `retry_after_seconds` | integer | Present on some `blocked` answers (`cooldown_active`, `budget_exhausted`, `change_freeze` with a known end). |
 | `created_at`, `updated_at` | RFC 3339 UTC | |
 
@@ -240,8 +240,8 @@ action_hash = "sha256:" + hex( SHA-256( canonical_json({
 }) ) )
 ```
 
-`canonical_json` is RFC 8785 (JCS): object keys sorted, no insignificant whitespace, UTF-8. The schema has
-no floating-point numbers, so number formatting is never ambiguous. `reason`, `evidence` and
+`canonical_json` is RFC 8785 (JCS): object keys sorted, no insignificant whitespace, UTF-8. The hashed
+object has no floating-point numbers, so number formatting is never ambiguous. `reason`, `evidence` and
 `decision_ref` are not in the hash: they describe why, not what. An approval binds to the action hash, to
 the action id, and to the live facts Guard pinned when it asked (section 11), so an approval can only ever
 authorise the exact change the approver was shown.
@@ -282,29 +282,62 @@ defaults are floors that a policy cannot lower.
 | `status` | any of the kinds above | none | auto (read) | n/a |
 | `list_pending` | none | none | auto (read) | n/a |
 
+Every change is bound to the object Guard evaluated. A workload write is a JSON Patch whose first
+operations are `test` on `/metadata/uid` and `/metadata/generation`, with the values Guard read at
+execution time, after it re-checked the facts pinned for the approval (section 11). Generation changes
+only when the spec changes, so status updates during an incident do not cause conflicts. An eviction or a
+pod deletion carries `preconditions.uid`. Where a JSON Patch `test` cannot be used (to be confirmed on
+kind at checkpoint (c) for the `scale` subresource and for nodes), the write carries the `resourceVersion`
+Guard read instead. Section 8 says how a pin failure is reported.
+
 Semantics and the live preconditions Guard checks before each one:
 
 **restart.** Sets `spec.template.metadata.annotations["kubectl.kubernetes.io/restartedAt"]`, the same
-change `kubectl rollout restart` makes. Preconditions: the target exists; no rollout is in progress; the
-target is not healthy right now (a healthy target is `blocked` with `target_healthy` unless the policy
-sends that case to approval); the number of pods affected is inside the blast radius.
+change `kubectl rollout restart` makes. Preconditions: the target exists; a Deployment is not paused
+(`spec.paused: true` is `blocked` with `target_paused`); no rollout is in progress; the target is not
+healthy right now (a healthy target is `blocked` with `target_healthy` unless the policy sends that case
+to approval); the number of pods affected is inside the blast radius. Guard makes no PodDisruptionBudget
+check for a restart: budgets govern evictions, and a rolling restart is paced by the workload's own
+rollout strategy. On a GitOps-owned target `actions.restart.gitops_owned` decides (default `allow`). Flux
+removes the annotation at its next reconcile, which causes a second rollout, when the write came from a
+field manager Flux takes over. On a target detected as Flux-owned Guard therefore sends the patch with the
+field manager `flux-client-side-apply`, which Flux documents as preserved; every other Kubernetes write
+Guard makes uses the field manager `odys-guard`. POLICY.md section 14 states the limits of that default.
 
 **scale.** Writes the `scale` subresource. Preconditions: `replicas` is inside the policy bounds and the
 step limit; the change is not a no-op (`already_in_desired_state`); no rollout is in progress; no
-HorizontalPodAutoscaler owns the target (`hpa_managed`); a scale down does not take the target below what
-its PodDisruptionBudget requires (`pdb_no_headroom`); the object is not GitOps-owned unless the policy
+HorizontalPodAutoscaler owns the target (`hpa_managed`: the autoscaler re-syncs about every 15 seconds and
+overrides a manual change, which is why `actions.scale.when_hpa` defaults to `block`); a scale down does
+not take the target below what its PodDisruptionBudget requires (`pdb_no_headroom`; this is Guard's own
+check, the API server applies no budget to a scale); the object is not GitOps-owned unless the policy
 allows it. Scaling to zero is `denied` unless the policy sets `allow_zero`.
 
 **rollback.** Restores the pod template of an earlier ReplicaSet revision, as `kubectl rollout undo` does.
-Preconditions: a previous revision exists (`no_previous_revision`); the requested revision exists and is
-not the current one; the rollout is not healthily in progress (a stalled or failed rollout may be rolled
-back; that is what rollback is for); the object is not GitOps-owned unless allowed. The approval names the
-exact source and destination revisions.
+Guard lists the ReplicaSets owned by the Deployment (by ownerReference UID) and reads the annotation
+`deployment.kubernetes.io/revision` on each. The destination is `to_revision` or, by default, the highest
+revision below the current one. Guard copies that ReplicaSet's pod template without the
+`pod-template-hash` label and replaces `/spec/template` with it; the replica count and the strategy are
+not touched. Preconditions: the Deployment is not paused (`target_paused`); an earlier revision exists,
+and a requested revision is in the history and is not the current one (`no_previous_revision` otherwise;
+a Deployment with `revisionHistoryLimit: 0` keeps no older ReplicaSet, so it has nothing to roll back
+to); the rollout is not healthily in progress (a stalled or failed rollout may be rolled back; that is
+what rollback is for); the object is not GitOps-owned unless allowed. The approval names the exact source
+and destination revisions.
 
 **delete_pod.** Uses the Eviction API by default, so the API server itself enforces PodDisruptionBudgets.
 Preconditions: the pod exists and has a controller (a bare pod would not come back: `unmanaged_pod`); the
 pod is not healthy right now, same rule as restart; the disruption is inside the blast radius of the
-owning workload. `grace_period_seconds: 0` (force delete) is not expressible.
+owning workload; a PodDisruptionBudget that covers the pod allows a disruption now (`pdb_no_headroom`
+otherwise). Guard trusts a budget's headroom only when its `status.observedGeneration` equals its
+`metadata.generation` and it reports no sync failure; otherwise the answer is `precondition_unknown`. More
+than one budget matching the pod makes the Eviction API answer 500, so Guard refuses first:
+`precondition_unknown` with `detail.reason: multiple_pdbs`. If the API server still answers 429 to the
+eviction, because the budget changed between Guard's read and its request, nothing was changed and the
+action is `failed` with `execution_error` and `detail.reason: pdb_refused`. With the policy setting
+`actions.delete_pod.evict: false` Guard deletes the pod directly instead. The API server applies no budget
+to a direct delete, so only Guard's own headroom precondition stands, and Guard then needs the `delete`
+verb on `pods`, which the Helm chart grants only with that setting. `grace_period_seconds: 0` (force
+delete) is not expressible.
 
 **cordon / uncordon.** Patches `spec.unschedulable`. Preconditions for cordon: the node exists, is not a
 control-plane node, is not already cordoned, and cordoning it keeps the cluster inside the node blast
@@ -312,11 +345,14 @@ radius (maximum cordoned nodes, minimum schedulable nodes). Guard annotates node
 a node someone else cordoned needs approval.
 
 **terminate_db_connections.** Guard connects to the registered PostgreSQL instance over the PostgreSQL
-protocol as a dedicated role that is a member of `pg_signal_backend`, and calls `pg_terminate_backend` on
-the selected backends. It never uses `pods/exec`. Preconditions: the pod is registered in the policy; the
-connection count Guard measures itself is above the policy threshold (`target_healthy` otherwise); the
-number of backends selected is at most `max_connections` and the policy cap. Guard's own connection,
-replication connections and superuser backends are never selected.
+protocol, with TLS, as a dedicated role that is a member of `pg_signal_backend`, and calls
+`pg_terminate_backend` on the selected backends. It never uses `pods/exec`. Preconditions: the pod is
+registered in the policy; the connection count Guard measures itself is above the policy threshold
+(`target_healthy` otherwise); the number of backends selected is at most `max_connections` and the policy
+cap. Guard's own connection, replication connections and superuser backends are never selected.
+Membership of `pg_signal_backend` lets that role terminate any non-superuser session on the instance, so
+what bounds the action is Guard's own selection of backends from the typed parameters and the policy, not
+the database's permission system.
 
 **status.** Read-only. `result` holds typed health facts about the target: replica counts, rollout state
 and revision, pod readiness and crash-loop counts, PodDisruptionBudget headroom, autoscaler presence,
@@ -337,12 +373,13 @@ none of them:
 
 1. **Freshness.** `evidence.observed_at` and every signal's `observed_at` must be no older than the
    policy's `evidence.max_age` (default 5 minutes) and no further in the future than the allowed clock
-   skew (default 30 seconds). Stale evidence is `blocked` with `evidence_stale`.
+   skew (default 30 seconds). Stale evidence is `blocked` with `evidence_stale`; a timestamp too far ahead
+   is `blocked` with `evidence_from_future`.
 2. **Consistency.** Signal types Guard can observe itself are compared with the live cluster. If the agent
    says three pods are crash-looping and none is, the request is `blocked` with `evidence_contradicted`:
    the agent is acting on a picture of the world that is no longer true.
 3. **Record.** The evidence is written to the audit log and shown to the approver, marked as the agent's
-   claim.
+   claim. Credential-shaped strings in its free text are redacted first (below).
 
 The decision to act never rests on a claim alone. The live preconditions in section 6 are read by Guard
 from the API server at execution time, whatever the evidence says.
@@ -367,10 +404,16 @@ from the API server at execution time, whatever the evidence says.
 | `signals[].name` | string | for `opaque` | What the signal is, in the agent's words. |
 | `signals[].source` | string | yes | Where it came from: `kubernetes`, `prometheus`, `loki`, a tool name. |
 | `signals[].observed_at` | RFC 3339 | yes | |
-| `signals[].value` | integer, or decimal string | no | Decimals are sent as strings (`"0.41"`) so the request has no floating-point numbers. JSON numbers with a fraction are accepted for `opaque` signals and stored as strings. |
+| `signals[].value` | integer, or decimal string | no | Decimals are sent as strings (`"0.41"`) so a request needs no floating-point numbers. JSON numbers with a fraction are accepted for `opaque` signals only and stored as strings. |
 | `signals[].unit`, `signals[].query` | string | no | |
 | `summary` | string | no | Untrusted free text. |
 | `links` | array of URL strings, at most 8 | no | Shown to approvers as text, never fetched by Guard. |
+
+`reason`, `summary`, `links` and `signals[].query` are written by the agent, and they end up in the audit
+log and in front of an approver. Before they are stored, Guard redacts credential-shaped strings in them
+(bearer tokens, private-key blocks, cloud access-key patterns, Guard's own `ogd_` tokens) and marks the
+audit record `redacted: true`. Redaction cannot change a decision: none of these fields is interpreted and
+none is in the action hash.
 
 Known signal types, which Guard can check against live state:
 
@@ -437,7 +480,7 @@ Reasons that accompany `blocked`:
 | `stop_engaged` | The STOP kill switch is set. |
 | `change_freeze` | A freeze window covers this action. `detail.until` when known. |
 | `cooldown_active` | A recent action on the same target, namespace or cluster. `detail.scope`, `retry_after_seconds`. |
-| `budget_exhausted` | A token bucket is empty. `detail.scope` is `action`, `target`, `requester` or `global`. |
+| `budget_exhausted` | A token bucket is empty. `detail.scope` is `action`, `target`, `requester` or `global`. Tokens are taken when execution starts and are never refunded (section 10). |
 | `pending_limit_reached` | Too many requests already await approval (per requester or in total). |
 | `target_busy` | Another action on the same target is still open (awaiting approval, executing, being verified or compensated). |
 | `interrupted` | Guard restarted before it reached a decision. Nothing was changed. Submit again. |
@@ -447,23 +490,37 @@ Reasons that accompany `blocked`:
 | `target_not_found` | The object does not exist. |
 | `target_healthy` | The target is healthy now; the action would disrupt a working workload. |
 | `rollout_in_progress` | A rollout is under way on the target. |
-| `no_previous_revision` | Rollback has nothing to roll back to. |
-| `pdb_no_headroom` | The change would violate a PodDisruptionBudget. |
+| `target_paused` | The Deployment has `spec.paused: true`. Applies to `restart` and `rollback`. |
+| `no_previous_revision` | Rollback has nothing to roll back to: the Deployment has no older ReplicaSet (it was never updated, or `revisionHistoryLimit` is 0), or the requested revision is not in its history or is the current one. |
+| `pdb_no_headroom` | `delete_pod`: a PodDisruptionBudget that covers the pod allows no disruption now. `scale` down: the new replica count is below what a budget requires. Not used for `restart`, which PodDisruptionBudgets do not limit. |
 | `hpa_managed` | An autoscaler owns the replica count. |
 | `already_in_desired_state` | Nothing to do (same replicas, already cordoned). |
-| `target_changed` | The object Guard pinned when it asked for approval is not the object that exists now (different UID, revision or replica count). |
+| `target_changed` | The object Guard pinned when it asked for approval is not the object that exists now (different UID, revision, replica count or schedulable state). Found by Guard's own re-check before execution starts: nothing was sent to the API server and nothing was debited. |
 | `approval_expired` | Nobody decided before the approval TTL. |
-| `precondition_unknown` | Guard could not read the live state it needs. It fails closed. |
+| `precondition_unknown` | Guard could not read the live state it needs, or cannot rely on what it read: a PodDisruptionBudget whose status is stale or reports a sync failure, or more than one budget matching the pod (`detail.reason: multiple_pdbs`). It fails closed. |
 | `shadow_mode`, `dry_run` | See the table above. |
 
 Reasons that accompany `failed`:
 
 | code | meaning |
 |---|---|
-| `execution_error` | The Kubernetes API or the database refused or errored. `detail.status`, `detail.reason`. |
+| `execution_error` | The Kubernetes API or the database refused or errored. `detail.status`, `detail.reason` (below). |
 | `execution_forbidden` | Guard's own credentials or an admission policy refused the change. |
 | `execution_timeout` | No answer inside the executor timeout. The change may or may not have been applied. |
 | `execution_indeterminate` | Guard stopped between starting the action and recording its result. It is not retried. |
+
+`execution_error` names these cases in `detail.reason`. In each of them the change was not applied:
+
+| `detail.reason` | meaning |
+|---|---|
+| `conflict` | A pin failed at the API server: the object is not the one Guard read when execution started (different UID or generation, or `resourceVersion` where that is the pin). `detail.status` is 422 for a failed JSON Patch `test` and 409 for a failed UID precondition or a stale `resourceVersion`. A pin that fails Guard's own re-check before execution starts is `blocked` with `target_changed` instead. |
+| `pdb_refused` | `delete_pod`: the API server answered 429 to the eviction, because the PodDisruptionBudget changed between Guard's read and its request. |
+| `anchor_unavailable` | Guard recorded the start of the execution but could not write the head of its audit log to the in-cluster anchor (the `guard-anchor` ConfigMap, DESIGN.md section 7), so it did not attempt the Kubernetes change. |
+
+A `failed` action has started, so its budget tokens and its cooldown stand and its approval, if it had
+one, is spent, in these three cases as in every other (section 10). With any other `execution_error`, a
+4xx `detail.status` means the API server rejected the change; a 5xx answer or a broken connection leaves
+the result unknown, as a timeout does, and Guard does not try again.
 
 Informational reasons on `executed` and `pending_approval`:
 
@@ -513,8 +570,14 @@ identified, recorded in the audit log with a digest of the body.
 - Keys are remembered for 24 hours.
 - Without any key, an identical request that is still `pending_approval` returns that pending action
   instead of opening a second approval.
-- Guard never retries an execution. A `failed` action is final; the agent decides what to ask for next,
-  and the cooldown and budget it consumed stand.
+- Guard never retries an execution whose result is unknown (a timeout, a connection error, a 5xx answer).
+  The one repeat it makes is inside a single execution, under the same lock: where a write is pinned by
+  `resourceVersion` (section 6), a 409 conflict is a definite non-application and may be tried again
+  after a fresh read and a full re-check, at most three attempts in total.
+- A `failed` action is final; the agent decides what to ask for next. There are no refunds: budget tokens
+  are debited when the start of the execution is recorded and are never returned, whatever the API server
+  then answers, and the cooldown stands. An approval is consumed in that same record, so it is spent even
+  if the API server rejects the call.
 
 ## 11. Approvals (operator side)
 
@@ -527,14 +590,25 @@ states the guarantees an integrator can rely on.
   for a scale, the node's schedulable state for a cordon. The approver's client sends back the hash it
   displayed; Guard refuses an approval whose hash does not match.
 - **Single use.** An approval authorises one execution. Consuming it and starting the execution are one
-  audit record.
+  audit record, the same record that debits the budgets. Nothing is refunded afterwards: the approval is
+  spent and the tokens stay debited even if the API server rejects the call.
 - **Expiring.** A request not decided inside the approval TTL (default 15 minutes) becomes `blocked` with
   `approval_expired`.
 - **Not self-service.** The approver must be an operator principal and must differ from the requester.
   Agent credentials are refused on the admin listener.
 - **Re-checked.** Approval starts execution immediately, and execution begins by evaluating everything
   again: policy, STOP, freezes, budgets, cooldowns, live preconditions, and the pinned facts. An approved
-  action that no longer passes is `blocked`; the approval is spent.
+  action that no longer passes is `blocked` and closed (`target_changed` when a pinned fact differs). No
+  budget token is taken for it, and the approval cannot be used again: it was bound to that action id, and
+  a new request needs a new approval.
+- **Nothing reserved.** While a request waits for approval Guard holds no budget token and no cooldown
+  slot for it; everything is decided again at execution. The approval views therefore show the live gate
+  state next to the request, for example "would be blocked now by `cooldown_active`". (The target itself
+  stays `target_busy` for other requests while the action is open.)
+- **Shown from Guard's record.** `guard show`, `guard approve` and the local page render the action, the
+  target, the parameters and the pinned facts in full from Guard's own record, never truncated and never
+  taken from agent text. What the agent wrote (`reason`, the evidence `summary`, `links` and signal
+  `query`) is shown escaped, capped in length and labelled as written by the agent.
 - **Not a bypass.** An approval satisfies the approval requirement only. It does not override cooldowns,
   budgets, freezes or STOP.
 
@@ -542,13 +616,20 @@ Operator commands:
 
 ```
 guard pending                         list requests awaiting approval
-guard show act_01JEKM…                everything about one request: action, target facts, evidence, reason
+guard show act_01JEKM…                one request: action, target facts, live gate state, evidence, reason
 guard approve act_01JEKM…             show the request, ask for confirmation, approve
 guard deny act_01JEKM… -m "why"       deny
 guard ui                              open the local approval page (prints a one-time URL)
 guard stop -m "why" / guard resume    the kill switch
 guard freeze --for 2h -m "why"        an ad-hoc change freeze (guard unfreeze ends it)
+guard audit accept-loss               after "state rollback detected" at start-up: accept the lost records
 ```
+
+`guard audit accept-loss` is a local administrator command for one case. At start-up Guard compares its
+audit log with the head it last wrote to the in-cluster anchor; if the log does not contain that record,
+Guard refuses to start ("state rollback detected"). The operator then either restores the log or runs
+this command, which appends a `state_reset` record naming the anchor it could not find, voids every
+pending approval, and leaves Guard in STOP until an operator resumes it.
 
 `guard approve` without a terminal needs `--hash sha256:…`: an approval is never given to "whatever is
 pending". The local page uses a one-time URL token exchanged for a short-lived session cookie, with CSRF
@@ -626,7 +707,7 @@ compensation runs, and when STOP is set or cleared.
   "event": "approval_requested",
   "at": "2026-12-08T10:15:09Z",
   "guard": { "cluster": "kind-guard-demo", "version": "0.1.0" },
-  "action": { …the action resource, with free-text fields truncated to 512 bytes… },
+  "action": { …the action resource: action, target and params in full, other text capped at 512 bytes… },
   "how_to_approve": "guard approve act_01JEKM3V7Q2H8ZP0T4W6XN9RDC"
 }
 ```
@@ -641,7 +722,7 @@ page. A failed delivery is logged and never blocks or changes a decision.
 | endpoint | auth | purpose |
 |---|---|---|
 | `GET /healthz` | none | Process is up. |
-| `GET /readyz` | none | 200 when Guard can decide safely (policy loaded, audit log writable, API server reachable); 503 otherwise. |
+| `GET /readyz` | none | 200 when Guard can decide safely (policy loaded, audit log writable, API server reachable); 503 otherwise. A Guard that refused to start, for example because its audit log does not contain the anchored head ("state rollback detected", section 11), never turns ready. |
 | `GET /metrics` | none (bind or NetworkPolicy restricted) | Prometheus metrics: decisions by status and reason code, pending approvals, bucket levels, audit sequence. |
 | `GET /v1/policy` | agent | The effective policy as it applies to the caller: actions, tiers, namespaces, bounds, mode. No credentials, no other requesters. Lets an agent plan without probing. |
 | `GET /v1/version` | agent | Guard version, API version, policy SHA-256, audit chain id. |
@@ -739,6 +820,8 @@ Rules the schema language cannot express, enforced by Guard:
   1 KiB, with the SHA-256 of the full value) and never interpreted.
 - `reason` and `evidence` are required for mutating actions unless the policy relaxes it.
 - `params` is validated per action (section 6) with unknown keys refused.
+- A signal of type `opaque` needs a `name`. A `value` that is a JSON number with a fraction is accepted
+  only on an `opaque` signal.
 - No duplicate keys anywhere in the document.
 
 ### ActionResource
