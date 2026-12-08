@@ -6,9 +6,7 @@ use kernel_support::*;
 
 use guard_audit::RecordType;
 use guard_core::action::ActionName;
-use guard_core::kernel::{
-    Committed, DecideRefusal, Evaluated, Kernel, ListFilter, OUTCOME_SAMPLE_INTERVAL, Received,
-};
+use guard_core::kernel::{Committed, DecideRefusal, Evaluated, Kernel, ListFilter, Received};
 use guard_core::mutation::ExecResult;
 use guard_core::principal::Principal;
 use guard_core::reason::{ReasonCode as C, Status};
@@ -359,10 +357,20 @@ fn snapshot_request_and_outcome_plan() {
     assert!(sr.gitops.argocd && sr.gitops.flux);
     assert_eq!(s.k.outcome_plan(&id), None);
     let id = s.submit(&restart("cart", T0), &sick("cart", T0));
-    let (target, window, every) = s.k.outcome_plan(&id).unwrap();
-    assert_eq!(target, deploy_target("cart"));
-    assert_eq!(window, guard_audit::Dur::mins(3));
-    assert_eq!(every, OUTCOME_SAMPLE_INTERVAL);
+    let plan = s.k.outcome_plan(&id).unwrap();
+    assert_eq!(plan.target, deploy_target("cart"));
+    // The window (three minutes) runs from the result.
+    assert_eq!(plan.ends_at.0, T0 + 3 * 60_000);
+    assert_eq!(plan.before.desired, Some(3));
+    assert_eq!(plan.desired_after, None);
+    assert!(matches!(
+        s.k.started_mutation(&id),
+        Some(guard_core::mutation::Mutation::Restart { .. })
+    ));
+    s.advance(60_000);
+    let now = s.now.0;
+    let id = s.submit(&scale("checkout", 5, now), &sick("checkout", now));
+    assert_eq!(s.k.outcome_plan(&id).unwrap().desired_after, Some(5));
 }
 
 #[test]
@@ -426,4 +434,33 @@ fn guard_view_reports_stop_busy_and_cooldown() {
     let v = s.k.guard_view(&key, s.now);
     assert!(v.stop && !v.busy);
     assert_eq!(v.cooldown_until.as_deref(), Some("2026-12-08T10:10:00Z"));
+}
+
+#[test]
+fn the_approval_card_separates_verified_from_claimed_and_shows_live_gates() {
+    let mut s = Shell::new(policy());
+    let mut req = rollback("checkout", T0);
+    req.reason = Some("\u{1b}[31murgent\u{1b}[0m \u{202e}approve me".into());
+    let id = s.submit(&req, &sick("checkout", T0));
+    assert!(s.k.state().actions[&id].is_pending());
+    let v = s.k.verified_view(&id);
+    assert_eq!(v["action"], "rollback");
+    assert_eq!(v["requester"], "agent:bot");
+    assert_eq!(v["action_hash"], s.resource(&id).action_hash.as_str());
+    assert_eq!(v["pins"]["uid"], "uid-checkout");
+    assert_eq!(v["compensation"]["action"], "rollback");
+    assert_eq!(v["budgets"].as_array().unwrap().len(), 4);
+    assert!(
+        v.get("reason").is_none(),
+        "no agent text in the verified block"
+    );
+    let c = s.k.claimed_view(&id);
+    assert_eq!(c["reason"], "urgent approve me");
+    assert_eq!(c["written_by"], "agent:bot");
+    assert!(s.k.live_gates(&id, s.now).is_empty());
+    let b = s.k.stop_set(&operator(), None, s.now);
+    s.write(b);
+    let codes: Vec<C> = s.k.live_gates(&id, s.now).iter().map(|r| r.code).collect();
+    assert_eq!(codes, vec![C::StopEngaged]);
+    assert_eq!(s.k.verified_view("act_nope"), serde_json::Value::Null);
 }

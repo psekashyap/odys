@@ -19,6 +19,7 @@ mod buckets;
 mod codec;
 mod freeze;
 mod gates;
+mod operator;
 mod recover;
 mod state;
 mod steps;
@@ -26,6 +27,7 @@ mod views;
 
 pub use buckets::{BucketState, refill};
 pub use freeze::freeze_covers;
+pub use operator::{CLAIMED_STRING_BYTES, OutcomePlan, inert_text, inert_value};
 pub use state::*;
 
 use crate::action::ActionName;

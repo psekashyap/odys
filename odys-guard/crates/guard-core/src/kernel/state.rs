@@ -146,6 +146,15 @@ impl ActionEntry {
         !matches!(self.step, Step::Closed)
     }
 
+    /// Awaiting an operator's decision (`pending_approval`; expiry is applied by `tick`).
+    pub fn is_pending(&self) -> bool {
+        self.step == Step::AwaitingApproval
+            && self
+                .approval
+                .as_ref()
+                .is_some_and(|a| a.state == crate::resource::ApprovalState::Pending)
+    }
+
     /// Whether the action holds its target for the one-open-action rule at `now` (POLICY.md section
     /// 10): awaiting approval, approved, executing, being verified, or being compensated. A received
     /// action, or one allowed and on its way to commit, does not hold it yet; the commit re-check

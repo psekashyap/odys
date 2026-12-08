@@ -7,10 +7,10 @@ use super::codec::{
 };
 use super::gates::{Gates, Judgement, Outcome, snapshot_matches};
 use super::{
-    Committed, DecideRefusal, EvalCtx, Evaluated, IDEMPOTENCY_TTL, Kernel, OUTCOME_GRACE,
-    OUTCOME_SAMPLE_INTERVAL, Received, Step, closes_as, reason,
+    Committed, DecideRefusal, EvalCtx, Evaluated, IDEMPOTENCY_TTL, Kernel, OUTCOME_GRACE, Received,
+    Step, closes_as, reason,
 };
-use crate::action::{ActionName, SYSTEM_NAMESPACES, Target, TargetKey, TargetKind};
+use crate::action::{ActionName, SYSTEM_NAMESPACES, TargetKey};
 use crate::health::HealthSnapshot;
 use crate::mutation::{DryRunAnswer, ExecResult, Mutation};
 use crate::policy::Tier;
@@ -22,7 +22,7 @@ use crate::resource::ApprovalState;
 use crate::snapshot::{GitopsDetect, SnapshotRequest, SnapshotResult, StopRead, TargetState};
 use crate::verdict::{Sample, Verdict};
 use guard_audit::payload as p;
-use guard_audit::{Dur, RecordBody, RecordType, UnixMillis};
+use guard_audit::{RecordBody, RecordType, UnixMillis};
 use serde_json::{Value, json};
 
 /// The fields of a `decision` record.
@@ -1420,39 +1420,6 @@ impl Kernel {
             .policy
             .as_ref()
             .map(|p| p.stop.configmap.as_str())
-    }
-
-    /// What to watch after an execution: the target (for `delete_pod`, the owning workload when it is
-    /// one of Guard's kinds), the outcome window, and the sampling interval. `None` when the action has
-    /// no outcome watch (not started, failed definitely, or already judged). The window's end is in the
-    /// action resource (`outcome.window_ends_at`).
-    pub fn outcome_plan(&self, action_id: &str) -> Option<(Target, Dur, Dur)> {
-        let e = self.state.actions.get(action_id)?;
-        if e.step != Step::Verifying {
-            return None;
-        }
-        let x = e.execution.as_ref()?;
-        let req = e.req.as_ref()?;
-        let TargetSel::Known { target } = &req.target else {
-            return None;
-        };
-        let mut watch = target.clone();
-        if target.kind == TargetKind::Pod
-            && let Some(k) = &e.target_key
-        {
-            let parts: Vec<&str> = k.0.splitn(3, '/').collect();
-            if let [ns, kind, name] = parts.as_slice()
-                && let Some(kind) = TargetKind::parse(kind)
-                && kind.is_workload()
-            {
-                watch = Target {
-                    namespace: Some((*ns).to_string()),
-                    kind,
-                    name: (*name).to_string(),
-                };
-            }
-        }
-        Some((watch, x.outcome_window, OUTCOME_SAMPLE_INTERVAL))
     }
 }
 
