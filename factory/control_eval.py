@@ -49,7 +49,12 @@ def _rel(t, origin):
 
 def opened_incident(dec):
     """decision_eval.detected, restated (no circular import): an incident unless the decision is NO_ACTION_NEEDED with no
-    LEADING/SUPPORTED hypothesis naming a mechanism."""
+    LEADING/SUPPORTED hypothesis naming a mechanism -- and never a decision the Brain itself marked as not detected: its
+    incident id is noinc- (odys_brain.decide: 'inc-' only when the detector fired), as every warm-up abstention of the
+    first ~120 s is (INSUFFICIENT_EVIDENCE: less than the baseline plus confirmation buckets of history); the live loop
+    opens no incident for those either."""
+    if str((dec.get('incident') or {}).get('incident_id') or '').startswith('noinc-'):
+        return False
     live = [h for h in dec.get('hypotheses') or [] if h.get('status') in ('LEADING', 'SUPPORTED') and h.get('mechanism') != 'UNKNOWN']
     return not ((dec.get('outcome') or {}).get('kind') == 'NO_ACTION_NEEDED' and not live)
 

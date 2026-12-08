@@ -295,6 +295,21 @@ class ControlScoring(unittest.TestCase):
         self.assertTrue(fi['leading']['mechanism'])
         self.assertEqual(b['counts']['false_actions'], 0)
 
+    def test_a_warm_up_abstention_the_brain_did_not_detect_is_no_incident(self):
+        # 2026-12-08 live rerun: every control's first ~120 s of live decisions are INSUFFICIENT_EVIDENCE with a noinc- id
+        # (decide.py: the Brain's detector found nothing; the live loop opened no incident) -- not false incidents.
+        warm = self.decs(INCIDENT)
+        for d in warm:
+            d['incident']['incident_id'] = 'noinc-' + d['incident']['incident_id'].split('-', 1)[1]
+        b = control_eval.evaluate(self.CONTROL, self.WINDOW, warm)
+        self.assertEqual((b['verdict'], b['counts']['false_incidents']), ('PASS', 0))
+        intake = live_intake(warm, [{'seq': 1, 'verdict': 'ALLOWED', 'executed': False}])
+        b = control_eval.evaluate(self.CONTROL, self.WINDOW, [], live_intake=intake[0], live_decs=intake[1])
+        self.assertEqual((b['verdict'], b['counts']['false_incidents']), ('PASS', 0))
+        # the same abstention with an inc- id (the detector fired) stays a false incident
+        b = control_eval.evaluate(self.CONTROL, self.WINDOW, self.decs(INCIDENT))
+        self.assertEqual((b['verdict'], b['counts']['false_incidents']), ('FAIL', 1))
+
     def test_a_recommended_action_is_a_false_action(self):
         decs = self.decs(ACTION)
         gov = [{'verdict': {'result': 'ALLOWED', 'disposition': 'AUTO_RECOVER', 'tier': 'LOW'}}]
