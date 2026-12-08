@@ -670,7 +670,13 @@ async fn pg_server(mut server: tokio::io::DuplexStream, script: Script) -> Vec<S
     let (_, rest) = cstr(&body);
     let client_first = std::str::from_utf8(&rest[4..]).unwrap().to_string();
     let bare = client_first.strip_prefix("n,,").unwrap().to_string();
-    let nonce = bare.split("r=").nth(1).unwrap().to_string();
+    // The attribute, not the first "r=": the client's nonce is random printable text and may contain
+    // "r=" itself (never a comma, which separates the attributes).
+    let nonce = bare
+        .split(',')
+        .find_map(|f| f.strip_prefix("r="))
+        .expect("client-first has a nonce")
+        .to_string();
     let salt = b"guard-test-salt!";
     let server_first = format!("r={nonce}srvnonce,s={},i=4096", b64(salt));
     let mut cont = 11i32.to_be_bytes().to_vec();
