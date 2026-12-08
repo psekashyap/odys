@@ -134,12 +134,12 @@ enum Suppress {
     /// restart, scale: a rollout progressing normally, and `settle` after one completes. A stalled
     /// rollout is not "in progress" for them (DESIGN.md section 9, POLICY.md section 13): restarting a
     /// crash-looping Deployment whose rollout stalled is the main use of `restart`.
-    WhileUnsettled,
+    Unsettled,
     /// delete_pod, on the owner: any rollout not complete (a stalled one included: rollback is the
     /// action for that case), and `settle` after it completes.
-    WhileUnsettledOrStalled,
+    UnsettledOrStalled,
     /// rollback: only a rollout progressing normally.
-    WhileProgressing,
+    Progressing,
 }
 
 /// Rollout suppression (POLICY.md section 13), on the target or, for delete_pod, its owner.
@@ -157,8 +157,8 @@ fn suppression(
     let in_progress = lagging
         || match (w.rollout, mode) {
             (RolloutState::Progressing, _) => true,
-            (RolloutState::Stalled, Suppress::WhileUnsettledOrStalled) => true,
-            (RolloutState::Stalled, Suppress::WhileUnsettled | Suppress::WhileProgressing)
+            (RolloutState::Stalled, Suppress::UnsettledOrStalled) => true,
+            (RolloutState::Stalled, Suppress::Unsettled | Suppress::Progressing)
             | (RolloutState::Complete, _) => false,
         };
     let state = if lagging {
@@ -178,7 +178,7 @@ fn suppression(
         return;
     }
     // `settle` runs from the completion of a rollout; a stalled one never completed.
-    if matches!(mode, Suppress::WhileProgressing)
+    if matches!(mode, Suppress::Progressing)
         || w.rollout != RolloutState::Complete
         || policy.rollout.settle.0 <= 0
     {
@@ -263,7 +263,7 @@ fn restart(
     let a = ActionName::Restart;
     let cfg = &policy.actions.restart;
     paused(w, a, f);
-    suppression(policy, w, Suppress::WhileUnsettled, now, f);
+    suppression(policy, w, Suppress::Unsettled, now, f);
     if workload_healthy(w) {
         when_healthy(cfg.when_healthy, a, f);
     }
@@ -319,7 +319,7 @@ fn scale(
     if step > limit {
         f.deny.push(out(rule, limit));
     }
-    suppression(policy, w, Suppress::WhileUnsettled, now, f);
+    suppression(policy, w, Suppress::Unsettled, now, f);
     if w.hpa {
         match cfg.when_hpa {
             BlockOrApproval::Block => f.block.push(
@@ -412,7 +412,7 @@ fn rollback(
     let a = ActionName::Rollback;
     let cfg = &policy.actions.rollback;
     paused(w, a, f);
-    suppression(policy, w, Suppress::WhileProgressing, UnixMillis(0), f);
+    suppression(policy, w, Suppress::Progressing, UnixMillis(0), f);
     let dest = match rollback_destination(w, to_revision) {
         Ok(d) => Some(d),
         Err(r) => {
@@ -551,7 +551,7 @@ fn delete_pod(
             match p.owner_facts.as_deref() {
                 Some(o) if o.uid == *uid && o.name == *name && o.namespace == p.namespace => {
                     if counts_sane(o) {
-                        suppression(policy, o, Suppress::WhileUnsettledOrStalled, now, f);
+                        suppression(policy, o, Suppress::UnsettledOrStalled, now, f);
                     } else {
                         f.block.push(unknown(
                             "inconsistent_counts",
