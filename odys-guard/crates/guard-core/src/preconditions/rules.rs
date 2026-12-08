@@ -7,7 +7,7 @@ use crate::action::{ActionName, TargetKind};
 use crate::policy::{AllowApprovalDeny, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::Params;
-use crate::snapshot::GitopsOwner;
+use crate::snapshot::{GitopsOwner, OwnerKind};
 use serde_json::json;
 
 /// An `approval_required` reason: `rule` is the policy key, `why` its name in POLICY.md section 6.
@@ -47,6 +47,29 @@ pub(crate) fn kind_implemented(policy: &Policy, action: ActionName, kind: Target
             policy.experimental.statefulset_daemonset
         }
     }
+}
+
+/// Whether this build acts on a pod owned by a workload of this kind (`delete_pod`): pods of
+/// StatefulSets and DaemonSets need the same switch as the workloads themselves.
+pub(crate) fn owner_implemented(policy: &Policy, kind: OwnerKind) -> bool {
+    match kind {
+        OwnerKind::Deployment | OwnerKind::ReplicaSet => true,
+        OwnerKind::StatefulSet | OwnerKind::DaemonSet => policy.experimental.statefulset_daemonset,
+    }
+}
+
+pub(super) fn not_implemented_owner(kind: OwnerKind) -> Reason {
+    let kind = match kind {
+        OwnerKind::Deployment => "Deployment",
+        OwnerKind::StatefulSet => "StatefulSet",
+        OwnerKind::DaemonSet => "DaemonSet",
+        OwnerKind::ReplicaSet => "ReplicaSet",
+    };
+    Reason::new(
+        ReasonCode::KindNotSupported,
+        format!("delete_pod of a pod owned by a {kind} is not available in this build of Guard"),
+    )
+    .detail(json!({ "reason": "not_implemented" }))
 }
 
 pub(super) fn not_implemented_action(action: ActionName) -> Reason {

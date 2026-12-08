@@ -166,6 +166,18 @@ pub struct WorkloadFacts {
     pub hpa: bool,
     pub gitops: GitopsOwner,
     pub pdbs: Vec<PdbFacts>,
+    /// `spec.updateStrategy.type: OnDelete` (StatefulSet, DaemonSet): a template change replaces no
+    /// pod until someone deletes it.
+    #[serde(default)]
+    pub on_delete: bool,
+    /// StatefulSet `spec.updateStrategy.rollingUpdate.partition`: pods with a lower ordinal keep the
+    /// old template. 0 for the other kinds.
+    #[serde(default)]
+    pub partition: i64,
+    /// StatefulSet with `podManagementPolicy: OrderedReady` (the default): the controller acts on no
+    /// pod past the first one that is not ready, so a rolling update does not start while one is not.
+    #[serde(default)]
+    pub ordered_ready: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -4,14 +4,14 @@
 use super::live::rollback_destination;
 use super::rules::{
     action_implemented, kind_implemented, not_implemented_action, not_implemented_kind,
-    params_match, params_mismatch, unknown,
+    not_implemented_owner, owner_implemented, params_match, params_mismatch, unknown,
 };
 use crate::action::ActionName;
 use crate::mutation::{FIELD_MANAGER, FLUX_FIELD_MANAGER, Mutation};
 use crate::policy::{GitopsTool, Policy};
 use crate::reason::{Reason, ReasonCode};
 use crate::request::Params;
-use crate::snapshot::{GitopsOwner, PodFacts, Snapshot, TargetState, WorkloadFacts};
+use crate::snapshot::{GitopsOwner, PodFacts, PodOwner, Snapshot, TargetState, WorkloadFacts};
 use guard_audit::UnixMillis;
 use serde_json::json;
 
@@ -117,6 +117,11 @@ pub(super) fn plan_mutation(
             grace_period_seconds,
         } => {
             let p = pod(snapshot)?;
+            if let PodOwner::Workload { kind, .. } = &p.owner
+                && !owner_implemented(policy, *kind)
+            {
+                return Err(not_implemented_owner(*kind));
+            }
             Ok(Mutation::EvictPod {
                 namespace: p.namespace.clone(),
                 name: p.name.clone(),

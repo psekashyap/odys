@@ -167,6 +167,69 @@ pub struct ReplicaSetWorkload {
     pub created_at: Option<UnixMillis>,
 }
 
+/// The fields of a StatefulSet or a DaemonSet that both kinds share with a Deployment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorkloadMeta {
+    pub namespace: String,
+    pub name: String,
+    pub uid: String,
+    pub generation: i64,
+    pub observed_generation: Option<i64>,
+    pub selector: Selector,
+    /// `spec.template` as JSON.
+    pub template: Value,
+    pub labels: BTreeMap<String, String>,
+    pub annotations: BTreeMap<String, String>,
+    /// The `manager` of every `managedFields` entry.
+    pub managers: Vec<String>,
+}
+
+impl WorkloadMeta {
+    pub fn template_labels(&self) -> BTreeMap<String, String> {
+        string_map(self.template.pointer("/metadata/labels"))
+    }
+    pub fn template_annotations(&self) -> Option<BTreeMap<String, String>> {
+        self.template
+            .pointer("/metadata/annotations")
+            .filter(|v| v.is_object())
+            .map(|v| string_map(Some(v)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatefulSetObs {
+    pub meta: WorkloadMeta,
+    /// `spec.replicas` (default 1).
+    pub replicas: i64,
+    /// `status.replicas`: pods created, the condemned ones of a scale down included.
+    pub status_replicas: i64,
+    pub ready: i64,
+    /// `status.updatedReplicas`: pods on the update revision, ready or not.
+    pub updated: i64,
+    pub available: i64,
+    /// `spec.updateStrategy.type` is `OnDelete`.
+    pub on_delete: bool,
+    /// `spec.updateStrategy.rollingUpdate.partition` (default 0).
+    pub partition: i64,
+    /// `spec.podManagementPolicy` is `OrderedReady` (the default) rather than `Parallel`.
+    pub ordered_ready: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DaemonSetObs {
+    pub meta: WorkloadMeta,
+    /// `status.desiredNumberScheduled`: the nodes that should run a pod.
+    pub desired: i64,
+    /// `status.numberReady`.
+    pub ready: i64,
+    /// `status.updatedNumberScheduled`: nodes running a pod of the current template, ready or not.
+    pub updated: i64,
+    /// `status.numberAvailable`.
+    pub available: i64,
+    /// `spec.updateStrategy.type` is `OnDelete`.
+    pub on_delete: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PodObs {
     pub namespace: String,
@@ -177,6 +240,8 @@ pub struct PodObs {
     pub ready: bool,
     pub controller: Option<OwnerRef>,
     pub problems: PodProblems,
+    /// `metadata.creationTimestamp`: when the controller last replaced this pod.
+    pub created_at: Option<UnixMillis>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -235,7 +300,7 @@ impl HpaObs {
     }
 }
 
-/// Everything read around one Deployment.
+/// Everything read around one workload.
 #[derive(Clone, Debug, Default)]
 pub struct Surroundings {
     pub replicasets: Vec<ReplicaSetObs>,
@@ -493,6 +558,9 @@ pub fn deployment_facts(
             &d.managers,
         ),
         pdbs,
+        on_delete: false,
+        partition: 0,
+        ordered_ready: false,
     })
 }
 
@@ -562,7 +630,188 @@ pub fn replicaset_facts(rs: &ReplicaSetObs, around: &Surroundings) -> WorkloadFa
             })
             .map(PdbObs::facts)
             .collect(),
+        on_delete: false,
+        partition: 0,
+        ordered_ready: false,
     }
+}
+
+/// The pods a StatefulSet or DaemonSet controls (by controller ownerReference kind and UID).
+fn controlled_pods<'a>(kind: &str, m: &WorkloadMeta, around: &'a Surroundings) -> Vec<&'a PodObs> {
+    around
+        .pods
+        .iter()
+        .filter(|p| {
+            p.namespace == m.namespace
+                && p.controller
+                    .as_ref()
+                    .is_some_and(|o| o.kind == kind && o.uid == m.uid)
+        })
+        .collect()
+}
+
+/// Rollout state of a StatefulSet or DaemonSet, which have no `Progressing` condition and no deadline
+/// (DESIGN.md section 9). Readiness is not part of it, so that a workload whose pods crash after
+/// every pod was replaced is unhealthy, not "in progress" forever: the rollout is complete once the
+/// controller observed the spec and every pod it would update carries the current template. An update
+/// still pending while a pod crash-loops is stalled: the controllers wait for unhealthy pods without
+/// limit. `OnDelete` rolls nothing by itself and is always complete.
+fn template_rollout(
+    observed: bool,
+    on_delete: bool,
+    updated: i64,
+    to_update: i64,
+    extra_pods: bool,
+    pods: &[&PodObs],
+) -> RolloutState {
+    let pending = !on_delete && (updated < to_update || extra_pods);
+    if !observed {
+        RolloutState::Progressing
+    } else if !pending {
+        RolloutState::Complete
+    } else if pods.iter().any(|p| p.problems.crashlooping > 0) {
+        RolloutState::Stalled
+    } else {
+        RolloutState::Progressing
+    }
+}
+
+pub fn statefulset_rollout_state(s: &StatefulSetObs, pods: &[&PodObs]) -> RolloutState {
+    let m = &s.meta;
+    let to_update = s.replicas.saturating_sub(s.partition.max(0)).max(0);
+    template_rollout(
+        m.observed_generation.is_some_and(|o| o >= m.generation),
+        s.on_delete,
+        s.updated,
+        to_update,
+        s.status_replicas > s.replicas,
+        pods,
+    )
+}
+
+pub fn daemonset_rollout_state(d: &DaemonSetObs, pods: &[&PodObs]) -> RolloutState {
+    let m = &d.meta;
+    template_rollout(
+        m.observed_generation.is_some_and(|o| o >= m.generation),
+        d.on_delete,
+        d.updated,
+        d.desired,
+        false,
+        pods,
+    )
+}
+
+/// The facts a StatefulSet and a DaemonSet share. `rollout_completed_at` is the creation time of the
+/// newest pod, the last thing a rollout does being to replace a pod: neither kind records when a
+/// rollout completed. Without pods it is unknown.
+fn template_workload_facts(
+    kind: TargetKind,
+    m: &WorkloadMeta,
+    pods: &[&PodObs],
+    counts: (i64, i64, i64, i64),
+    rollout: RolloutState,
+    around: &Surroundings,
+    gitops: &GitopsDetect,
+) -> WorkloadFacts {
+    let (desired, ready, updated, available) = counts;
+    let template_labels = m.template_labels();
+    let template_annotations = m.template_annotations();
+    let rollout_completed_at = match rollout {
+        RolloutState::Complete => pods.iter().filter_map(|p| p.created_at).max(),
+        _ => None,
+    };
+    WorkloadFacts {
+        kind,
+        namespace: m.namespace.clone(),
+        name: m.name.clone(),
+        uid: m.uid.clone(),
+        generation: m.generation,
+        observed_generation: m.observed_generation,
+        desired,
+        ready,
+        updated,
+        available,
+        available_condition: None,
+        rollout,
+        rollout_completed_at,
+        paused: false,
+        revision: None,
+        history: Vec::new(),
+        revision_history_limit: None,
+        current_template_hash: None,
+        template_has_annotations: template_annotations.is_some(),
+        restarted_at: template_annotations
+            .and_then(|a| a.get(guard_core::mutation::RESTARTED_AT).cloned()),
+        problems: sum_problems(pods),
+        hpa: around
+            .hpas
+            .iter()
+            .any(|h| h.namespace == m.namespace && h.targets(kind, &m.name)),
+        gitops: detect_gitops(
+            gitops,
+            "apps",
+            kind.as_str(),
+            &m.namespace,
+            &m.name,
+            &m.labels,
+            &m.annotations,
+            &m.managers,
+        ),
+        pdbs: around
+            .pdbs
+            .iter()
+            .filter(|b| {
+                b.namespace == m.namespace
+                    && (b.matches(&template_labels) || pods.iter().any(|p| b.matches(&p.labels)))
+            })
+            .map(PdbObs::facts)
+            .collect(),
+        on_delete: false,
+        partition: 0,
+        ordered_ready: false,
+    }
+}
+
+pub fn statefulset_facts(
+    s: &StatefulSetObs,
+    around: &Surroundings,
+    gitops: &GitopsDetect,
+) -> WorkloadFacts {
+    let pods = controlled_pods("StatefulSet", &s.meta, around);
+    let rollout = statefulset_rollout_state(s, &pods);
+    let mut w = template_workload_facts(
+        TargetKind::StatefulSet,
+        &s.meta,
+        &pods,
+        (s.replicas, s.ready, s.updated, s.available),
+        rollout,
+        around,
+        gitops,
+    );
+    w.on_delete = s.on_delete;
+    w.partition = s.partition.max(0);
+    w.ordered_ready = s.ordered_ready;
+    w
+}
+
+pub fn daemonset_facts(
+    d: &DaemonSetObs,
+    around: &Surroundings,
+    gitops: &GitopsDetect,
+) -> WorkloadFacts {
+    let pods = controlled_pods("DaemonSet", &d.meta, around);
+    let rollout = daemonset_rollout_state(d, &pods);
+    let mut w = template_workload_facts(
+        TargetKind::DaemonSet,
+        &d.meta,
+        &pods,
+        (d.desired, d.ready, d.updated, d.available),
+        rollout,
+        around,
+        gitops,
+    );
+    w.on_delete = d.on_delete;
+    w
 }
 
 /// How a pod is owned, as far as the reader could resolve it.
@@ -572,11 +821,13 @@ pub enum ResolvedOwner {
     Deployment(Box<DeploymentObs>),
     /// A ReplicaSet without a controller of its own.
     BareReplicaSet(Box<ReplicaSetObs>),
+    StatefulSet(Box<StatefulSetObs>),
+    DaemonSet(Box<DaemonSetObs>),
     Unmanaged,
 }
 
-/// Resolve a pod's controller chain. `Err` for owners not supported yet (StatefulSet, DaemonSet: Phase 2)
-/// and for references that point at nothing, so that the snapshot is incomplete rather than a guess.
+/// Resolve a pod's controller chain. `Err` for references that point at nothing or through an
+/// unsupported kind, so that the snapshot is incomplete rather than a guess.
 pub fn resolve_owner<'a>(
     pod: &PodObs,
     replicasets: &'a [ReplicaSetObs],
@@ -604,18 +855,25 @@ pub fn resolve_owner<'a>(
                 )),
             }
         }
-        "StatefulSet" | "DaemonSet" => Err(format!(
-            "pods owned by a {} are not supported yet",
-            ctrl.kind
-        )),
+        "StatefulSet" => Ok(OwnerStep::StatefulSet {
+            name: ctrl.name.clone(),
+            uid: ctrl.uid.clone(),
+        }),
+        "DaemonSet" => Ok(OwnerStep::DaemonSet {
+            name: ctrl.name.clone(),
+            uid: ctrl.uid.clone(),
+        }),
         _ => Ok(OwnerStep::Unmanaged),
     }
 }
 
-/// The first step of a pod's owner chain; a Deployment still has to be read by name.
+/// The first step of a pod's owner chain; a Deployment, StatefulSet or DaemonSet still has to be read
+/// by name, and must carry the UID the reference names.
 #[derive(Debug)]
 pub enum OwnerStep<'a> {
     Deployment { name: String, uid: String },
+    StatefulSet { name: String, uid: String },
+    DaemonSet { name: String, uid: String },
     BareReplicaSet(&'a ReplicaSetObs),
     Unmanaged,
 }
@@ -648,6 +906,30 @@ pub fn pod_facts(
                     kind: OwnerKind::ReplicaSet,
                     name: rs.name.clone(),
                     uid: rs.uid.clone(),
+                },
+                Some(Box::new(facts)),
+            )
+        }
+        ResolvedOwner::StatefulSet(st) => {
+            let empty = Surroundings::default();
+            let facts = statefulset_facts(st, owner_around.unwrap_or(&empty), gitops);
+            (
+                PodOwner::Workload {
+                    kind: OwnerKind::StatefulSet,
+                    name: st.meta.name.clone(),
+                    uid: st.meta.uid.clone(),
+                },
+                Some(Box::new(facts)),
+            )
+        }
+        ResolvedOwner::DaemonSet(ds) => {
+            let empty = Surroundings::default();
+            let facts = daemonset_facts(ds, owner_around.unwrap_or(&empty), gitops);
+            (
+                PodOwner::Workload {
+                    kind: OwnerKind::DaemonSet,
+                    name: ds.meta.name.clone(),
+                    uid: ds.meta.uid.clone(),
                 },
                 Some(Box::new(facts)),
             )
