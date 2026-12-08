@@ -1781,7 +1781,10 @@ suites switch it on (`tests/e2e/tests/lane_d.rs`). Lane E status: the uncordon t
 worsened cordon, the checks at a compensation's commit, the `CompensationBlocked` Event, and the
 failure cases of section 12.3 as engine tests (`crates/guard-server/tests/engine_failure_cases.rs`) and
 kind tests (`tests/e2e/tests/lane_e.rs`). A worsened cordon is not reproduced on kind (it needs a
-worker to fail); it is tested on the fake cluster only.
+worker to fail); it is tested on the fake cluster only. On the shared kind cluster the lane D suite
+(5 tests), the lane E suite (8 tests) and the live node patch test pass. `experimental.cordon` stays
+off by default until those suites run in CI, a worsened cordon is seen on a real cluster, and the
+optional `guard-nodes` policy (lane B) is tested together with Guard's own node patches.
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
@@ -1831,8 +1834,9 @@ Kubernetes version, a musl build and the image; arm64 best effort.
    - whether a JSON Patch `test` can be used on the `scale` subresource, and the status code and body
      a failed `test` returns; if it cannot be used, the `resourceVersion` fallback of section 8 applies
      there, and it is to be confirmed that such a patch is refused with 409 when stale. Nodes use the
-     fallback (lane D); that a stale node patch gets 409 rests on the API convention and is exercised
-     only on the fake cluster;
+     fallback (lane D); on kind (`node_patch_is_pinned_and_retried` in `crates/guard-kube/tests/kind.rs`)
+     a stale node patch gets 409 and is sent again, and another UID in the body gets 422 Invalid, which
+     section 8 counts as `conflict` after a re-read;
    - that `metadata.generation` moves only on spec changes for the three workload kinds, which the pin
      of section 8 relies on (stated from the API convention, not yet observed);
    - the four admission policies, and `guard-namespaces` first (section 12.5), including that
