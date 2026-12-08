@@ -910,7 +910,10 @@ refuses the action as if this build did not have it (`action_not_permitted` or `
 
 A switch only opens the gate: the tier, the policy's `kinds` lists and every other check still
 apply. A compensation is never refused because a switch was turned off after its original action
-ran. The switches are part of the policy. `policy_loaded` records the `experimental` block only when a
+ran. Guard's permissions do follow the switch, though: in the chart, turning `cordon` off removes `patch`
+on nodes, so an uncordon compensation still open at that moment is sent and refused by the API server
+(`failed`, `execution_forbidden`), and the node stays cordoned until someone uncordons it. Turn `cordon`
+off only after the audit log holds the outcome of every cordon Guard executed. The switches are part of the policy. `policy_loaded` records the `experimental` block only when a
 switch differs from its default; a record without it means the defaults of the Guard that replays it.
 Which features are still experimental in this release is listed in the README.
 
