@@ -6,38 +6,13 @@
 mod engine_support;
 
 use engine_support::*;
-use guard_audit::{Dur, Record, RecordType};
+use guard_audit::{Dur, RecordType};
 use guard_core::reason::{ReasonCode, Status};
 use guard_core::resource::{ApprovalState, VerdictView};
 use guard_kube::fake::{FakeOp, Fault, HealthChange};
 use guard_server::api::GuardApi;
 use serde_json::json;
 use std::time::Duration;
-
-/// Wait until the log holds a record of type `ty`, and return it.
-async fn wait_record(h: &H, ty: RecordType) -> Record {
-    let end = tokio::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(c) = guard_audit::reader::read_log(&h.dir)
-            && let Some(r) = c.records.into_iter().rev().find(|r| r.ty == ty)
-        {
-            return r;
-        }
-        assert!(tokio::time::Instant::now() < end, "no {ty:?} record");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
-fn detail_reason(r: &guard_core::resource::ActionResource, c: ReasonCode) -> String {
-    r.reasons
-        .iter()
-        .find(|x| x.code == c)
-        .and_then(|x| x.detail.as_ref())
-        .and_then(|d| d.get("reason"))
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string()
-}
 
 /// Stop and resume, so the anchor names a record (`stop_cleared`) before the scenario starts.
 async fn anchor_something(h: &H) -> guard_audit::AnchorHead {

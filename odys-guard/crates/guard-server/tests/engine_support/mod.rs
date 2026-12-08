@@ -466,3 +466,53 @@ impl H {
         self.anchor.head.lock().unwrap().clone()
     }
 }
+
+/// Wait until the log holds a record of type `ty`, and return the newest.
+pub async fn wait_record(h: &H, ty: RecordType) -> Record {
+    wait_record_of(h, ty, None).await
+}
+
+/// Wait until the log holds a record of type `ty` (about `id` when given), and return the newest.
+pub async fn wait_record_of(h: &H, ty: RecordType, id: Option<&str>) -> Record {
+    let end = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(c) = guard_audit::reader::read_log(&h.dir)
+            && let Some(r) = c
+                .records
+                .into_iter()
+                .rev()
+                .find(|r| r.ty == ty && id.is_none_or(|i| r.action_id.as_deref() == Some(i)))
+        {
+            return r;
+        }
+        assert!(tokio::time::Instant::now() < end, "no {ty:?} record");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+pub fn detail_reason(r: &ActionResource, c: ReasonCode) -> String {
+    r.reasons
+        .iter()
+        .find(|x| x.code == c)
+        .and_then(|x| x.detail.as_ref())
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+impl H {
+    /// `finish_window` for a Deployment other than `web`.
+    pub async fn finish_window_of(&self, id: &str, name: &str, n: u32) -> ActionResource {
+        let start = self.samples(NS, name);
+        self.until("samples", Duration::from_secs(3), |h| {
+            h.samples(NS, name) >= start + n
+        })
+        .await;
+        self.advance(Dur::secs(31));
+        self.engine
+            .wait_outcome(id, Duration::from_secs(3))
+            .await
+            .expect("resource")
+    }
+}

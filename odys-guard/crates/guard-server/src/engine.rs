@@ -136,6 +136,9 @@ struct Shell {
     /// Bumped after every applied record: long-poll `wait` and tests watch it.
     changed: watch::Sender<u64>,
     counters: Counters,
+    /// A `stop_set` whose anchor write failed: the ticker repeats the write until the anchor is at or
+    /// past it (DESIGN.md section 7). Cleared by any later successful anchor write that reaches it.
+    anchor_behind: std::sync::Mutex<Option<AnchorHead>>,
 }
 
 /// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
@@ -181,6 +184,7 @@ impl Engine {
             not_ready: RwLock::new(None),
             changed,
             counters: Counters::default(),
+            anchor_behind: std::sync::Mutex::new(None),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -432,8 +436,15 @@ impl Engine {
                     seq: rec.seq,
                     hash: rec.hash.clone(),
                 };
-                if let Err(e) = self.shell.anchor.write(&head).await {
+                let wrote = self.shell.anchor.write(&head).await;
+                if wrote.is_ok() {
+                    self.anchor_reached(rec.seq);
+                }
+                if let Err(e) = wrote {
                     out.anchor_failed = true;
+                    if rec.ty == RecordType::StopSet {
+                        self.set_anchor_behind(head.clone());
+                    }
                     self.shell
                         .counters
                         .anchor_failures
@@ -455,6 +466,39 @@ impl Engine {
         }
         self.shell.changed.send_modify(|n| *n += 1);
         Ok(out)
+    }
+
+    fn anchor_reached(&self, seq: u64) {
+        if let Ok(mut g) = self.shell.anchor_behind.lock()
+            && g.as_ref().is_some_and(|h| h.seq <= seq)
+        {
+            *g = None;
+        }
+    }
+
+    fn set_anchor_behind(&self, head: AnchorHead) {
+        if let Ok(mut g) = self.shell.anchor_behind.lock()
+            && g.as_ref().is_none_or(|h| h.seq < head.seq)
+        {
+            *g = Some(head);
+        }
+    }
+
+    /// Repeat the anchor write of a `stop_set` whose write failed, outside the action lock.
+    async fn repeat_anchor(&self) {
+        let behind = self.shell.anchor_behind.lock().ok().and_then(|g| g.clone());
+        let Some(head) = behind else {
+            return;
+        };
+        // Under the writer lock, so no newer anchored record is written meanwhile; the anchor only
+        // moves forward, so a newer head written since then is never undone.
+        let _w = self.shell.writer.lock().await;
+        match self.shell.anchor.write(&head).await {
+            Ok(()) => self.anchor_reached(head.seq),
+            Err(e) => {
+                tracing::warn!(seq = head.seq, error = %e, "anchor write for stop_set still failing");
+            }
+        }
     }
 
     fn append_apply(
@@ -1023,6 +1067,7 @@ impl Engine {
                 if e.not_ready().is_some() {
                     continue;
                 }
+                e.repeat_anchor().await;
                 let now = e.now();
                 match e.step(|k| k.tick(now)).await {
                     Ok(wrote) => {
