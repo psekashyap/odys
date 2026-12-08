@@ -649,10 +649,6 @@ func attachQueueNoiseModels(
 		return err
 	}
 	concurrency := worldgen.QueueConsumerConcurrency(world)
-	burst := decision.EffectiveBurstMultiplier
-	if burst < 1 {
-		burst = 1
-	}
 	for index := range expectations {
 		queue := expectations[index].Queue
 		multiplicity, ok := amplification.QueueMultiplicity[queue]
@@ -664,11 +660,25 @@ func attachQueueNoiseModels(
 			return fmt.Errorf("queue %q has no consumer concurrency", queue)
 		}
 		expectations[index].Noise = queueNoiseModel{
-			ArrivalPerSecond:    float64(decision.EffectiveMilliRPS) / 1000 * burst * multiplicity,
+			ArrivalPerSecond:    queueArrivalPerSecond(decision, multiplicity),
 			BurstRecords:        int64(math.Ceil(multiplicity - 1e-9)),
 			ConsumerConcurrency: int64(c),
 		}
 	}
 
 	return nil
+}
+
+// queueArrivalPerSecond is a queue's peak modelled arrival rate at the
+// qualification traffic decision: effective RPS x effective burst (at least
+// 1) x the queue's arrival multiplicity. The Factory planner predicts the
+// Kafka progress rule with the same formula (factory/planner.py
+// queue_progress_problem; testdata/queue-progress-screen.json pins both).
+func queueArrivalPerSecond(decision qualificationTrafficDecision, multiplicity float64) float64 {
+	burst := decision.EffectiveBurstMultiplier
+	if burst < 1 {
+		burst = 1
+	}
+
+	return float64(decision.EffectiveMilliRPS) / 1000 * burst * multiplicity
 }

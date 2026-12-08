@@ -13,6 +13,7 @@ import { SequenceEvalScope, sequenceEvalVersion } from '../components/SequenceEv
 import { EVALUATION_CAPABILITIES, future } from '../contracts'
 import { ServedBy } from '../components/FutureContracts'
 import { count, shortSha, tplus } from '../lib/format'
+import { scenarioAlias, scenarioName } from '../lib/scenarios'
 import { setMission, useMission } from '../state/mission'
 
 const STATUS_CLASS: Record<string, string> = {
@@ -282,9 +283,11 @@ function Catalogue({ cat, route }: { cat: Schemas['Catalogue']; route: string })
           {cat.families.map((f, i) => (
             <div key={f.code} role="listitem" className={`fam-row ${open === f.code ? 'open' : ''}`}>
               <button type="button" className="fam-main" onClick={() => setOpen(open === f.code ? null : f.code)} aria-expanded={open === f.code}>
-                <span className="mono fam-code">{f.code}</span>
+                <span className="mono fam-code" title={scenarioAlias(f.code)}>
+                  {scenarioName(f.code)}
+                </span>
                 <span className="fam-label">
-                  {f.label}
+                  {f.label} <span className="dim mono">({f.code})</span>
                   <i className="mono">{f.actuator_id}</i>
                 </span>
                 <span>
@@ -443,7 +446,7 @@ function FactoryEpisodePanel({ f, env, cursor }: { f: Schemas['FactoryEpisodeVie
           <div className="kv">
             <span>Scenario · families</span>
             <code>
-              {f.scenario.scenario} · {f.scenario.families.join(', ')}
+              <span title={scenarioAlias(f.scenario.scenario)}>{scenarioName(f.scenario.scenario)}</span> · <span title={f.scenario.families.join(', ')}>{f.scenario.families.map(scenarioName).join(', ')}</span>
             </code>
           </div>
           <div className="kv">

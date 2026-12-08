@@ -39,7 +39,7 @@ that ODYS created and owns the cluster, and it states `operator_is_human: false`
 
 ## Who can start an experiment
 
-`./odys run <SCENARIO>|--all` starts bounded Factory episodes on a cluster that `./odys up` created. Running ODYS on a
+`./odys run <NAME>|--all` starts bounded Factory episodes on a cluster that `./odys up` created. Running ODYS on a
 cluster it created is the consent; there are no approval records to write. The release authorization, lab scope,
 scenario budgets, policy adoption files and the options `--authorize`, `--i-am-the-human-operator`, `--i-state` and
 `--provider-opt-in` are gone, and the options are usage errors (exit 64). What protects the cluster and the host is

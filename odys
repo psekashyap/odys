@@ -32,14 +32,16 @@
 #                                  (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis). Cluster i: odys-local or odys-local-<i+1>,
 #                                  its own home under ODYS_LOCAL_HOME (kubeconfig, writer lock, STOP latch) and its own
 #                                  Prometheus port 19092+i. It never touches ~/.kube/config or a cluster it did not create
-#   odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+#   odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
 #            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
 #   odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
 #                                  a campaign: each scenario as one bounded Factory episode on cluster I (default 0), or
 #                                  spread over the first N clusters of `odys up --clusters N` (one episode per cluster at
 #                                  a time), and the store in use. The Factory sizes the world for --profile (default
 #                                  small-sparse) from the discovered cluster capacity, admits it, runs it under the guard
-#                                  and verifies its cleanup. F06 and IC-1 get their bad-deploy image built and loaded first.
+#                                  and verifies its cleanup. bad-deploy and errors-plus-bad-deploy get their bad-deploy image
+#                                  built and loaded first. A scenario is named by its plain name (odys scenarios) or by its
+#                                  short code (F01, IC-1, ...: an alias, and the identity every record keeps).
 #                                  --mode (default auto: governance allows LOW actions and makes HIGH actions wait for
 #                                  `odys approve`; observe decides and records only) reaches the remediation side. `run`
 #                                  governs decisions after the seal, so it executes no action. --approve-high auto (off by
@@ -50,7 +52,11 @@
 #                                  ~/odys-work/post-seal)/<id>. Exit 0 complete, 2 refused, 3 an episode failed,
 #                                  4 every episode valid but a post-seal did not finish (status POST_SEAL_FAILED;
 #                                  --resume <id> runs it again), 130 interrupted (Ctrl-C, SIGTERM or SIGHUP)
-#   odys scenarios [--json]        the 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2, and the profiles
+#   odys scenarios [--json]        the 14 scenarios: name, code alias and what each injects, and the profiles. Names:
+#                                  pod-crash, service-latency, service-errors, postgres-lock-contention, redis-latency,
+#                                  bad-deploy, kafka-consumer-lag, rabbitmq-consumer-lag, object-store-latency,
+#                                  chained-latency-pod-crash, chained-errors-pod-crash, errors-plus-bad-deploy,
+#                                  errors-plus-pod-crash, chained-kafka-lag-pod-crash
 #   odys status [--json] [--tools] [--refusal-config FILE]
 #                                  the status sheet: build, safety policy, clusters, STOP, locks, host gate, and what `run`
 #                                  would refuse on. It reads records and takes no lock
@@ -291,10 +297,10 @@ case "$cmd" in
         take rbac --namespace:val --postgres:val --policy:in --cluster:val --json -- "$@"
         gave --namespace || die "rbac needs --namespace arena-<world> (the world namespace the executor may act in)" ;;
       run)
-        # one scenario name, or --all
+        # one scenario (its name, or its code as an alias: odys_local.py resolves and checks it), or --all
         scen=()
         if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
-          [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "run: '$1' is not a scenario name (see: odys scenarios)"
+          [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,47}$ ]] || die "run: '$1' is not a scenario name (see: odys scenarios)"
           scen=("$1")
           shift
         fi
@@ -331,7 +337,7 @@ case "$cmd" in
     export ODYS_FACTORY_STORE="$STORE"
     exec "$PY" -I -B "$REPO/factory/governance.py" "$cmd" ${hash[@]+"${hash[@]}"} ${ARGS[@]+"${ARGS[@]}"} ;;
   local | lab | plan)
-    die "'$cmd' was removed: odys up, odys run <SCENARIO>|--all, odys status, odys stop, odys down (see: odys help)" ;;
+    die "'$cmd' was removed: odys up, odys run <NAME>|--all, odys status, odys stop, odys down (see: odys help)" ;;
   package)
     take package --out:new --rev:val -- "$@"
     gave --out || die "package needs --out DIR (a new directory outside every checkout, store and evidence tree)"

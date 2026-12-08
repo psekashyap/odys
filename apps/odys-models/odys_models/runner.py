@@ -203,14 +203,16 @@ def score_rows(ctx, sid, view, ft):
 def score_record(ctx, spec, fr, w, data_state, status, score, ns, contrib, started_at, duration_ms, produced_at):
     b = ctx.bundles[spec.stream_id]
     pe = parity.m5_sc_provenance(ctx.parity[spec.stream_id])
-    if status == 'SCORED' and spec.stream_id in parity.M5_SC_STREAMS and pe is None:
-        # M5 stays SHADOW and decision-isolated: a score exists only with its experimental evidence class on the record,
-        # which the one admission gate (contracts score_admission, Mission Control odysrec) refuses as decision evidence.
-        # A golden PASS alone would not isolate it, so under any other gate result the row abstains.
+    golden_m5 = parity.m5_golden_pass(ctx.parity[spec.stream_id]) and (spec.threshold or {}).get('defined') is False
+    if status == 'SCORED' and spec.stream_id in parity.M5_SC_STREAMS and pe is None and not golden_m5:
+        # M5 scores only in SHADOW and only under one of two gate results: the pinned golden parity record
+        # (parity.m5_golden_record: the stream has no threshold, so its verdict is NO_THRESHOLD, and the Brain never fuses
+        # it), or the experimental evidence class named on the record, which the admission gate (contracts
+        # score_admission, Mission Control odysrec) refuses as decision evidence. Under any other gate result it abstains.
         status, score, contrib = 'NOT_SCOREABLE', None, None
         ns = {'reason': 'GOLDEN_VECTOR_PARITY_UNVERIFIED',
-              'detail': 'an M5 SCORED record requires parity_evidence (%s), which keeps it decision-isolated; none for this '
-                        'stream, so it abstains' % parity.M5_SC_CLASS}
+              'detail': 'an M5 SCORED record requires the pinned golden parity record (%s) or parity_evidence (%s); '
+                        'neither for this stream, so it abstains' % (os.path.basename(parity.M5_RECORD_PIN), parity.M5_SC_CLASS)}
     binding = {'brainview_sha256': fr['source']['sha256'], 'episode_ref': fr['source']['episode_ref'], 'subject': dict(fr['subject']),
                'window': {'from': fr['window']['from'], 'to': fr['window']['to']}, 'observed_through': fr['source']['observed_through']}
     thr = dict(spec.threshold)

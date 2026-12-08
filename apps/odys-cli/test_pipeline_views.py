@@ -328,6 +328,17 @@ class EvaluatorWiring(unittest.TestCase):
                                  [pipeline.PY, '-I', '-B', 'factory/decision_eval.py', 'campaign', out]])
         self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
 
+    def test_a_valid_sequence_with_no_decision_is_scored(self):
+        """The recorded F02 (campaign-20261207T134034Z ep-acede9eeeb269797938b): the Brain made no decision (NO_INCIDENT), no
+        scorecard was written and post-seal FAILED 'no scorecard'. A VALID sealed sequence is evaluated whatever its length:
+        the evaluator scores a fault the Brain never detected as a miss (DETECTION_MISSED)."""
+        rows = [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 0, 'final_reason': 'NO_INCIDENT'},
+                {'episode_id': 'ep-brain-failed', 'contract_problems': ['brain investigate failed rc=1']}]
+        calls, p, out, (ev, camp) = self.run_eval(rows=rows)
+        self.assertEqual([c[4:6] for c in calls], [['episode', os.path.join(out, EP)], ['--agreement-episode', os.path.join(out, EP)],
+                                                   ['campaign', out]])
+        self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
+
     def test_no_model_agreement_without_a_scorecard(self):
         calls, p, out, (ev, camp) = self.run_eval(eval_rc=3)
         self.assertNotIn('--agreement-episode', [c[4] for c in calls], 'no scorecard: the truth was not read, no agreement')

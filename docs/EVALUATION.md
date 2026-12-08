@@ -134,7 +134,12 @@ instants at millisecond precision.
 
 Two kinds of view match are reported but not counted. A match within 1 ms of the view's scrape grid (every 15 s or
 5 s from the window start) is `GRID_ALIGNED`, because every metric series has a sample there. A timestamp that only
-shares the truth instant's millisecond is `EXCUSED_COINCIDENCE`.
+shares the truth instant's millisecond is `EXCUSED_COINCIDENCE`. A full-precision journal instant with no
+sub-millisecond digit (the whole-second fault backstop and recovery deadlines) that lies on that grid and occurs in the
+view only as the exact, unescaped value of metric sample times (`metrics[].samples[].at`), in the raw bytes and in the
+decoded reading alike, is also `GRID_ALIGNED` (`instant_grid_aligned`): that sample time follows from the window and the
+step, which the Brain reads anyway. The same instant anywhere else in the view (a key, a log, span or event time, a
+message, a sample value, a window bound, an escaped spelling) or off the grid is still counted.
 
 The verdict is `LEAK` when any counted match exists, `NOT_VERIFIED` when there is none but the governance coverage of
 a sequence with decisions is not verified, and `PASS` otherwise; `ok` is true only for `PASS`. In the evaluator, `LEAK`

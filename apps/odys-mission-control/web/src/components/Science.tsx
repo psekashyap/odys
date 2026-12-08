@@ -6,6 +6,7 @@ import type { Envelope, Schemas } from '../api/client'
 import { Loading, Panel } from './DataState'
 import TimeSeries from './TimeSeries'
 import { shortSha } from '../lib/format'
+import { scenarioAlias, scenarioName } from '../lib/scenarios'
 import { setMission } from '../state/mission'
 
 const PILL: Record<string, string> = {
@@ -185,7 +186,7 @@ export function CasePanel({ env, current }: { env: Envelope<Schemas['CaseRecord'
             </div>
             <div className="kv">
               <span>Family</span>
-              <code>{c.family}</code>
+              <code title={scenarioAlias(c.family)}>{scenarioName(c.family)}</code>
             </div>
             <div className="kv">
               <span>Release</span>
