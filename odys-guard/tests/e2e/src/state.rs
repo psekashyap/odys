@@ -35,7 +35,7 @@ pub fn parse_listing(out: &str) -> Result<Vec<LogFile>> {
         let mut parts = header
             .strip_prefix("=== ")
             .ok_or_else(|| anyhow!("listing: unexpected line {header:?}"))?
-            .split(' ');
+            .split_whitespace();
         let name = parts.next().unwrap_or_default().to_string();
         let len: usize = parts
             .next()
@@ -418,6 +418,8 @@ mod tests {
         assert_eq!(files[1].text, "{\"a\":1}\n{\"b\":2}\n");
         assert!(parse_listing("=== audit-000001.jsonl 9\n{}").is_err());
         assert!(parse_listing("garbage\n").is_err());
+        let padded = parse_listing("=== audit-000001.jsonl       3\n{}\n").expect("padded size");
+        assert_eq!(padded[0].text, "{}\n");
     }
 
     #[test]
