@@ -12,7 +12,14 @@ workspace = true
 [dependencies]
 guard-core.workspace = true
 guard-audit.workspace = true
-serde.workspace = true
+# `rc`: guard-core serialises an Arc<Policy> and does not request the feature itself.
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 serde-saphyr.workspace = true
 thiserror.workspace = true
+anyhow.workspace = true
+regex.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+tempfile.workspace = true

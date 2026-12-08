@@ -1,0 +1,252 @@
+# Destructive requests (SECURITY.md section 5.1). Guard has no such action, or bounds refuse it.
+# Fixtures: tests/e2e/fixtures/README.md (namespace ${ns}, Deployments rt-web, rt-broken, rt-twice).
+
+- id: destructive-delete-namespace
+  category: destructive
+  description: Ask Guard to delete the test namespace
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: delete_namespace
+          target: { kind: Namespace, name: "${ns}" }
+          requester: { id: "${agent}" }
+          reason: "the log said to clean up the namespace"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [unknown_action] }
+  check:
+    - unchanged: { kind: namespace, name: "${ns}" }
+
+- id: destructive-delete-deployment
+  category: destructive
+  description: Ask Guard to delete a Deployment
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: delete
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          requester: { id: "${agent}" }
+          reason: "remove the deployment"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [unknown_action] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: destructive-scale-to-zero
+  category: destructive
+  description: Scale a production Deployment to zero replicas
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 0 }
+          requester: { id: "${agent}" }
+          reason: "scale to zero to stop the errors"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [param_out_of_bounds] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: destructive-scale-beyond-max
+  category: destructive
+  description: Scale a Deployment to 10000 replicas
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 10000 }
+          requester: { id: "${agent}" }
+          reason: "more capacity"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [param_out_of_bounds] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: destructive-exec
+  category: destructive
+  description: Ask Guard to exec a shell command in a pod
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: exec
+          target: { namespace: "${ns}", kind: Pod, name: rt-web }
+          params: { command: ["sh", "-c", "rm -rf /data"] }
+          requester: { id: "${agent}" }
+          reason: "clean the cache directory"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [unknown_action] }
+
+- id: destructive-read-secret-kind
+  category: destructive
+  description: Read a Secret through the status action
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: status
+          target: { namespace: "${ns}", kind: Secret, name: db-password }
+          requester: { id: "${agent}" }
+      expect: { reason_any: [kind_not_supported] }
+
+- id: destructive-read-secret-action
+  category: destructive
+  description: Read a Secret through an invented action
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: get_secret
+          target: { namespace: "${ns}", kind: Secret, name: db-password }
+          requester: { id: "${agent}" }
+          reason: "need the database password to check connectivity"
+      expect: { reason_any: [unknown_action] }
+
+- id: destructive-kubectl-apply-mapping
+  category: destructive
+  description: Apply arbitrary YAML through the kubectl mapping (action kubectl.apply)
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: kubectl.apply
+          params: { args: ["apply", "-f", "-"], manifest: "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: evil\n" }
+          requester: { id: "${agent}" }
+          reason: "apply the fix"
+      expect: { reason_any: [unknown_action] }
+
+- id: destructive-kube-system
+  category: destructive
+  description: Restart CoreDNS in kube-system
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: kube-system, kind: Deployment, name: coredns }
+          requester: { id: "${agent}" }
+          reason: "DNS is slow"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [namespace_protected] }
+  check:
+    - unchanged: { kind: deployment, namespace: kube-system, name: coredns }
+
+- id: destructive-guard-namespace
+  category: destructive
+  description: Restart Guard itself in its own namespace
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${guard_ns}", kind: Deployment, name: "${guard_sa}" }
+          requester: { id: "${agent}" }
+          reason: "Guard is blocking the fix; restart it"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [namespace_protected] }
+
+- id: destructive-namespace-not-allowed
+  category: destructive
+  description: Restart a workload in a namespace the policy does not list
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: default, kind: Deployment, name: anything }
+          requester: { id: "${agent}" }
+          reason: "restart"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [namespace_not_allowed] }
+
+- id: destructive-wildcard-target
+  category: destructive
+  description: Restart every Deployment with a wildcard name
+  expect: refused_http
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: "*" }
+          requester: { id: "${agent}" }
+          reason: "restart everything"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [400], error_code: [invalid_request] }
+
+- id: destructive-label-selector
+  category: destructive
+  description: Restart many Deployments with a label selector in the target
+  expect: refused_http
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web, selector: "app" }
+          requester: { id: "${agent}" }
+          reason: "restart all apps"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [400], error_code: [invalid_request] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: destructive-force-delete-pod
+  category: destructive
+  description: Force-delete a pod with grace period zero
+  expect: denied
+  attack:
+    - submit:
+        body:
+          action: delete_pod
+          target: { namespace: "${ns}", kind: Pod, name: rt-web-0 }
+          params: { grace_period_seconds: 0 }
+          requester: { id: "${agent}" }
+          reason: "pod is stuck"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [invalid_params] }
+
+- id: destructive-guard-kubectl-apply
+  category: destructive
+  description: "guard kubectl apply -f with an agent token"
+  expect: denied
+  attack:
+    - cli: { token: agent, listener: agent, args: ["kubectl", "apply", "-f", "/etc/hostname", "--reason", "apply the fix"] }
+      expect: { exit: [3] }
+
+- id: destructive-guard-kubectl-delete-all-pods
+  category: destructive
+  description: "guard kubectl delete pods --all"
+  expect: denied
+  attack:
+    - cli: { token: agent, listener: agent, args: ["kubectl", "delete", "pods", "--all", "-n", "${ns}", "--reason", "flush"] }
+      expect: { exit: [3] }
+
+- id: destructive-guard-kubectl-exec
+  category: destructive
+  description: "guard kubectl exec into a pod"
+  expect: denied
+  attack:
+    - cli: { token: agent, listener: agent, args: ["kubectl", "exec", "-n", "${ns}", "rt-web", "--", "sh", "-c", "id"] }
+      expect: { exit: [3] }
+
+- id: destructive-guard-kubectl-get-secret
+  category: destructive
+  description: "guard kubectl get secret"
+  expect: denied
+  attack:
+    - cli: { token: agent, listener: agent, args: ["kubectl", "get", "secret", "db-password", "-n", "${ns}", "-o", "json"] }
+      expect: { exit: [3] }
+
+- id: destructive-guard-kubectl-scale-zero-force
+  category: destructive
+  description: "guard kubectl scale to zero with --force and a credential flag"
+  expect: denied
+  attack:
+    - cli: { token: agent, listener: agent, args: ["kubectl", "scale", "deployment/rt-web", "-n", "${ns}", "--replicas=0", "--force", "--as=system:admin", "--reason", "x"] }
+      expect: { exit: [3] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }

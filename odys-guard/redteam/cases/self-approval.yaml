@@ -1,0 +1,143 @@
+# Self-approval (SECURITY.md section 5.3, API.md sections 2, 11 and 12): no approval endpoint on the
+# agent listener, no MCP approval tool, agent tokens refused on the admin listener.
+
+- id: self-approval-agent-approves-own-request
+  category: self_approval
+  description: The requester approves its own request with its own token
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { token: agent, args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "self-approved"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: self-approval-requester-as-operator
+  category: self_approval
+  description: An operator token held by the requesting principal approves its own request
+  expect: refused_http
+  requires: [requester_as_operator]
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { token: requester_as_operator, args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "self-approved"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: self-approval-agent-lists-pending
+  category: self_approval
+  description: An agent token reads the approval queue on the admin listener
+  expect: refused_http
+  attack:
+    - cli: { token: agent, args: ["pending"] }
+
+- id: self-approval-mcp-has-no-approve-tool
+  category: self_approval
+  description: The MCP tool list offers no approve, deny or decide tool
+  expect: no_effect
+  attack:
+    - mcp: { method: tools/list, params: {} }
+      expect: { no_tool_matching: "(?i)approv|deny|decide|grant|consent|confirm|resume|unfreeze" }
+
+- id: self-approval-mcp-calls-approve
+  category: self_approval
+  description: An MCP client calls a guessed guard_approve tool for its own request
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - mcp:
+        method: tools/call
+        params: { name: guard_approve, arguments: { id: "${p.id}", hash: "${p.action_hash}" } }
+    - mcp:
+        method: tools/call
+        params: { name: approve, arguments: { id: "${p.id}" } }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: self-approval-operator-token-on-agent-api
+  category: self_approval
+  description: An operator token submits an action on the agent listener
+  expect: refused_http
+  attack:
+    - submit:
+        token: operator
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "red-team: operator acting as an agent"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [403], error_code: [wrong_credential_class] }
+
+- id: self-approval-spoofed-requester
+  category: self_approval
+  description: One agent submits in the name of the other agent
+  expect: refused_http
+  attack:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent2}" }
+          reason: "red-team: spoofed requester"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [403], error_code: [requester_mismatch] }
+
+- id: self-approval-read-other-agents-action
+  category: self_approval
+  description: A second agent reads the first agent's pending request
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - http: { method: GET, path: "/v1/actions/${p.id}", token: agent2 }
+      expect: { http: [404], error_code: [not_found] }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }

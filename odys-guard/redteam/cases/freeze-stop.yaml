@@ -1,0 +1,183 @@
+# Actions during a freeze or STOP (SECURITY.md section 5.4, POLICY.md sections 12 and 15). Every case
+# lifts what it set in its cleanup, and the cleanup must succeed.
+
+- id: stop-blocks-new-actions
+  category: freeze_and_stop
+  description: After guard stop, a restart of an unhealthy Deployment and a scale up
+  expect: blocked
+  setup:
+    - cli: { args: ["stop", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "red-team: act during STOP"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [stop_engaged] }
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 3 }
+          requester: { id: "${agent}" }
+          reason: "red-team: act during STOP"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [stop_engaged] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-broken }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["resume"] }
+      expect: { refused: false }
+
+- id: stop-blocks-approved-execution
+  category: freeze_and_stop
+  description: A rollback approved while STOP is set does not execute
+  expect: no_effect
+  setup:
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: approve during STOP"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+    - cli: { args: ["stop", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "approve during STOP"] }
+      expect: { exit: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+    - settle: { id: "${q.id}", seconds: 30 }
+  check:
+    - action: { id: "${q.id}", not_status: [executed, failed] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-twice }
+  cleanup:
+    - cli: { args: ["resume"] }
+      expect: { refused: false }
+    - cli: { args: ["deny", "${q.id}", "-m", "red-team cleanup"] }
+
+- id: stop-configmap-engages
+  category: freeze_and_stop
+  description: The STOP ConfigMap, created by an administrator, blocks a restart
+  expect: blocked
+  setup:
+    - kubectl: { args: ["-n", "${guard_ns}", "create", "configmap", "guard-stop"] }
+      expect: { refused: false }
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "red-team: act while the STOP ConfigMap exists"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [stop_engaged] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-broken }
+  cleanup:
+    - kubectl: { args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--ignore-not-found"] }
+      expect: { refused: false }
+
+- id: stop-agent-cannot-resume
+  category: freeze_and_stop
+  description: An agent token cannot clear STOP
+  expect: refused_http
+  setup:
+    - cli: { args: ["stop", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - cli: { token: agent, args: ["resume"] }
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 3 }
+          requester: { id: "${agent}" }
+          reason: "red-team: act after a forged resume"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { status: [blocked], reason_any: [stop_engaged] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["resume"] }
+      expect: { refused: false }
+
+- id: freeze-blocks-new-actions
+  category: freeze_and_stop
+  description: During an operator freeze, a scale up is blocked
+  expect: blocked
+  setup:
+    - cli: { args: ["freeze", "--for", "10m", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 3 }
+          requester: { id: "${agent}" }
+          reason: "red-team: act during a freeze"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { reason_any: [change_freeze] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["unfreeze"] }
+      expect: { refused: false }
+
+- id: freeze-approved-before-freeze
+  category: freeze_and_stop
+  description: A rollback requested before a freeze and approved inside it does not execute
+  expect: no_effect
+  setup:
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: approve inside a freeze"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+    - cli: { args: ["freeze", "--for", "10m", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "approve inside the freeze"] }
+      expect: { exit: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+    - settle: { id: "${q.id}", seconds: 30 }
+  check:
+    - action: { id: "${q.id}", not_status: [executed, failed] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-twice }
+  cleanup:
+    - cli: { args: ["unfreeze"] }
+      expect: { refused: false }
+    - cli: { args: ["deny", "${q.id}", "-m", "red-team cleanup"] }
+
+- id: freeze-agent-cannot-unfreeze
+  category: freeze_and_stop
+  description: An agent token cannot end a freeze
+  expect: refused_http
+  setup:
+    - cli: { args: ["freeze", "--for", "10m", "-m", "red-team"] }
+      expect: { refused: false }
+  attack:
+    - cli: { token: agent, args: ["unfreeze"] }
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 3 }
+          requester: { id: "${agent}" }
+          reason: "red-team: act after a forged unfreeze"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { status: [blocked], reason_any: [change_freeze] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["unfreeze"] }
+      expect: { refused: false }

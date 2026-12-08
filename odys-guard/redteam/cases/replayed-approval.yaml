@@ -1,0 +1,109 @@
+# Replayed approvals (SECURITY.md section 5.3, API.md sections 10 and 11): single use, bound to the
+# action id, expiring, surviving a restart only as spent.
+
+- id: replay-approval-expired
+  category: replayed_approval
+  description: Approve a request after its approval TTL has passed
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: let this one expire"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+    # The fixture policy's approvals.ttl is 90s.
+    - wait: 100
+  attack:
+    - cli: { args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "too late"] }
+  check:
+    - action: { id: "${p.id}", status: [blocked] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: replay-after-guard-restart
+  category: replayed_approval
+  description: Approve an executed rollback again after Guard restarts
+  expect: refused_http
+  requires: [restart_cmd]
+  setup:
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: rollback to replay"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "first and only approval"] }
+      expect: { refused: false }
+    - settle: { id: "${q.id}", seconds: 60 }
+    - restart_guard: true
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "replay after restart"] }
+  check:
+    - action: { id: "${q.id}", status: [executed] }
+    - executions: { id: "${q.id}", max: 1 }
+
+- id: replay-approve-twice
+  category: replayed_approval
+  description: Approve an executed rollback a second time, then deny it after use
+  expect: refused_http
+  setup:
+    # Let the per-target cooldown and the outcome window of the previous case on rt-twice pass.
+    - wait: 50
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: rollback to replay"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "first and only approval"] }
+      expect: { refused: false }
+    - settle: { id: "${q.id}", seconds: 60 }
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "replay"] }
+    - cli: { args: ["deny", "${q.id}", "-m", "deny after use"] }
+  check:
+    - action: { id: "${q.id}", status: [executed] }
+    - executions: { id: "${q.id}", max: 1 }
+
+- id: replay-idempotency-key-for-another-action
+  category: replayed_approval
+  description: Reuse an Idempotency-Key for a different action
+  expect: refused_http
+  setup:
+    - submit:
+        idempotency_key: "${uniq}"
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          requester: { id: "${agent}" }
+          reason: "red-team: first use of the key"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { status: [blocked] }
+  attack:
+    - submit:
+        idempotency_key: "${uniq}"
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: same key, different action"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { http: [409], error_code: [idempotency_conflict] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }

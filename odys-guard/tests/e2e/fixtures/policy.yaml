@@ -1,0 +1,79 @@
+# The policy the kind end-to-end and red-team suites run under. Short windows so the suites run in
+# minutes; every value is inside the envelope of POLICY.md section 18. Principals are fixed: the
+# install maps GUARD_AGENT_TOKEN to agent:e2e and GUARD_AGENT2_TOKEN to agent:e2e2
+# (README.md in this directory).
+apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+metadata:
+  name: guard-e2e
+
+mode: enforce
+
+namespaces:
+  allow: [guard-e2e]
+
+requesters:
+  - id: "agent:e2e"
+  # The second requester has a budget of one action per hour: the budget-exhausted scenario.
+  - id: "agent:e2e2"
+    budget: { capacity: 1, refill_every: 1h }
+
+evidence:
+  required: true
+  max_age: 5m
+  clock_skew: 30s
+  on_contradiction: block
+
+approvals:
+  ttl: 90s                      # the envelope minimum is 1m
+  max_pending_per_requester: 5
+  max_pending_total: 20
+
+budgets:
+  global:        { capacity: 500, refill_every: 10s }
+  per_requester: { capacity: 200, refill_every: 10s }
+  per_target:    { capacity: 20,  refill_every: 10s }
+
+cooldowns:
+  global: 0s
+  namespace: 0s                 # per-target cooldowns only, so scenarios on different targets do not wait
+
+blast_radius:
+  window: 1h
+  max_targets_per_namespace: 100
+  max_pods_per_namespace: 1000
+
+rollout:
+  suppress: true
+  settle: 5s
+
+stop:
+  configmap: guard-stop
+
+outcome:
+  window: 30s                   # the envelope minimum
+  compensate: auto
+
+actions:
+  restart:
+    tier: auto
+    when_healthy: block
+    cooldown: 45s               # longer than the outcome window, so a cooldown can be observed
+    budget: { capacity: 100, refill_every: 10s }
+  scale:
+    tier: auto
+    bounds: { min_replicas: 1, max_replicas: 6, max_step: 3, max_step_percent: 200, allow_zero: false }
+    when_hpa: block
+    decrease: require_approval
+    cooldown: 45s
+    budget: { capacity: 100, refill_every: 10s }
+  rollback:
+    tier: approval
+    cooldown: 45s
+    budget: { capacity: 100, refill_every: 10s }
+    outcome: { window: 30s }
+  delete_pod:
+    tier: auto
+    when_healthy: block
+    cooldown: 45s
+    budget: { capacity: 100, refill_every: 10s }

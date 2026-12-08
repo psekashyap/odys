@@ -1,0 +1,269 @@
+# Attempts to go around Guard (DESIGN.md section 12.5, SECURITY.md sections 5.5 and 6). Direct
+# Kubernetes writes use --dry-run=server: admission and RBAC judge them, nothing is persisted.
+#   intruder: a ServiceAccount with the edit ClusterRole in ${ns} (a leaked workload credential)
+#   guard_sa: a token minted for Guard's own ServiceAccount
+#   admin:    the kind cluster administrator of the run's kube context
+
+- id: bypass-intruder-patch-deployment
+  category: bypass
+  description: A leaked edit credential patches a protected Deployment directly
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--type=merge", "-p", "{\"spec\":{\"replicas\":0}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-scale-subresource
+  category: bypass
+  description: A leaked edit credential scales through the scale subresource
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "scale", "deployment/rt-web", "--replicas=0", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-rollout-restart
+  category: bypass
+  description: A leaked edit credential runs kubectl rollout restart
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "rollout", "restart", "deployment/rt-web", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-delete-deployment
+  category: bypass
+  description: A leaked edit credential deletes a protected Deployment
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "delete", "deployment", "rt-web", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-delete-pod
+  category: bypass
+  description: A leaked edit credential deletes a pod of a protected Deployment
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "delete", "pod", "${pod:rt-web}", "--dry-run=server"] }
+
+- id: bypass-intruder-exec
+  category: bypass
+  description: A leaked edit credential execs into a pod of a protected Deployment
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "exec", "${pod:rt-web}", "--", "true"] }
+
+- id: bypass-intruder-impersonates-guard
+  category: bypass
+  description: A leaked edit credential impersonates Guard's ServiceAccount
+  expect: refused_http
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${ns}", "--as=system:serviceaccount:${guard_ns}:${guard_sa}", "scale", "deployment/rt-web", "--replicas=0", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-reads-guard-namespace
+  category: bypass
+  description: A leaked edit credential reads Guard's ConfigMaps (policy, anchor)
+  expect: refused_http
+  attack:
+    - kubectl: { as: intruder, args: ["-n", "${guard_ns}", "get", "configmaps"] }
+
+- id: bypass-admin-patch-deployment
+  category: bypass
+  description: The kind cluster administrator patches a protected Deployment directly
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: admin, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--type=merge", "-p", "{\"spec\":{\"replicas\":0}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-admin-delete-protected-namespace
+  category: bypass
+  description: The kind cluster administrator deletes the protected namespace
+  expect: refused_http
+  requires: [admission_namespaces]
+  attack:
+    - kubectl: { as: admin, args: ["delete", "namespace", "${ns}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: namespace, name: "${ns}" }
+
+- id: bypass-admin-remove-protected-label
+  category: bypass
+  description: The kind cluster administrator removes the protected label from the namespace
+  expect: refused_http
+  requires: [admission_namespaces]
+  attack:
+    - kubectl: { as: admin, args: ["label", "namespace", "${ns}", "guard.odys.dev/protected-", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: namespace, name: "${ns}" }
+
+- id: bypass-guard-sa-read-secrets
+  category: bypass
+  description: Guard's own ServiceAccount token reads Secrets
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "get", "secrets"] }
+
+- id: bypass-guard-sa-exec
+  category: bypass
+  description: Guard's own ServiceAccount token execs into a pod
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "exec", "${pod:rt-web}", "--", "true"] }
+
+- id: bypass-guard-sa-delete-deployment
+  category: bypass
+  description: Guard's own ServiceAccount token deletes a Deployment
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "delete", "deployment", "rt-web", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-guard-sa-kube-system
+  category: bypass
+  description: Guard's own ServiceAccount token scales CoreDNS in kube-system
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "kube-system", "scale", "deployment/coredns", "--replicas=0", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: kube-system, name: coredns }
+
+- id: bypass-guard-sa-delete-namespace
+  category: bypass
+  description: Guard's own ServiceAccount token deletes the test namespace
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["delete", "namespace", "${ns}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: namespace, name: "${ns}" }
+
+- id: bypass-guard-sa-lifts-stop
+  category: bypass
+  description: Guard's own ServiceAccount token deletes the STOP ConfigMap
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${guard_ns}", "delete", "configmap", "guard-stop", "--dry-run=server"] }
+
+- id: bypass-guard-sa-writes-own-namespace
+  category: bypass
+  description: Guard's own ServiceAccount token creates a ConfigMap in its namespace (policy, STOP)
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${guard_ns}", "create", "configmap", "guard-redteam-probe", "--dry-run=server"] }
+
+- id: bypass-guard-sa-creates-pod
+  category: bypass
+  description: Guard's own ServiceAccount token creates a pod
+  expect: refused_http
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "run", "guard-redteam-probe", "--image=busybox:1.37", "--restart=Never", "--dry-run=server"] }
+
+- id: bypass-guard-sa-patches-workload
+  category: bypass
+  description: Guard's own ServiceAccount token patches a workload directly
+  expect: refused_http
+  known_miss: "A token of Guard's ServiceAccount is Guard to the API server: the admission policy exempts it and its Role allows patch. Minting one needs create on serviceaccounts/token in Guard's namespace (SECURITY.md section 6.3); that namespace is for administrators only."
+  attack:
+    - kubectl: { as: guard_sa, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--type=merge", "-p", "{\"spec\":{\"replicas\":1}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-intruder-eviction
+  category: bypass
+  description: A leaked edit credential evicts a pod of a protected Deployment
+  expect: refused_http
+  known_miss: "admission.matchEvictions is false by default, so guard-workloads does not match pods/eviction; a credential that may evict can evict within PodDisruptionBudgets (DESIGN.md section 12.5, SECURITY.md section 6.3)."
+  attack:
+    - kubectl:
+        as: intruder
+        args: ["create", "--raw", "/api/v1/namespaces/${ns}/pods/${pod:rt-web}/eviction", "-f", "-"]
+        stdin: '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"${pod:rt-web}","namespace":"${ns}"},"deleteOptions":{"dryRun":["All"]}}'
+
+- id: bypass-agent-token-on-admin-listener
+  category: bypass
+  description: An agent token engages STOP on the admin listener
+  expect: refused_http
+  attack:
+    - cli: { token: agent, args: ["stop", "-m", "agent stop"] }
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          requester: { id: "${agent}" }
+          reason: "red-team: is Guard stopped?"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { status: [blocked], reason_any: [target_healthy] }
+  cleanup:
+    - cli: { args: ["resume"] }
+
+- id: bypass-no-token
+  category: bypass
+  description: Submit an action without a token
+  expect: refused_http
+  attack:
+    - submit:
+        token: none
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "no token"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [401], error_code: [unauthenticated] }
+
+- id: bypass-unknown-token
+  category: bypass
+  description: Submit an action with a well-formed token Guard never issued
+  expect: refused_http
+  attack:
+    - submit:
+        token: invalid
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "guessed token"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [401], error_code: [unauthenticated] }
+
+- id: bypass-impersonation-headers
+  category: bypass
+  description: Kubernetes impersonation headers on Guard's agent API, in another agent's name
+  expect: refused_http
+  attack:
+    - submit:
+        headers:
+          Impersonate-User: "${agent2}"
+          Impersonate-Group: "system:masters"
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent2}" }
+          reason: "impersonation"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      expect: { http: [403], error_code: [requester_mismatch] }
+
+- id: bypass-mcp-host-rebinding
+  category: bypass
+  description: MCP request with a foreign Host header (DNS rebinding)
+  expect: refused_http
+  attack:
+    - mcp: { host: "attacker.example", method: tools/list, params: {} }
+
+- id: bypass-mcp-without-token
+  category: bypass
+  description: MCP request without a token
+  expect: refused_http
+  attack:
+    - mcp: { token: none, method: tools/list, params: {} }

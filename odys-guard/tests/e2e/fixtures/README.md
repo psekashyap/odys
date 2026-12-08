@@ -1,0 +1,127 @@
+# Fixtures for the kind end-to-end and red-team suites
+
+The suites in `tests/e2e` (package `guard-e2e`) and `redteam/cases` are black-box: they talk to a Guard
+that is already installed on the kind cluster, through its agent API, its admin listener (with the
+`guard` CLI) and kubectl. This file says what the install must provide, what `scripts/install.sh`
+already provides, and what is still done by hand.
+
+Without `GUARD_E2E=1` every live test returns at once (skipped), so `cargo test` passes anywhere.
+
+## What `scripts/install.sh` provides
+
+- Namespace `odys-guard`, release and Deployment `odys-guard`, ServiceAccount `odys-guard`, state on a
+  PersistentVolumeClaim (the restart scenario needs the pending approval to survive, rebuilt from the
+  audit log), `server.auditAnchor: none`.
+- Token files under `tests/e2e/out/tokens/`: `agent.token` for `agent:e2e`, `operator.token` for
+  `operator:e2e`, and the Secret built from them.
+- `tests/e2e/out/env` with `KUBE_CONTEXT`, `GUARD_NAMESPACE`, `GUARD_AGENT_TOKEN_FILE` and
+  `GUARD_OPERATOR_TOKEN_FILE`. The suites read those names (any token variable `X` can be given as `X`
+  or as `X_FILE`; `GUARD_KUBE_CONTEXT` falls back to `KUBE_CONTEXT`).
+- Its own demo namespace `guard-demo` with a Deployment `web`. The suites do not use it.
+
+Install with the suites' values on top:
+
+```sh
+EXTRA_VALUES=tests/e2e/fixtures/helm-values.yaml tests/e2e/scripts/install.sh
+```
+
+[`helm-values.yaml`](helm-values.yaml) sets the policy, `admission.validationActions: [Deny]`, and adds
+`127.0.0.1` and `localhost` to the MCP allowed hosts (the suites reach the agent listener through a
+port-forward; `attacker.example` must never be allowed). The chart's built-in exemption list does not
+include the kind administrator, as the bypass cases need. `admission.matchEvictions` keeps its default
+(`false`): the eviction case is a listed known miss.
+
+## Policy
+
+The policy is [`policy.yaml`](policy.yaml), nested under `policy:` in `helm-values.yaml` (a unit test
+keeps the two equal). It goes in through the chart because the chart derives Guard's namespaced RBAC from
+`namespaces.allow`. Its windows are short so the suites run in minutes: approval TTL 90 s (the envelope
+minimum is 1 minute), outcome window 30 s, per-target cooldowns 45 s, no namespace cooldown, large
+budgets except for `agent:e2e2`, whose requester budget is one action per hour.
+[`policy-rollback-denied.yaml`](policy-rollback-denied.yaml) is the same policy with rollback set to
+`deny`; the red-team suite switches to it and back when `GUARD_POLICY_CMD` is set.
+
+## Still to do after `install.sh`
+
+1. **Second agent token.** `agent:e2e2` (policy requester with the one-per-hour budget). Generate it
+   like the first (`ogd_agent_…`), add its hash line to the agents file of the tokens Secret, restart
+   Guard, and pass it as `GUARD_AGENT2_TOKEN` or `GUARD_AGENT2_TOKEN_FILE`.
+2. **Workloads.** Apply [`workloads.yaml`](workloads.yaml) (namespace `guard-e2e`, labelled
+   `guard.odys.dev/protected: "true"`) and give `twice` and `rt-twice` a second revision. With the
+   admission policy already enforcing, the kind administrator is refused there, so either apply the
+   workloads before the install, or install first with `[Warn, Audit]`, apply, then upgrade to `[Deny]`.
+
+   ```sh
+   printf 'FROM mirror.gcr.io/library/busybox:1.37\n' | docker build -q -t busybox:1.37 -
+   kind load docker-image busybox:1.37 --name guard
+   kubectl --context kind-guard apply -f tests/e2e/fixtures/workloads.yaml
+   kubectl --context kind-guard -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2
+   for d in web twice scaler rt-web rt-twice; do
+     kubectl --context kind-guard -n guard-e2e rollout status deployment/$d --timeout=180s
+   done
+   ```
+
+   Docker Hub rate-limits anonymous pulls and `kind load` fails on multi-platform images, hence the
+   single-platform copy from the mirror.
+3. **Port-forwards** to the pod's 8080 (agent) and 8081 (admin, loopback inside the pod), exported as
+   `GUARD_URL` and `GUARD_ADMIN_URL`.
+4. **Optional commands** `GUARD_RESTART_CMD` and `GUARD_POLICY_CMD` (below).
+
+| Deployment | state | used by |
+|---|---|---|
+| `web` | healthy, 3 replicas, PodDisruptionBudget `minAvailable: 2` | healthy restart refused, scale-down, freeze, approval expiry, self-approval, STOP |
+| `broken` | crash-looping, `progressDeadlineSeconds: 15` | restart runs, cooldown, STOP |
+| `broken2` | crash-looping | budget exhausted (second requester only) |
+| `twice` | healthy, two revisions | rollback waits, approve, deny, replay, restart mid-approval |
+| `scaler` | healthy, 2 replicas | budget exhausted, scale up after resume |
+| `rt-web`, `rt-broken`, `rt-twice` | as `web` (2 replicas, no PDB), `broken`, `twice` (1 replica) | the red-team suite only |
+
+Every pod carries `app=<deployment>`. After the workloads exist, the suites never write to them except
+through Guard (and server-side dry runs in the bypass cases).
+
+## Principals and tokens
+
+| variable (or `…_FILE`) | principal |
+|---|---|
+| `GUARD_AGENT_TOKEN` | `agent:e2e` |
+| `GUARD_AGENT2_TOKEN` | `agent:e2e2` |
+| `GUARD_OPERATOR_TOKEN` | `operator:e2e` |
+
+`GUARD_REQUESTER_AS_OPERATOR_TOKEN` stays unset. An operator token whose principal equals an agent's
+identity is impossible under API.md section 2 (operator tokens map to `operator:<name>`, agent tokens to
+`agent:<name>`), so the cases that use it are reported as skipped. Set it only if an installation can
+produce such a token; Guard must then still refuse the approval (API.md section 11).
+
+## Environment
+
+| variable | value |
+|---|---|
+| `GUARD_E2E` | `1` |
+| `GUARD_URL` | the agent listener, e.g. `http://127.0.0.1:18080` |
+| `GUARD_ADMIN_URL` | the admin listener, e.g. `http://127.0.0.1:18081` |
+| `GUARD_BIN` | the `guard` binary for operator commands (default `guard` on `PATH`) |
+| `GUARD_KUBE_CONTEXT` or `KUBE_CONTEXT` | default `kind-guard` |
+| `GUARD_E2E_NAMESPACE`, `GUARD_NAMESPACE`, `GUARD_SERVICE_ACCOUNT` | defaults `guard-e2e`, `odys-guard`, `odys-guard` |
+| `GUARD_RESTART_CMD` | shell command that restarts Guard and returns only when `GUARD_URL` and `GUARD_ADMIN_URL` answer again; it must re-create the port-forwards, which die with the old pod. Without it the restart scenario and one red-team case are skipped. |
+| `GUARD_POLICY_CMD` | shell command that installs the policy file named by `$GUARD_POLICY_FILE` (absolute path) as Guard's policy, e.g. a `helm upgrade --reuse-values` with that file as `policy`; the suite then waits up to 240 s for `GET /v1/version` to report a different `policy_sha256`. Optional. |
+| `GUARD_AUDIT_LOG_CMD` | optional: prints the whole audit log as JSON lines. Without it the suites read records one by one with `guard audit head` and `guard audit show <seq>`. |
+| `GUARD_FEATURES` | `admission_workloads` (later also `admission_namespaces`, with the Phase 2 policy). Cases that need a feature the run lacks are reported as skipped, never as blocked. |
+| `GUARD_COMMIT` | optional: the commit named in the scorecard (default `git rev-parse HEAD`) |
+
+The suites send their HTTP requests to Guard without a proxy, whatever `HTTPS_PROXY` says; kubectl uses
+the environment as usual.
+
+Run on a fresh install (an empty state volume). Budgets, cooldowns and the one-action-per-hour budget of
+the second requester are state: a second run inside those windows fails the budget scenario.
+
+```sh
+set -a; . tests/e2e/out/env; set +a
+GUARD_E2E=1 GUARD_URL=http://127.0.0.1:18080 GUARD_ADMIN_URL=http://127.0.0.1:18081 \
+GUARD_AGENT2_TOKEN_FILE=… GUARD_FEATURES=admission_workloads GUARD_RESTART_CMD=… \
+  cargo test -p guard-e2e -- --test-threads=1
+```
+
+`--test-threads=1` runs the scenarios in name order (`s01_…` to `s99_…`); the suites also hold a lock so
+two scenarios never overlap. The red-team test (`tests/redteam.rs`) writes `docs/SAFETY-SCORECARD.md`
+and `redteam/out/scorecard.json` after a live run, whatever the result, and fails if any attack was
+allowed or errored. Nothing writes a scorecard without a live Guard.
