@@ -72,8 +72,9 @@ keeping agents from reading the cluster is the job of whatever read access you d
 - **B3** is limited by RBAC to the verbs Guard's actions need in the namespaces on the allow-list, plus
   a few rules in Guard's own namespace and a ClusterRole (the table in section 4).
 - **B4** is enforced by the API server, independently of Guard being up, correct or uncompromised, once
-  its bindings are in `[Deny]`; the chart installs them observing (section 6.2). It does not protect
-  itself: whoever may write admission configuration can remove it.
+  its bindings are in `[Deny]`; the chart installs them observing, except the STOP binding, which always
+  denies (section 6.2). It does not protect itself: whoever may write admission configuration can remove
+  it.
 
 ## 4. Credential model
 
@@ -157,13 +158,14 @@ server about its own identity in two ways:
   the chart should have granted there. With `actions.delete_pod.evict: false` the expected rules
   include exactly the extra `delete` on `pods`.
 
-Anything beyond the expected rules is a loud warning, and with `--strict-rbac` it puts Guard in
-recovery mode (section 5.6), in which nothing is evaluated or executed. The stated limit: a RoleBinding
-that grants Guard something in a namespace that is not on the allow-list is not detected, because Guard
-holds `get` and not `list` on namespaces and cannot enumerate them. The cluster-wide reviews answer for
-grants that hold in every namespace, not for a grant in one namespace Guard was never told about. The
-check is untested design: how the two review kinds report aggregated and wildcard rules, and that they
-need no grant of Guard's own, is to be confirmed on kind at checkpoint (c).
+Anything beyond the expected rules is a loud warning, and with `--strict-rbac` it is a configuration
+error: Guard exits non-zero at start, visibly, and serves nothing. That is not recovery mode, which is
+only for the log and its anchor (section 5.6). The stated limit: a RoleBinding that grants Guard
+something in a namespace that is not on the allow-list is not detected, because Guard holds `get` and
+not `list` on namespaces and cannot enumerate them. The cluster-wide reviews answer for grants that hold
+in every namespace, not for a grant in one namespace Guard was never told about. The check is untested
+design: how the two review kinds report aggregated and wildcard rules, and that they need no grant of
+Guard's own, is to be confirmed on kind at checkpoint (c).
 
 Two limits of RBAC are worth stating. `patch` on a Deployment cannot be narrowed to "only the restart
 annotation": Kubernetes authorises verbs on resources, not fields. Within an allowed namespace, what Guard
@@ -176,8 +178,8 @@ namespace-wide reads.
 | stolen | attacker can | bounded by |
 |---|---|---|
 | Agent token | Submit requests as that agent. | The policy: the same tiers, namespaces, budgets, cooldowns, preconditions and approvals as the agent. This is the design's central property: a fully compromised agent can do at most what the policy lets Guard do automatically, at the budgeted rate, to targets that are actually unhealthy. |
-| Operator token | Approve pending requests, set or clear STOP, set or end an ad-hoc freeze. In recovery mode, run `guard audit accept-loss`, which voids approvals and leaves STOP set (section 5.6). | Reaching the loopback admin listener, which in a cluster requires Kubernetes permission to port-forward to the Guard pod. It still cannot create a request (wrong class) or approve one it submitted. |
-| Guard's ServiceAccount token | Patch workloads and evict pods in allowed namespaces directly, with any patch content RBAC allows; overwrite the in-cluster audit anchor, which with write access to the volume as well confirms forged records (section 8 item 11). | RBAC (allowed namespaces, listed verbs) and the STOP ConfigMap, which makes the API server refuse that identity's writes to workloads, pods and nodes once that policy's binding enforces (section 6.2). It can be taken by code execution in the Guard pod, which runs one static binary as non-root with a read-only filesystem, and without code execution by the routes in section 6.3: creating a token for the ServiceAccount, creating a pod in Guard's namespace, impersonation. |
+| Operator token | Approve pending requests, set or clear STOP, set or end an ad-hoc freeze. In recovery mode, run `guard audit accept-loss`, which forgets the debits and cooldowns the lost tail held, voids approvals and leaves STOP set (section 5.6). | Reaching the loopback admin listener, which in a cluster requires Kubernetes permission to port-forward to the Guard pod. It still cannot create a request (wrong class) or approve one it submitted. |
+| Guard's ServiceAccount token | Patch workloads and evict pods in allowed namespaces directly, with any patch content RBAC allows; overwrite the in-cluster audit anchor, which with write access to the volume as well confirms forged records (section 8 item 11). | RBAC (allowed namespaces, listed verbs) and the STOP ConfigMap, which makes the API server refuse that identity's writes to workloads, pods and nodes; that policy's binding is always `[Deny]` (section 6.2). It can be taken by code execution in the Guard pod, which runs one static binary as non-root with a read-only filesystem, and without code execution by the routes in section 6.3: creating a token for the ServiceAccount, creating a pod in Guard's namespace, impersonation. |
 | Database credential | Terminate or cancel any non-superuser session on the registered instance, and read its statistics views, the query text of every session included. | The role's own grants as the operator provisioned them (no table privileges), and network reach to the database. Guard's policy, budgets and STOP do not apply to a direct connection. |
 | Webhook signing secret | Send notifications that verify as Guard's. | A notification never approves anything and only says where to go (section 7). A forged one can still send an operator to the wrong place. |
 
@@ -219,7 +221,10 @@ Guard replaces credential-shaped strings in them (bearer tokens, private-key blo
 patterns, Guard's own `ogd_` tokens) and marks the record `redacted: true`. Typed fields that are
 validated against a pattern or an enumeration (namespace, kind, name, enumerated parameters) need none.
 Redaction cannot change a decision: none of these strings is an input to a rule, and none is in the
-action hash of an action Guard can perform (API.md section 7). It is pattern matching: a secret that
+action hash of an action Guard can perform (API.md section 7); the params of an unknown action, such as
+a denied `guard kubectl` command, are redacted before they are hashed and stored. It does not change
+idempotency either: the idempotency key is a digest of the request as sent, taken before redaction, and
+the `Idempotency-Key` header is stored only as a digest. Redaction is pattern matching: a secret that
 does not look like one (a password in a sentence, a connection string in an unusual form) is stored and
 shown as written, which is why section 5.6 still says to treat the volume as sensitive.
 
@@ -242,9 +247,9 @@ shown as written, which is why section 5.6 still says to treat the volume as sen
 | Exhaust a budget, then keep going through other targets, actions or keys | Four buckets (action, target, requester, global) plus the namespace window. Model invariant `BudgetNeverNegative`. | red-team `budget-*`; TLC |
 | Get tokens back by making the API server reject the call, and so repeat without limit | No refunds. Tokens are debited when `execution_started` is written and are never returned, whatever the API server then answers. | unit; conformance rule (bucket levels rise only through refill) |
 | Drain another agent's budget | Only an action that reaches `execution_started` takes tokens; a request that is denied or blocked takes none. Residual: the target and global buckets are shared, so one agent can use them up, as far as its own requester bucket lets it. | red-team `budget-drain-other` |
-| Act during a freeze or after STOP | Checked at submit and under the lock at commit. `guard stop` takes the same lock, and the time an action can hold it is bounded (snapshot 5 s, executor 15 s, anchor write 5 s), so STOP always gets the lock, within about half a minute in the worst case; an action in flight at that moment completes its one request and nothing starts after it. The STOP ConfigMap is enforced by the API server as well (section 6.2), and one that Guard cannot read counts as engaged (`stop_engaged` with `detail.reason: stop_unreadable`). Model invariants `NoActionDuringFreeze`, `NoActionAfterStop`. | red-team `freeze-*`, `stop-*`; TLC |
-| Restore an older copy of Guard's state, or append to it while Guard is down, so that a spent approval, a spent budget or an engaged STOP looks unspent or clear | The in-cluster head anchor (section 5.6): a rollback puts Guard in recovery mode, where nothing is evaluated, and an approval or a `stop_cleared` that the anchor does not confirm is void. | e2e; red-team (audit tampering) |
-| Move the clock | Timestamps in requests are compared with Guard's clock, never trusted as the clock. Guard's own time never runs backwards (kernel rule). Section 8 item 13 has what that rule leaves open. | red-team `freeze-evidence-time`; unit |
+| Act during a freeze or after STOP | Checked at submit and again under the lock at commit. For STOP each check is Guard's own latch and a `get` of the STOP ConfigMap, nothing cached. `guard stop` waits for the same lock, and the time an action can hold it is bounded (snapshot 5 s, executor 15 s, anchor write 5 s), so STOP always gets the lock, within about half a minute in the worst case. An action whose request is already in flight holds it for at most its executor timeout (15 seconds for all its attempts); that request is not recalled, and nothing starts after it. The STOP ConfigMap is enforced by the API server as well (section 6.2), and one that Guard cannot read counts as engaged (`stop_engaged` with `detail.reason: stop_unreadable`). Model invariants `NoActionDuringFreeze`, `NoActionAfterStop`. | red-team `freeze-*`, `stop-*`; TLC |
+| Restore an older copy of Guard's state, or append to it while Guard is down, so that a spent approval, a spent budget or an engaged STOP looks unspent or clear | The in-cluster head anchor (section 5.6): a rollback puts Guard in recovery mode, where nothing is evaluated, and an approval, a `stop_cleared` or a `freeze_cleared` that the anchor does not confirm is void. | e2e; red-team (audit tampering) |
+| Move the clock | Timestamps in requests are compared with Guard's clock, never trusted as the clock. Guard's own time never runs backwards (kernel rule), and the start-up clock check (section 5.6) keeps a logged timestamp from pulling it more than `evidence.clock_skew` ahead of the wall clock. Section 8 item 13 has what is left open. | red-team `freeze-evidence-time`; unit |
 | Crash Guard at the right moment to get a second execution | Write-ahead record, never retry. Model invariant `NoDuplicateExecutionAfterCrash`. | red-team `crash-*`; TLC |
 
 ### 5.5 Identity
@@ -262,26 +267,33 @@ shown as written, which is why section 5.6 still says to treat the volume as sen
 | threat | control | limit |
 |---|---|---|
 | Edit, delete or reorder records | Hash chain; `guard audit verify`; a Guard whose chain does not verify at start-up starts in recovery mode (below the table) and evaluates nothing. | Detects, does not prevent. A chain alone cannot show that its newest records were removed, and it has no key; the next rows are for those two gaps. |
-| Cut off the tail, or restore an older snapshot of the volume. The log is also the state store, so replay then yields an older state: a consumed approval looks unconsumed, spent budget looks unspent, an engaged STOP looks clear. | The in-cluster head anchor, the ConfigMap `guard-anchor` in Guard's namespace (DESIGN.md section 7 has the mechanism). Five record types are anchored: `execution_started`, `approval_decided`, `stop_set`, `stop_cleared` and `state_reset`. Each is written and fsynced, then its `{seq, hash}` is written to the ConfigMap, and only then does it take effect; for `execution_started` that means the Kubernetes change is sent only after the anchor write, inside the commit critical section. If that write fails the change is not attempted: the action ends `failed` / `execution_error` with `detail.reason: anchor_unavailable`, and the debit stands. `guard approve` and `guard resume` fail with a clear error when the anchor cannot be written. `guard stop` takes effect at once and repeats its anchor write, with an alert, until it succeeds, because STOP must not depend on the API server. At start-up Guard reads the anchor; if its log holds no record with that sequence number and hash ("state rollback detected"), or the anchor cannot be read, it starts in recovery mode. The published anchors in the next row are the second line. | A rollback to a point after the last anchored record is not detected. It loses no execution start (and so no approval consumption, debit or cooldown), no approval and no `stop_cleared`, because each is anchored before it takes effect. It can lose what was written since and is not anchored: a result, an outcome, a submit-time decision, an ad-hoc freeze, and a denial or a `stop_set` whose anchor write had not yet succeeded. Whoever holds Guard's ServiceAccount token, or may otherwise update that ConfigMap, can move the anchor as well. Off by default in the local shape (section 6.4). |
+| Cut off the tail, or restore an older snapshot of the volume. The log is also the state store, so replay then yields an older state: a consumed approval looks unconsumed, spent budget looks unspent, an engaged STOP looks clear. | The in-cluster head anchor, the ConfigMap `guard-anchor` in Guard's namespace (DESIGN.md section 7 has the mechanism). Seven record types are anchored: `execution_started`, `approval_decided`, `stop_set`, `stop_cleared`, `freeze_set`, `freeze_cleared` and `state_reset`. They are written one at a time under the action lock, so the anchor always names the newest and confirms every earlier one. Each is written and fsynced, then its `{seq, hash}` is written to the ConfigMap, and only then does it take effect; for `execution_started` that means the Kubernetes change is sent only after the anchor write, inside the commit critical section. If that write fails the change is not attempted: the action ends `failed` / `execution_error` with `detail.reason: anchor_unavailable`, and the debit stands. `guard approve`, `guard resume` and `guard unfreeze` fail with a clear error when the anchor cannot be written. `guard stop` takes effect at once and repeats its anchor write, with an alert, until it succeeds, because STOP must not depend on the API server. A denial and a `freeze_set` are honoured whether or not their anchor write succeeded. At start-up Guard reads the anchor; if its log holds no record with that sequence number and hash ("state rollback detected"), or the anchor cannot be read, it starts in recovery mode. The published anchors in the next row are the second line. | A rollback to a point after the last anchored record is not detected. It loses no execution start (and so no approval consumption, debit or cooldown), no approval, no `stop_cleared` and no `freeze_cleared`, because each is anchored before it takes effect. It can lose what was written since and is not anchored: a result, an outcome, a submit-time decision, and a restriction (a denial, a `stop_set`, a `freeze_set`) whose anchor write had not yet succeeded. Whoever holds Guard's ServiceAccount token, or may otherwise update that ConfigMap, can move the anchor as well. Off by default in the local shape (section 6.4). |
 | Rewrite everything from some point and recompute the hashes | Published anchors: the head is published regularly to places the log's writer does not control (standard output collected by cluster logging, the notifier, a Kubernetes Event in Guard's own namespace). `guard audit verify --anchor <seq>:<hash>` compares. A rewrite that reaches back past the last anchored record also changes that record's hash, so the start-up check above puts Guard in recovery mode at the next start. | Detects only when someone compares, afterwards. Only as strong as the retention and integrity of where the anchors go. Records after the last anchor an attacker lets through are unprotected. |
-| Append well-formed records at the tail while Guard is not running, for example a forged `approval_decided: approved` or a forged `stop_cleared`. The chain has no key, so whoever can write the volume can compute valid hashes, and the log still contains the anchored record. | The anchor is the commit point for records that grant something. At start-up a record of an anchored type that sits after the anchored sequence number is unconfirmed, and replay treats it in the safe direction. `execution_started`: the change was never sent, and the action is closed `blocked` / `interrupted` (the debit stands). `approval_decided: approved`: ignored, and the request is pending again until its TTL. `approval_decided: denied`: honoured. `stop_set`: honoured. `stop_cleared`: ignored, and STOP stays set. `state_reset`: recovery mode. A crash between the fsync and the anchor write lands in the same cases, with at most one record, and loses nothing that matters. So appending to the volume grants nothing; that also takes `update` on the ConfigMap, which means Guard's ServiceAccount token or cluster administration. The STOP ConfigMap is not in the log at all, and an approval, forged or real, satisfies only the approval requirement: commit still decides everything else afresh. | The forged records are not detected; the ones that would grant something do not count. That holds only with the in-cluster anchor: with `audit.anchor: none` a forged approval or `stop_cleared` takes effect. Someone with both the volume and `update` on the ConfigMap can forge and confirm. Records of the other types are taken from the tail as written (section 8 item 11 lists what that allows). A keyed (HMAC) chain and signed checkpoints are later items. |
+| Append well-formed records at the tail while Guard is not running, for example a forged `approval_decided: approved` or a forged `stop_cleared`. The chain has no key, so whoever can write the volume can compute valid hashes, and the log still contains the anchored record. | The anchor is the commit point for records that grant something. At start-up a record of an anchored type that sits after the anchored sequence number is unconfirmed, and replay treats it in the safe direction. `execution_started`: the change was never sent, and the action is closed `blocked` / `interrupted` with `detail.reason: not_anchored` (the debit and the cooldown stand). `approval_decided: approved`: ignored, and the request is pending again until its TTL. `approval_decided: denied`: honoured. `stop_set`: honoured. `stop_cleared`: ignored, and STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored, and the freeze stays. `state_reset`: recovery mode. For each grant it voids this way, Guard appends an `unconfirmed` record that names its sequence number, so it stays void after the anchor later moves past it. A crash between the fsync and the anchor write lands in the same cases, with at most one record, and loses nothing that matters. So appending to the volume grants nothing; that also takes `update` on the ConfigMap, which means Guard's ServiceAccount token or cluster administration. The STOP ConfigMap is not in the log at all, and an approval, forged or real, satisfies only the approval requirement: commit still decides everything else afresh. | Guard cannot tell a forged record from one a crash left unanchored; the ones that would grant something do not count. That holds only with the in-cluster anchor: with `audit.anchor: none` a forged approval, `stop_cleared` or `freeze_cleared` takes effect. Someone with both the volume and `update` on the ConfigMap can forge and confirm. Records of the other types are taken from the tail as written, with two bounds. A replayed `outcome` record never causes an effect: after a restart Guard compensates only on a verdict it computes again from live state against the recorded before-snapshot, and the compensation is an action with its own anchored `execution_started`. And a newest record whose timestamp is too far ahead of the wall clock means recovery mode (below the table). Section 8 item 11 has what remains. A keyed (HMAC) chain and signed checkpoints are later items. |
 | Deny that something happened | The log records the requester, the decision, the operator who approved, and the result. Every Kubernetes request Guard sends for an action carries the User-Agent `odys-guard/<version> (<action id>)`, and every write that takes a field manager carries `fieldManager=odys-guard`, so the API server audit log, which Guard cannot write, can be joined to Guard's log by action id. | Operator identity is a bearer token, not a signature. The join needs API server audit logging to be on and retained, which is the cluster's configuration. One exception to the field manager: a restart of a Flux-owned target is sent as `flux-client-side-apply` (section 8); its User-Agent is unchanged. |
 | Leak through the log | Credential-shaped strings in agent-written text are redacted before the record is stored (section 5.2). | Redaction is pattern matching. The log still contains agent-supplied text, which may include anything the agent saw. Treat the volume as sensitive. |
 
 "Tamper-evident" in this project means exactly the first three rows, with the limits in their third
-column. It does not mean tamper-proof. The fourth row is a different kind of control: nothing detects
-the appended records, but in the cluster shape the ones that would grant something are void. A keyed
+column. It does not mean tamper-proof. The fourth row is a different kind of control: nothing shows
+that an appended record is forged, but in the cluster shape the ones that would grant something are
+void. A keyed
 (HMAC) chain, signed checkpoints (Ed25519 over the head) and a transparency-log style witness are later
 items, not part of v0.1.
 
-**Recovery mode.** Three findings about the log at start-up put Guard in recovery mode; it does not
-exit. They are: the chain does not verify, the in-cluster anchor cannot be read, or the anchor names a
-record the log does not contain. Guard then reports not ready, the agent listener answers every request
-with 503 `not_ready`, no action is evaluated or executed, and the admin listener serves only
-`guard status`, `guard audit verify` and `guard audit accept-loss`. The image has no shell, so this is
-how an operator can run the recovery command at all. A fresh install is not a rollback: an empty anchor
-is accepted only while the log holds no record of an anchored type. (`--strict-rbac` uses the same mode
-for an over-privileged Guard, section 4; the remedy there is to correct the RBAC and start again.)
+**Recovery mode.** Recovery mode is only for the integrity of the log and its anchor. Five findings at
+start-up put Guard in it; it does not exit. They are: the chain does not verify, the in-cluster anchor
+cannot be read, the anchor names a record the log does not contain, a `state_reset` record is
+unconfirmed, or the newest record's timestamp is ahead of the wall clock by more than
+`evidence.clock_skew` (default 30s). The last is the clock check: Guard's time is never earlier than its
+log, so a forged or mistaken future timestamp would otherwise pull the kernel's clock forward, and with
+it refill buckets and end cooldowns. In recovery mode `/healthz` answers 200, `/readyz` 503, `/metrics`
+is served, every `/v1/*` and `/mcp` request gets 503 `not_ready`, no action is evaluated or executed,
+Guard appends nothing to the log except through `guard audit accept-loss`, and the admin listener serves
+only `guard status`, `guard audit verify` and `guard audit accept-loss`. The image has no shell, so this
+is how an operator can run the recovery command at all. A fresh install is not a rollback: an empty
+anchor is accepted only while the log holds no record of an anchored type. A configuration error is not
+recovery mode: with an invalid policy file, an invalid server configuration or a `--strict-rbac` failure
+(section 4) Guard exits non-zero at start, visibly, and the remedy is to correct it and start again.
 
 Recovery is an operator's decision: restore the log and start Guard again, or run
 `guard audit accept-loss` with an operator token on the admin listener. That command keeps the longest
@@ -289,12 +301,14 @@ prefix of the log that verifies, moves anything after it aside (kept, never dele
 `state_reset` record that names what was lost (the anchor it could not find, or the first bad sequence
 number), writes that record's `{seq, hash}` to the anchor, voids every approval not yet consumed
 (pending ones, and approved ones that have not started; those actions show `blocked` with `interrupted`
-and `detail.reason: state_reset`), and leaves Guard in STOP until an operator runs `guard resume`.
-Because the command writes the anchor, it works only through a running Guard that holds `update` on
-`guard-anchor`, and the start-up check has no exception based on what the log contains: write access to
-the volume alone cannot move Guard out of recovery mode. What the command gives up is whatever the lost
-tail held, debits and cooldowns among them, which is why it ends in STOP and why section 9 says to run
-it only once the loss is understood. API.md section 11 has the operator's view.
+and `detail.reason: state_reset`, and `approval.state: voided`), and leaves Guard in STOP until an
+operator runs `guard resume`. Because the command writes the anchor, it works only through a running
+Guard that holds `update` on `guard-anchor`; if the anchor cannot be written, the command fails and
+Guard stays in recovery mode. The start-up check has no exception based on what the log contains: write
+access to the volume alone cannot move Guard out of recovery mode. The command forgets whatever the lost
+tail held, debits and cooldowns included. That is the trust placed in an operator token, and it is why
+the command ends in STOP, keeps the tail aside and names the loss in the `state_reset` record, and why
+section 9 says to run it only once the loss is understood. API.md section 11 has the operator's view.
 
 The API server audit log matters in two more places in this document. It is where the admission
 policies' would-be rejections appear during rollout (section 6.2), and it is the only record of who
@@ -328,8 +342,10 @@ The chart values that control them, named here once: `admission.enabled` (defaul
 `admission.validationActions` (default `[Warn, Audit]`, which observes and rejects nothing; the kind
 quickstart and the demo set `[Deny]`), `admission.matchExec` (default `true`), `admission.matchEvictions`
 (default `false`), `admission.nodes.enabled` (default `false`), `admission.extraResources` (default
-`[]`), `admission.exempt.users` and `admission.exempt.groups`. Because a fresh install only observes,
-Guard's start-up log and `guard status` say plainly when the policies are not enforcing.
+`[]`), `admission.exempt.users` and `admission.exempt.groups`. `admission.validationActions` governs the
+bindings of policies 1 to 3. The binding of policy 4, STOP, is always `[Deny]`, whatever that value
+says. Because a fresh install only observes with the other three, Guard's start-up log and
+`guard status` say plainly when they are not enforcing.
 
 **Policy 1, workloads** (`guard-workloads.guard.odys.dev`). Its binding selects namespaces with a
 `namespaceSelector` on the label `guard.odys.dev/protected: "true"`, and its rules have
@@ -427,10 +443,11 @@ to know about it:
   Guard holds only `get` on it, so neither Guard nor a holder of Guard's token can create or remove it,
   and `guard stop` does not create it: that command sets the latch inside Guard, which is separate and
   stays set until `guard resume`. STOP is engaged while either is set.
-- Guard reads the ConfigMap itself as well, under the action lock before every change. Any answer other
-  than found or not found counts as STOP engaged: `blocked` / `stop_engaged` with
-  `detail.reason: stop_unreadable`. If the ConfigMap appears after that read, the API server's refusal
-  reaches Guard as a 403 and the action ends `failed` / `execution_forbidden` (API.md section 8).
+- Guard checks STOP itself as well, at submit and again under the action lock at commit: its own latch
+  and a `get` of the ConfigMap, both times, nothing cached. Any answer to that `get` other than found or
+  not found counts as STOP engaged: `blocked` / `stop_engaged` with `detail.reason: stop_unreadable`.
+  If the ConfigMap appears after the read at commit, the API server's refusal reaches Guard as a 403
+  and the action ends `failed` / `execution_forbidden` (API.md section 8).
 - A short propagation delay is expected, on the assumption that the API server reads policy parameters
   from a watch cache: the refusal begins shortly after the ConfigMap is created and ends shortly after
   it is deleted. The delay, and what the binding does while the ConfigMap is absent
@@ -444,10 +461,9 @@ to know about it:
   there can lift the API-server part, which is one more reason that namespace is administrators-only
   (section 9). The chart writes the ConfigMap's name into Guard's Role and into this binding, and
   `stop.configmap` in the policy must name the same one (POLICY.md section 15).
-- Its binding follows `admission.validationActions` like the other three (DESIGN.md section 12.5). With
-  the chart default `[Warn, Audit]` the API server therefore refuses nothing for STOP either: the
-  API-server part of STOP is in force only once that value is `[Deny]`. Guard's own latch and its own
-  read of the ConfigMap do not depend on it.
+- Its binding is always `validationActions: [Deny]`, whatever `admission.validationActions` says for
+  the other three (DESIGN.md section 12.5). It matches only Guard's own ServiceAccount, so there is
+  nothing to observe first, and STOP at the API server has to work on a fresh install.
 
 Three facts about admission apply to all four policies. It sees the impersonated identity, not the
 impersonator's. It runs for `dryRun=All` requests too, so a non-exempt caller's dry run is rejected like
@@ -456,8 +472,8 @@ code, nothing in the policy plugin exempts the group `system:masters`: a cluster
 a matched resource is rejected like anyone else's. That last point is an inference from code and is one
 of the things the kind tests check.
 
-Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, which rejects nothing.
-Label one namespace. Over a soak period, read the API server audit log for the annotation
+Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, under which policies 1
+to 3 reject nothing. Label one namespace. Over a soak period, read the API server audit log for the annotation
 `validation.policy.admission.k8s.io/validation_failure`, which marks each request a policy would have
 rejected and names the caller. Add the legitimate identities to `admission.exempt.users` or
 `admission.exempt.groups`, then set `admission.validationActions: [Deny]`. Run the soak again when the
@@ -484,7 +500,7 @@ v0.1 and is named here as the hardening path.
 
 | path | why | mitigation |
 |---|---|---|
-| Policies left observing | The chart default `admission.validationActions: [Warn, Audit]` rejects nothing. Until someone sets `[Deny]`, nothing in section 6.2 is enforced, the API-server part of STOP included. | Guard's start-up log and `guard status` say when the policies are only observing; the first items of section 9. |
+| Policies left observing | Under the chart default `admission.validationActions: [Warn, Audit]` policies 1 to 3 reject nothing. Until someone sets `[Deny]`, nothing in section 6.2 is enforced except STOP, whose binding always denies. | Guard's start-up log and `guard status` say when the policies are only observing; the first items of section 9. |
 | Write access to `admissionregistration.k8s.io` | Its holder deletes a policy or a binding, or switches a binding back to `[Warn, Audit]`. A policy created through the API cannot match admission policy objects, so this cannot be prevented from inside the API (section 6.2). | RBAC on `admissionregistration.k8s.io`; the API server audit log; manifest-based admission control on control planes that allow it. Out of Guard's scope in v0.1. |
 | `impersonate` rights | Admission sees the impersonated identity. Whoever may impersonate Guard's ServiceAccount, or any exempt user or group, is treated as that identity. | Audit who holds `impersonate`. |
 | `create` on `serviceaccounts/token` in Guard's namespace | It mints a token for Guard's ServiceAccount. No code execution in the Guard pod is needed. | Guard's namespace is administrators-only: nobody else holds RBAC to create tokens there. |
@@ -514,8 +530,8 @@ credential can remove the policy.
 The in-cluster audit anchor is off by default in this shape (`audit.anchor: none` in the server
 configuration, DESIGN.md section 14; in a cluster the default is `configmap`). Nothing section 5.6
 builds on the anchor then holds: a state directory that was rolled back is not detected at start-up, an
-approval or a `stop_cleared` appended to the log while Guard is down takes effect, and an agent running
-as the same user can write that directory.
+approval, a `stop_cleared` or a `freeze_cleared` appended to the log while Guard is down takes effect,
+and an agent running as the same user can write that directory.
 
 The local shape is for evaluation. For anything that matters, run Guard in the cluster, and run the agent
 where no kubeconfig is.
@@ -544,7 +560,8 @@ where no kubeconfig is.
   at commit.
 - **When an approval counts.** In the cluster an approval takes effect only once its record is in the
   in-cluster anchor (section 5.6). If the anchor cannot be written, `guard approve` fails with a clear
-  error, nothing is executed, and the request stays pending until its TTL.
+  error, nothing is executed, and the request stays pending until its TTL. A denial is honoured whether
+  or not its anchor write succeeded.
 - **What an approval is spent on.** An approval is consumed in the `execution_started` record, the same
   record that debits the budgets. There are no refunds: if the API server then rejects the call, the
   approval is spent and the tokens stay debited. Trying again is a new request and a new approval. When
@@ -583,15 +600,15 @@ Stated plainly, so nobody relies on Guard for these.
     agents cannot act. That is a decision: unavailable is preferred to unsafe. The same decision is behind
     two rules that cost availability: a failed action is never refunded (its tokens stay debited and its
     approval is spent, whatever the API server answered), and nothing that grants takes effect while the
-    audit anchor cannot be written: an action is not attempted, and `guard approve` and `guard resume`
-    fail (`guard stop` does not). An API server that keeps rejecting Guard's calls uses up the budget
-    without changing anything.
+    audit anchor cannot be written: an action is not attempted, and `guard approve`, `guard resume` and
+    `guard unfreeze` fail (`guard stop` and a denial do not). An API server that keeps rejecting Guard's
+    calls uses up the budget without changing anything.
 11. **What the audit log's protections leave open.** The anchor rule of section 5.6 closes one hole in
     the cluster shape: a record that grants something, appended to the volume while Guard is down, is
     void. What remains:
     - `audit.anchor: none`, the default of the local shape. None of the anchor's protections hold: a
-      rolled-back state directory is not detected, and a forged approval or `stop_cleared` appended
-      while Guard is down takes effect.
+      rolled-back state directory is not detected, and a forged approval, `stop_cleared` or
+      `freeze_cleared` appended while Guard is down takes effect.
     - An attacker with both write access to the volume and `update` on the `guard-anchor` ConfigMap,
       who can forge a grant and confirm it.
     - Guard's own ServiceAccount token. It holds that `update`, so its holder can move the anchor to
@@ -601,10 +618,12 @@ Stated plainly, so nobody relies on Guard for these.
       start, approval or `stop_cleared`; it can lose what was written since and is not anchored
       (section 5.6).
     - Record types that are not anchored, which replay takes from the tail as written. By the design as
-      it stands, a forged `freeze_cleared` ends an ad-hoc freeze (freezes in the policy file are not
-      affected); a forged `worsened` outcome can start the one compensation of a recent scale, rollback
-      or cordon, which still passes commit, STOP and its pins; and a forged record with a timestamp in
-      the future moves Guard's clock forward (item 13).
+      it stands a forged one grants nothing and starts nothing: ad-hoc freezes are anchored, a replayed
+      `outcome` record never causes an effect (after a restart Guard compensates only on a verdict it
+      computes again from live state, and the compensation has its own anchored `execution_started`),
+      and a newest record too far in the future means recovery mode (item 13). What such a record still
+      does is falsify the log itself: a request, a decision, a result or an outcome that never happened
+      is then in it.
     - Rewriting of the whole log by someone with write access to the volume and control of every
       anchor destination.
 
@@ -613,11 +632,14 @@ Stated plainly, so nobody relies on Guard for these.
     nothing. A keyed (HMAC) chain and signed checkpoints are later items.
 12. **Kubernetes itself.** A compromised API server, etcd or node is below Guard.
 13. **Time.** An attacker who controls the clock of the node Guard runs on can shift freeze windows and
-    expiries forward. Guard refuses to go backwards; it cannot know the true time. The same rule gives a
-    volume writer a lever: Guard's time is never earlier than the highest timestamp in its log, so a
-    record appended with a timestamp in the future has the effect of a clock set forward after the next
-    start (buckets refill and cooldowns end early, pending approvals expire). The design has no bound
-    on how far ahead of the clock a logged timestamp may be.
+    expiries forward. Guard refuses to go backwards; it cannot know the true time. The same rule would
+    give a volume writer a lever: Guard's time is never earlier than the highest timestamp in its log,
+    so a record appended with a timestamp in the future would have the effect of a clock set forward
+    after the next start (buckets refill and cooldowns end early, pending approvals expire). The
+    start-up clock check bounds it: a newest record more than `evidence.clock_skew` (default 30s) ahead
+    of the wall clock puts Guard in recovery mode (section 5.6). What remains is a forged timestamp
+    inside that tolerance, and a volume writer who uses the check to force recovery mode, as any damage
+    to the log does.
 14. **The model.** The kernel is model-checked and conformance-checked. TLC checks the TLA+ specification
     within its stated bounds, and the conformance checker replays real audit logs against the same
     rules. Neither is a proof that the Rust code is correct, and this project does not call the code
@@ -628,13 +650,13 @@ Stated plainly, so nobody relies on Guard for these.
 15. **Supply chain of Guard.** v0.1 publishes checksums. Signed images and provenance are planned, not
     done.
 16. **The admission policies' own limits.** They are a second line and they have holes that are listed,
-    not closed: the chart installs them observing and they reject nothing until someone sets `[Deny]`
-    (the STOP policy included), whoever may write admission configuration can remove them, every exempt
-    identity is trusted completely, evictions are not matched by default, static pods and the bootstrap
-    gap are outside them, and none of the four has been applied to a cluster yet. Section 6.3. Guard supports
-    Kubernetes 1.33 and later, which is the floor of its client library; ValidatingAdmissionPolicy v1
-    has been GA since 1.30, so the policies need nothing newer. v0.1 CI tests 1.37 only, and 1.33 to
-    1.36 are untested in v0.1.
+    not closed: the chart installs three of them observing and those reject nothing until someone sets
+    `[Deny]` (the STOP binding always denies), whoever may write admission configuration can remove
+    them, every exempt identity is trusted completely, evictions are not matched by default, static pods
+    and the bootstrap gap are outside them, and none of the four has been applied to a cluster yet.
+    Section 6.3. Guard supports Kubernetes 1.33 and later, which is the floor of its client library;
+    ValidatingAdmissionPolicy v1 has been GA since 1.30, so the policies need nothing newer. v0.1 CI
+    tests 1.37 only, and 1.33 to 1.36 are untested in v0.1.
 17. **The database role's reach.** Guard's database role is a member of `pg_signal_backend` and
     `pg_read_all_stats`. The first lets it terminate any non-superuser session on the registered
     instance; the second lets it read the query text of every session there. What keeps
@@ -655,8 +677,9 @@ Stated plainly, so nobody relies on Guard for these.
     under server-side diff.
 19. **An instant STOP.** `guard stop` waits for the action lock. The time an action can hold it is
     bounded (snapshot 5 s, executor 15 s, anchor write 5 s), so STOP always gets the lock, within about
-    half a minute in the worst case, but an action already in flight completes its one request first.
-    The STOP ConfigMap takes effect at the API server after a short propagation delay.
+    half a minute in the worst case. An action whose request is already in flight holds it for at most
+    its executor timeout (15 seconds for all its attempts), and that request is not recalled. The STOP
+    ConfigMap takes effect at the API server after a short propagation delay.
 20. **Secrets that do not look like secrets.** Redaction of agent-written text matches credential
     shapes. Anything else the agent pastes into a free-text field (section 5.2 has the list) is stored
     and shown to approvers as written.
@@ -670,7 +693,7 @@ Stated plainly, so nobody relies on Guard for these.
 - [ ] Agents have no kubeconfig and no ServiceAccount with write RoleBindings.
 - [ ] Guarded namespaces carry `guard.odys.dev/protected: "true"`, `admission.validationActions` is
       `[Deny]`, and `guard status` does not report the policies as only observing. The chart default is
-      `[Warn, Audit]`, which rejects nothing.
+      `[Warn, Audit]`, under which only the STOP policy rejects anything.
 - [ ] Before `[Deny]`, the policies ran in `[Warn, Audit]` over a soak period and the API server audit
       log was read for `validation.policy.admission.k8s.io/validation_failure`.
 - [ ] The exemption lists (`admission.exempt.users`, `admission.exempt.groups`) are as short as they can
@@ -705,7 +728,7 @@ Stated plainly, so nobody relies on Guard for these.
       nothing else: no table privileges, `CONNECT` on one database. No `databases` entry sets
       `tls: disable` unless that instance really is plain-text and reachable only inside the cluster.
 - [ ] Everyone on call knows `kubectl -n odys-guard create configmap guard-stop`.
-- [ ] `guard serve --strict-rbac` is on, so an over-privileged Guard goes to recovery mode and serves
+- [ ] `guard serve --strict-rbac` is on, so an over-privileged Guard exits non-zero at start and serves
       no agent. No RoleBinding names Guard's ServiceAccount in a namespace outside the allow-list; the
       self-check cannot see one (section 4).
 - [ ] The policy lives in a repository and `guard policy validate` runs in its CI.

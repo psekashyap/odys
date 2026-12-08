@@ -221,7 +221,7 @@ DESIGN.md has the full lifecycle.
 | `action`, `target`, `params`, `requester`, `decision_ref` | | Echo of the request after validation. `params` has defaults filled in. `target.uid` is the UID Guard pinned. `requester` is reduced to the authenticated `id`. `decision_ref` is the stored form, after redaction (section 7). |
 | `action_hash` | string | `sha256:` and 64 hex digits over the canonical action (below). Approvals bind to it. |
 | `reasons` | array | One or more `{code, message, rule?, detail?}`. `code` is stable and machine-readable (section 8). `message` is for humans and may change. `rule` names the policy path that produced it, for example `actions.scale.bounds.max_replicas`. |
-| `approval` | object or null | Present when an approval is or was required: `{state, requested_at, expires_at, decided_at?, decided_by?, how_to_approve}`. `state` is `pending`, `approved`, `denied`, `expired`. `how_to_approve` is the CLI command an operator runs; it is not a link that approves. |
+| `approval` | object or null | Present when an approval is or was required: `{state, requested_at, expires_at, decided_at?, decided_by?, how_to_approve}`. `state` is `pending`, `approved`, `denied`, `expired`, or `voided` (an operator ran `guard audit accept-loss`, section 11). `how_to_approve` is the CLI command an operator runs; it is not a link that approves. |
 | `outcome` | object or null | Present once `status` is `executed`, and on a `failed` action whose result is unknown (`execution_timeout`, `execution_indeterminate`), where it records what Guard then observed on the target. `verdict` is `pending`, `improved`, `no_change`, `worsened` or `unknown`. `before` and `after` are health snapshots of the target. `compensation.state` is `none`, `not_available`, `executed`, `blocked`, `failed`; `compensation.action_id` links the compensating action when there is one. |
 | `result` | object or null | For read actions (`status`, `list_pending`): the data. Null for mutating actions. |
 | `compensates` | string | Present only on a compensating action: the id of the action it undoes. Such an action has `requester.id` `guard:compensation`, is created by Guard itself, and is visible to the requester of the original action. |
@@ -335,7 +335,10 @@ what rollback is for); the object is not GitOps-owned (`actions.rollback.gitops_
 `denied` with `gitops_owned`). The approval names the exact source and destination revisions.
 
 **delete_pod.** Uses the Eviction API by default, so the API server itself enforces PodDisruptionBudgets.
-Preconditions: the pod exists and has a controller (a bare pod would not come back: `unmanaged_pod`); the
+The owning workload is the top-level controller Guard reaches by following controller ownerReferences: a
+Deployment (through its ReplicaSet), a StatefulSet, a DaemonSet, or a bare ReplicaSet. A pod owned by a
+Job, by anything else, or by nothing is unmanaged; `actions.delete_pod.unmanaged_pods` decides: `deny`
+(the default, `denied` with `unmanaged_pod`) or `require_approval`. Preconditions: the pod exists; the
 pod is not healthy right now, same rule as restart; no rollout is in progress on the workload that owns
 the pod (`rollout_in_progress`, as for restart and scale); the disruption is inside the blast radius of
 the owning workload; a PodDisruptionBudget that covers the pod allows a disruption now (`pdb_no_headroom`
@@ -352,7 +355,9 @@ then needs the `delete` verb on `pods`, which the Helm chart grants only with th
 
 For the per-target budget, the per-target cooldown and the rule of one open action per target
 (`target_busy`), the target of a `delete_pod` is the workload that owns the pod, not the pod, whose name
-changes with every replacement.
+changes with every replacement. Sharing the key is intended: an open restart or scale of the workload
+makes a `delete_pod` of its pods `target_busy`, and the workload's cooldown applies. An unmanaged pod
+that the policy lets through is its own target.
 
 **cordon / uncordon.** Patches `spec.unschedulable`. Preconditions for cordon: the node exists, is not a
 control-plane node, is not already cordoned, and cordoning it keeps the cluster inside the node blast
@@ -436,8 +441,9 @@ tokens, private-key blocks, cloud access-key patterns, Guard's own `ogd_` tokens
 record `redacted: true`. Typed fields that are validated against a pattern or an enumeration (namespace,
 kind, name, enumerated parameters) need none. Redaction cannot change a decision: none of these fields is
 interpreted, and none is in the action hash of an action Guard can perform (the `params` of an unknown
-action are hashed after redaction, and an unknown action is denied whatever they contain). It does not
-change idempotency either: the key of section 10 is matched on a digest of `decision_ref` as it was sent.
+action are redacted before they are hashed and stored, and an unknown action is denied whatever they
+contain). It does not change idempotency either: the key of section 10 is a digest of the request as it
+was sent, taken before redaction.
 
 Known signal types, which Guard can check against live state:
 
@@ -460,7 +466,7 @@ requirement and are recorded. They cannot satisfy a precondition, because Guard 
 
 | decision | mode | resulting status |
 |---|---|---|
-| `allow` | enforce | `executed`, or `failed` if execution did not complete |
+| `allow` | enforce | `executed`, or `failed` if execution did not complete, or `blocked` (`interrupted`) if Guard stopped before it started |
 | `require_approval` | enforce | `pending_approval`, then `executed` / `failed` / `denied` (`approval_denied`, or a rule that refuses at the re-check before execution) / `blocked` (`approval_expired`, a gate that no longer holds at that re-check, or `interrupted`) |
 | `deny` | any | `denied` |
 | `block` | any | `blocked` |
@@ -492,7 +498,7 @@ Reasons that accompany `denied`:
 | `gitops_owned` | The object is managed by Argo CD or Flux and the policy refuses the action on such objects (`actions.<name>.gitops_owned: deny`). `denied`, not `blocked`: waiting does not change it. |
 | `evidence_missing` | Evidence is required and absent or has no signal. |
 | `evidence_invalid` | Evidence does not match the schema. |
-| `unmanaged_pod` | The pod has no controller. |
+| `unmanaged_pod` | `delete_pod` of a pod that no Deployment, StatefulSet, DaemonSet or ReplicaSet owns (a Job's pod, a bare pod), while `actions.delete_pod.unmanaged_pods` is `deny`, the default. |
 | `control_plane_node` | Cordon of a control-plane node. |
 | `database_not_registered` | The pod is not a PostgreSQL instance registered in the policy. |
 | `approval_denied` | An operator denied the request. `detail.by` names them. |
@@ -501,13 +507,13 @@ Reasons that accompany `blocked`:
 
 | code | meaning |
 |---|---|
-| `stop_engaged` | The STOP kill switch is set: Guard's own latch (`guard stop`), or the STOP ConfigMap exists (POLICY.md section 15). A STOP ConfigMap that Guard cannot read (any answer other than found or not found) counts as engaged, with `detail.reason: stop_unreadable`. |
+| `stop_engaged` | The STOP kill switch is set: Guard's own latch (`guard stop`), or the STOP ConfigMap exists (POLICY.md section 15). A STOP ConfigMap that Guard cannot read (any answer other than found or not found) counts as engaged, with `detail.reason: stop_unreadable`. Guard reads both, the latch and a `get` of the ConfigMap, when the request is submitted and again when the execution is committed, and caches neither. |
 | `change_freeze` | A freeze window covers this action. `detail.until` when known. |
 | `cooldown_active` | A recent action on the same target, namespace or cluster. `detail.scope`, `retry_after_seconds`. |
 | `budget_exhausted` | A token bucket is empty. `detail.scope` is `action`, `target`, `requester` or `global`. Tokens are taken when execution starts and are never refunded (section 10). |
 | `pending_limit_reached` | Too many requests already await approval (per requester or in total). |
 | `target_busy` | Another action on the same target is still open (awaiting approval, executing, being verified or compensated). For `delete_pod` the target is the workload that owns the pod (section 6). |
-| `interrupted` | Guard stopped, or was reset, before the action could run. Nothing was sent to the cluster for it. Three cases: Guard restarted before it reached a decision; Guard restarted after it recorded the start of the execution and before that record was anchored (section 11), where the budget debit stands as for any started action (section 10); an operator ran `guard audit accept-loss` and the action's approval was voided (`detail.reason: state_reset`, section 11). The agent may submit again; an approval-tier action then needs a new approval. |
+| `interrupted` | Guard stopped, or was reset, before the action could run. Nothing was sent to the cluster for it. `detail.reason` is always present and names the case: `restart` (Guard stopped before the action was committed; this includes an auto-tier action interrupted between its decision and its start record, which is never committed at recovery); `not_anchored` (at start-up Guard found the action's start record written and not anchored, section 11; the budget debit and the cooldown both stand, as for any started action, section 10); `state_reset` (an operator ran `guard audit accept-loss` and the action's approval was voided, section 11). The agent may submit again; an approval-tier action then needs a new approval. |
 | `evidence_stale` | Evidence older than the policy allows. |
 | `evidence_from_future` | Evidence timestamp ahead of Guard's clock beyond the allowed skew. |
 | `evidence_contradicted` | A checkable signal does not match the live cluster. |
@@ -528,8 +534,8 @@ Reasons that accompany `failed`:
 
 | code | meaning |
 |---|---|
-| `execution_error` | A definite rejection after execution started: the API server answered 4xx (other than 403), or Guard did not send the change at all. The change was not applied. `detail.status` is the HTTP status where there is one; `detail.reason` is one of the values below. |
-| `execution_forbidden` | The API server answered 403: Guard's own permissions or an admission policy refused the change. It was not applied. A write refused by the `guard-stop` admission policy looks like this, when the STOP ConfigMap exists and Guard's own latch has not seen it yet. |
+| `execution_error` | A definite rejection after execution started: the API server answered 4xx (other than 403), or Guard did not send the change at all (the anchor write failed, or no connection could be opened). The change was not applied. `detail.status` is the HTTP status where there is one; `detail.reason` is one of the values below. |
+| `execution_forbidden` | The API server answered 403: Guard's own permissions or an admission policy refused the change. It was not applied. A write refused by the `guard-stop` admission policy looks like this, when the STOP ConfigMap appeared between Guard's read at commit and its write. An eviction answered 403 is reported the same way; the precondition normally refuses first. |
 | `execution_timeout` | No answer inside the executor timeout (15 seconds for all attempts of one action). The change may or may not have been applied. |
 | `execution_indeterminate` | The result is unknown for another reason: the API server answered 5xx, the connection broke after the request was sent, or Guard stopped between starting the action and recording its result. The change may or may not have been applied. |
 
@@ -544,6 +550,7 @@ again; the outcome watcher establishes what happened and reports it in `outcome`
 | `pdb_refused` | `delete_pod`: the API server answered 429 to the eviction with a status cause of type `DisruptionBudget`, because the PodDisruptionBudget changed between Guard's read and its request. |
 | `rate_limited` | Any other 429 from the API server. (Not the HTTP error of the same name in section 9, which is Guard limiting its own caller.) |
 | `anchor_unavailable` | Guard recorded the start of the execution but could not write that record to the in-cluster anchor (the `guard-anchor` ConfigMap, DESIGN.md section 7), so it did not attempt the Kubernetes change. No `detail.status`. |
+| `unreachable` | No connection could be opened at all, to the API server or, for `terminate_db_connections`, to the database, so nothing was sent. No `detail.status`. |
 | `rejected` | Any other 4xx answer. `detail` also carries the API server's own reason. |
 
 `terminate_db_connections` talks to PostgreSQL, not to the API server, and uses the same codes: an error
@@ -586,7 +593,7 @@ are not HTTP errors: they return 200 with an action resource and an audit record
 | 415 | `unsupported_media_type` | Not `application/json`. |
 | 429 | `rate_limited` | Request rate limit. `Retry-After` header. |
 | 500 | `internal` | Bug. Nothing was executed unless an earlier response said so. |
-| 503 | `not_ready` | Guard cannot make safe decisions: policy failed to load, the audit log is not writable, it has no connection to the API server, or it started in recovery mode (section 11). In recovery mode every `/v1/*` and `/mcp` request gets this answer until an operator has recovered Guard. Guard fails closed. |
+| 503 | `not_ready` | Guard cannot make safe decisions: the audit log is not writable, it has no connection to the API server, or it started in recovery mode (section 11). In recovery mode every `/v1/*` and `/mcp` request gets this answer until an operator has recovered Guard. Guard fails closed. A configuration error is not answered this way: Guard exits at start (section 11). |
 
 Requests that are refused with 400, 401 or 403 are still counted and, when a principal could be
 identified, recorded in the audit log with a digest of the body.
@@ -598,12 +605,15 @@ identified, recorded in the audit log with a digest of the body.
 - A repeat of a key with the same action returns the stored action resource with header
   `Idempotent-Replay: true`. Nothing is evaluated or executed again.
 - A repeat of an explicit `Idempotency-Key` with a different action is HTTP 409.
-- Keys are remembered for 24 hours.
+- Keys are remembered for 24 hours. Guard computes the key from the request as it was sent, before
+  redaction (section 7), and keeps only a digest: the `Idempotency-Key` header itself is never stored.
 - Without any key, an identical request that is still `pending_approval` returns that pending action
   instead of opening a second approval.
 - Guard never retries an execution whose result is unknown: no answer inside the timeout
   (`execution_timeout`), a 5xx answer or a connection that broke after the request was sent
-  (`execution_indeterminate`). The one repeat it makes is inside a single execution, under the same lock:
+  (`execution_indeterminate`). A connection that could not be opened at all sent nothing and is a
+  definite non-application (`execution_error`, `detail.reason: unreachable`); Guard does not retry that
+  either. The one repeat it makes is inside a single execution, under the same lock:
   where a write is pinned by `resourceVersion` (section 6), a 409 conflict is a definite non-application
   and may be tried again after a fresh read and a full re-check, at most three attempts in total. If the
   re-check fails or the third attempt conflicts, the action is `failed` with `execution_error` and
@@ -675,31 +685,46 @@ after it has been anchored. So:
 
 - `guard approve` fails with an error that names the anchor. Nothing is executed; the request stays
   pending until its TTL and can be approved again.
-- `guard resume` fails the same way, and STOP stays set.
-- `guard stop` takes effect at once. Guard repeats the anchor write, and raises an alert, until it
-  succeeds. A denial is honoured as well, anchored or not.
+- `guard resume` fails the same way, and STOP stays set. So does `guard unfreeze`, and the freeze stays.
+- `guard stop` does not wait for the anchor: Guard repeats the anchor write, and raises an alert, until it
+  succeeds. It waits only for the action lock, which an in-flight action holds for at most its executor
+  timeout (15 seconds for all its attempts); a request already sent to the cluster is not recalled.
+- A denial is honoured whether or not its anchor write succeeded.
 - An action whose start record cannot be anchored is not sent to the cluster: it ends `failed` with
   `execution_error` and `detail.reason: anchor_unavailable` (section 8).
 
 The same rule holds across a restart. If Guard stops between recording an approval and anchoring it, the
 approval does not count afterwards: the request is pending again until its TTL, and an operator approves
-it again. A `guard resume` that was recorded and not anchored does not count either, and STOP is still
-set. With `audit.anchor: none`, the local shape, there is no anchor and none of this applies; SECURITY.md
+it again. A `guard resume` or a `guard unfreeze` that was recorded and not anchored does not count
+either: STOP is still set, and the freeze still holds. An action whose start was recorded and not
+anchored is closed `blocked` with `interrupted` and `detail.reason: not_anchored`. For a grant the
+anchor did not confirm, at run time or at start-up, Guard appends an `unconfirmed` record that names its
+sequence number, so it stays void after the anchor has moved past it (DESIGN.md section 7). With
+`audit.anchor: none`, the local shape, there is no anchor and none of this applies; SECURITY.md
 section 8 states what is lost with it.
 
-**Recovery mode.** Guard starts in recovery mode when, at start-up, the chain of its audit log does not
-verify, the in-cluster anchor cannot be read, or the anchor names a record the log does not contain (a
-state rollback). In recovery mode Guard reports not ready, answers every agent request with 503
-`not_ready` (section 9), evaluates and executes nothing, and serves only `guard status`, `guard audit
-verify` and `guard audit accept-loss` on the admin listener. An operator either restores the log and
-starts Guard again, or runs `guard audit accept-loss` with an operator token. That command:
+**Recovery mode.** Recovery mode is only for the integrity of the log and the anchor. Guard starts in it
+when, at start-up, the chain of its audit log does not verify, the in-cluster anchor cannot be read, the
+anchor names a record the log does not contain (a state rollback), a `state_reset` record is unconfirmed,
+or the newest record's timestamp is ahead of the wall clock by more than `evidence.clock_skew` (default
+30 seconds). A configuration error is not recovery mode: with an invalid policy file, an invalid server
+configuration or a `--strict-rbac` failure Guard exits non-zero at start. In recovery mode Guard reports
+not ready (`/healthz` 200, `/readyz` 503, `/metrics` served), answers every `/v1/*` and `/mcp` request
+with 503 `not_ready` (section 9), evaluates and executes nothing, appends nothing to its log except
+through `guard audit accept-loss`, and serves only `guard status`, `guard audit verify` and `guard audit
+accept-loss` on the admin listener. An operator either restores the log and starts Guard again, or runs
+`guard audit accept-loss` with an operator token. That command:
 
 - keeps the longest prefix of the log that verifies and moves anything after it aside (kept, never
   deleted);
 - appends a `state_reset` record that names what was lost (the anchor it could not find, or the first
-  bad sequence number) and writes that record to the anchor;
+  bad sequence number) and writes that record to the anchor. If the anchor cannot be written, the
+  command fails and Guard stays in recovery mode;
+- forgets whatever the lost tail held, budget debits and cooldowns included. That is the trust placed in
+  an operator token;
 - voids every approval not yet consumed: pending requests, and approved ones whose execution has not
-  started. An action closed this way is `blocked` with `interrupted` and `detail.reason: state_reset`;
+  started. An action closed this way is `blocked` with `interrupted` and `detail.reason: state_reset`,
+  and its `approval.state` is `voided`;
 - leaves Guard in STOP until an operator runs `guard resume`.
 
 A fresh install is not a rollback: Guard accepts an empty anchor while its log holds no record of a type
@@ -779,7 +804,9 @@ Exit codes: 0 `executed`, 2 `pending_approval`, 3 `denied`, 4 `blocked`, 5 `fail
 
 Optional. Guard can POST a JSON event to a webhook or a Slack incoming-webhook URL when an approval is
 requested, decided or expired, when an action executes, when an outcome verdict is `worsened`, when a
-compensation runs, and when STOP is set or cleared.
+compensation runs, when STOP is set or cleared, when Guard enters recovery mode (`recovery_mode_entered`)
+and when an operator accepts a loss (`state_reset`). An event about Guard itself (STOP, recovery mode, an
+accepted loss) carries no `action`.
 
 ```json
 {
@@ -802,7 +829,7 @@ page. A failed delivery is logged and never blocks or changes a decision.
 |---|---|---|
 | `GET /healthz` | none | Process is up. Answers 200 in recovery mode too. |
 | `GET /readyz` | none | 200 when Guard can decide safely (policy loaded, audit log writable, API server reachable, not in recovery mode); 503 otherwise. A Guard in recovery mode (section 11) stays not ready until an operator has restored the log or run `guard audit accept-loss`. |
-| `GET /metrics` | none (bind or NetworkPolicy restricted) | Prometheus metrics: decisions by status and reason code, pending approvals, bucket levels, audit sequence. |
+| `GET /metrics` | none (bind or NetworkPolicy restricted) | Prometheus metrics: decisions by status and reason code, pending approvals, bucket levels, audit sequence. Served in recovery mode too. |
 | `GET /v1/policy` | agent | The effective policy as it applies to the caller: actions, tiers, namespaces, bounds, mode. No credentials, no other requesters. Lets an agent plan without probing. |
 | `GET /v1/version` | agent | Guard version, API version, policy SHA-256, audit chain id. |
 
@@ -941,7 +968,7 @@ Rules the schema language cannot express, enforced by Guard:
       "type": ["object", "null"],
       "required": ["state", "requested_at", "expires_at"],
       "properties": {
-        "state": { "enum": ["pending", "approved", "denied", "expired"] },
+        "state": { "enum": ["pending", "approved", "denied", "expired", "voided"] },
         "requested_at": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },
         "decided_at": { "type": "string", "format": "date-time" },

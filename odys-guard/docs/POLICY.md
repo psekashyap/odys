@@ -92,7 +92,7 @@ requesters: []                  # principals that may submit actions     (sectio
 evidence:                       # section 7
   required: true                # mutating actions must carry evidence with at least one signal
   max_age: 5m                   # oldest acceptable observed_at
-  clock_skew: 30s               # how far in the future a timestamp may be
+  clock_skew: 30s               # how far in the future a timestamp may be; also the start-up clock check
   on_contradiction: block       # block | require_approval, when a checkable signal disagrees with the cluster
 
 approvals:                      # section 8
@@ -294,7 +294,12 @@ Setting `required: false` is allowed. Guard then accepts a request with no evide
 live precondition, because those never depended on the agent's claims.
 
 `on_contradiction` decides what happens when a signal Guard can check does not match the cluster:
-`block` (default), or `require_approval` to let a human judge.
+`block` (default; the request is `blocked` with `evidence_contradicted`), or `require_approval` to let a
+human judge.
+
+`clock_skew` is how far in the future a timestamp in the evidence may be. The clock check at start-up uses
+the same value: if the newest audit record's timestamp is ahead of the wall clock by more than
+`clock_skew`, Guard enters recovery mode (DESIGN.md section 7).
 
 ## 8. Approvals
 
@@ -338,7 +343,9 @@ protects Guard itself; see API.md.)
 
 There are no refunds. Once that record is written the tokens are never returned, whatever the API server
 then answers: an action that ends `failed` keeps its debit, and its cooldown stands (section 10). A bucket
-level rises only through refill. The reason: after a timeout or a 5xx answer Guard cannot know that
+level rises only through refill. (The one exception is an operator's `guard audit accept-loss`, which
+forgets whatever the lost tail of the log held, debits and cooldowns included; DESIGN.md section 7.) The
+reason: after a timeout or a 5xx answer Guard cannot know that
 nothing changed, and a refund would let requests that keep failing at the API server repeat without limit.
 
 A compensating action (section 16) takes no tokens: it was authorised together with the action it undoes.
@@ -363,10 +370,13 @@ approval, executing, being verified or being compensated, another mutating reque
 compensation from colliding with a new change.
 
 For `delete_pod` the target key is the workload that owns the pod, not the pod, whose name changes with
-every replacement. The per-target cooldown, the per-target budget (section 9) and the one-open-action rule
-all use that key, so evictions of different pods of one workload count against the same limits, and an
-open restart or scale of the workload makes a `delete_pod` of its pods `target_busy`. A pod with no
-controller, where `unmanaged_pods: require_approval` lets the request through, is its own key.
+every replacement. The owning workload is the top-level controller reached by following controller
+ownerReferences: a Deployment (through its ReplicaSet), a StatefulSet, a DaemonSet, or a bare ReplicaSet.
+The per-target cooldown, the per-target budget (section 9) and the one-open-action rule all use that key,
+so evictions of different pods of one workload count against the same limits. Sharing the key with the
+workload is intended: an open restart or scale of the workload makes a `delete_pod` of its pods
+`target_busy`, and the workload's cooldown applies. An unmanaged pod (section 17), where
+`unmanaged_pods: require_approval` lets the request through, is its own key.
 
 Guard v0.1 has no separate flapping rule. Oscillation on one target (scale up, then down, then up again;
 cordon, then uncordon) is bounded by the per-target cooldown and the per-target budget
@@ -427,7 +437,8 @@ With `rollout.suppress: true` Guard reads the rollout state of the target and:
 
 - blocks `restart`, `scale` and `delete_pod` while a rollout is in progress, and for `settle` after it
   completes (`rollout_in_progress`). For `delete_pod` the rollout is that of the workload that owns the
-  pod;
+  pod, so a pod of a workload whose rollout is stalled cannot be deleted through Guard; `rollback` is the
+  action for that case;
 - blocks `rollback` while a rollout is progressing normally, and allows it when the rollout is stalled or
   failed, or when the workload is stable but unhealthy. Rolling back is what a stalled rollout calls for.
 
@@ -510,17 +521,21 @@ It can be set two ways, either of which is enough:
 
 The ConfigMap's existence is the signal; its content is ignored. A human creates it. Guard's
 ServiceAccount holds only `get` on that one name, so Guard can read the signal and can neither create nor
-remove it, and `guard stop` does not create it. Guard reads it under its action lock immediately before
-every change (stage 6 in section 20).
+remove it, and `guard stop` does not create it.
+
+Guard reads STOP twice for every action: when the request is submitted (stage 3 in section 20) and again
+under its action lock immediately before the change (stage 6). Both times it reads its own latch and sends
+a `get` for the ConfigMap; nothing is cached.
 
 An unreadable ConfigMap counts as STOP engaged. Any answer to that read other than found or not found (an
 API error, a timeout, a 403 because `stop.configmap` and the chart's Role name different ConfigMaps) is
 `blocked` with `stop_engaged` and `detail.reason: stop_unreadable`.
 
-`guard stop` takes the same action lock as an execution. The time an action can hold that lock is bounded
-(snapshot 5 seconds, executor 15 seconds for all attempts of one action, anchor write 5 seconds; DESIGN.md
-section 8), so `guard stop` obtains it within about half a minute in the worst case. A STOP set while an
-action is mid-flight takes effect after that one request; a request already sent is not recalled.
+`guard stop` waits for the same action lock as an execution. The time an action can hold that lock is
+bounded (snapshot 5 seconds, anchor write 5 seconds, executor 15 seconds; DESIGN.md section 8), so
+`guard stop` obtains it within about half a minute in the worst case. An action whose request is already
+in flight holds it for at most its executor timeout, 15 seconds for all its attempts. A STOP set then
+takes effect after that one request; the request already sent is not recalled.
 
 The same ConfigMap also holds STOP at the API server. It is the parameter of an admission policy shipped
 with Guard (`guard-stop.guard.odys.dev`, policy 4 in SECURITY.md section 6.2). While the ConfigMap exists,
@@ -531,6 +546,10 @@ faulty or compromised is stopped too. What to know about it:
 
 - Evictions are always covered. Policy 4 matches CREATE on `pods/eviction` whatever the chart value
   `admission.matchEvictions` says, because Guard's own `delete_pod` is an eviction.
+- Its binding is always `validationActions: [Deny]`, whatever the chart value
+  `admission.validationActions` says for the other three policies. Policy 4 matches only Guard's own
+  ServiceAccount, so there is nothing to observe first, and STOP at the API server must work on a fresh
+  install.
 - The refusal covers Kubernetes writes. `terminate_db_connections` is not one; only Guard's own latch
   stops it.
 - There is a short propagation delay. The API server reads policy parameters from a watch cache, so the
@@ -607,6 +626,10 @@ Guard on a target an autoscaler owns may therefore not last, so the default is `
 With `require_approval` an operator can approve the scale, and the autoscaler can still override it at a
 following sync.
 
+**`unmanaged_pods` (delete_pod).** A pod is managed when it has an owning workload as section 10 defines
+it. A pod owned by a Job, by anything else, or by nothing counts as unmanaged. With `deny`, the default,
+the request is `denied` with `unmanaged_pod`; with `require_approval` an operator decides.
+
 **`evict` (delete_pod).** With `evict: true`, the default, Guard uses the Eviction API, and the API server
 enforces PodDisruptionBudgets. Guard checks first, and no policy key relaxes the check:
 
@@ -637,7 +660,7 @@ delete a pod other than through an eviction.
 | `approvals.ttl` | 1m to 24h | An approval must not stay usable indefinitely. |
 | `approvals.max_pending_*` | 1 to 1000 | |
 | `evidence.max_age` | 30s to 1h | |
-| `evidence.clock_skew` | 0s to 2m | |
+| `evidence.clock_skew` | 0s to 2m | Also the tolerance of the start-up clock check (section 7). |
 | `budgets.*.capacity`, `actions.*.budget.capacity` | 1 to 1000 | A bucket cannot be removed, only sized. |
 | `*.refill_every` | 10s or more | |
 | `outcome.window`, `actions.*.outcome.window` | 30s to 30m | Every action is verified. |
@@ -657,7 +680,9 @@ everything else is yours to set.
 - `guard policy show --effective` prints the policy with every default filled in.
 - `guard policy explain --action scale --namespace shop --requester agent:x` prints the effective limits
   for one case and which key each comes from.
-- At start-up an invalid policy stops Guard: it exits non-zero and `/readyz` never turns ready.
+- At start-up an invalid policy file is a configuration error: Guard exits non-zero, visibly. It does not
+  enter recovery mode, which is only for the integrity of the audit log and its anchor (DESIGN.md
+  section 7).
 - On reload (file change or `SIGHUP`) Guard validates the new file first. If it is valid it replaces the
   old policy atomically and writes a `policy_loaded` audit record with the SHA-256 of the file's bytes. If
   it is invalid Guard keeps the policy it has, raises an alert, and records the refusal.
@@ -673,20 +698,21 @@ Guard evaluates in a fixed order and reports every reason it finds at the first 
 1. Request shape, size, authentication, `requester.id` (HTTP errors).
 2. Static policy: known action, tier `deny`, kind, namespace, requester scope, parameters and bounds,
    evidence presence. Refusals here are `denied`.
-3. Time and state Guard holds itself: STOP, freezes, evidence freshness, pending limits, one open action
-   per target, cooldowns, budgets. Refusals here are `blocked`.
+3. STOP (Guard's own latch and a `get` of the STOP ConfigMap, section 15), then time and state Guard holds
+   itself: freezes, evidence freshness, pending limits, one open action per target, cooldowns, budgets.
+   Refusals here are `blocked`.
 4. Live cluster state: the namespace, the target, its health, rollout and paused state,
    PodDisruptionBudgets, autoscalers, GitOps ownership, blast radius, evidence consistency. Refusals are
    `blocked` or `denied` as listed in API.md section 8. If Guard cannot read what it needs, it refuses
    (`precondition_unknown`).
 5. Tier: `auto` continues; `approval` opens a request and waits.
 6. At execution, immediately before the change and under Guard's single action lock: stages 2 to 4 again
-   against the current policy and the current cluster, with a fresh read of the STOP ConfigMap (section
-   15), the approval (present, unexpired, unused, bound to this action), then budgets are debited and the
-   start is written to the audit log. In a cluster that record is anchored before the change is sent
-   (DESIGN.md section 7). Nothing was held for the action before this point, and nothing is refunded
-   after it (sections 8 and 9). A refusal here closes the action as `blocked` or `denied` with the reason,
-   takes no token and starts no cooldown (section 8).
+   against the current policy and the current cluster, with the STOP latch and the STOP ConfigMap read
+   again (section 15), the approval (present, unexpired, unused, bound to this action), then budgets are
+   debited and the start is written to the audit log. In a cluster that record is anchored before the
+   change is sent (DESIGN.md section 7). Nothing was held for the action before this point, and nothing is
+   refunded after it (sections 8 and 9). A refusal here closes the action as `blocked` or `denied` with
+   the reason, takes no token and starts no cooldown (section 8).
 
 Stage 6 is the one that matters for safety. Stages 2 to 5 exist to answer early and to avoid asking a
 human about something that cannot run.
