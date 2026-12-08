@@ -1079,10 +1079,11 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 		// Evidence from an instance other than the one the mutation landed
 		// on describes a process that never held the fault. That is not an
 		// absence of effect, it is an absence of evidence (DB5-010).
-		if targetReplaced(rec, ev) && orig != nil && orig.status == episode.EffectObserved {
-			// The effect was observed on the original instance before it was
-			// replaced: that read, over [applied, last read on it), is the
-			// effect, and recovery starts from the replacement.
+		if targetReplaced(rec, ev) && orig != nil {
+			// The effect criterion was met on the original instance before it
+			// was replaced: that read, over [applied, read), is the effect,
+			// and recovery starts from the replacement.
+			effectRec.Samples, effectRec.Consecutive = orig.samples, orig.consecutive
 			effectRec.Criterion = string(orig.status)
 			effectRec.close(orig.at, StopEffectEstablished)
 			step(actuator.StepObserveEffect, string(orig.status), &orig.ev)
@@ -1121,20 +1122,27 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	return e.recover(ctx, lc, rep, key, resolved, h, step)
 }
 
-// originalEffectRead is the last natural effect read taken on the instance a
-// fault was applied to, and when it was taken.
+// originalEffectRead is the effect read on the instance a fault was applied
+// to at which the adaptive effect criterion held there, when it was taken, and
+// the samples and consecutive OBSERVED reads that established it.
 type originalEffectRead struct {
-	status episode.EffectStatus
-	ev     fault.Evidence
-	at     time.Time
+	status      episode.EffectStatus
+	ev          fault.Evidence
+	at          time.Time
+	samples     int
+	consecutive int
 }
 
-// readEffectOnOriginal polls the effect over [start, now) every EffectPoll
-// until the deadline, keeping the last natural read (OBSERVED or
-// NOT_OBSERVED) that came from the instance the fault was applied to. It
-// stops at the first read from another instance: the instance holding the
-// fault was replaced, and nothing after that is evidence about it. A read
-// that fails is no read; the deadline still bounds the poll.
+// readEffectOnOriginal applies the adaptive effect criterion (EffectMinEvidence
+// of natural workload, then EffectConsecutive consecutive natural OBSERVED
+// reads EffectPoll apart) to the instance the fault was applied to, without
+// ending the fault's planned interval. It returns the read at which the
+// criterion held, or nil when it did not hold before the deadline or before
+// the first read from another instance: the instance holding the fault was
+// replaced, and nothing after that is evidence about it. A read that fails is
+// a sample that does not meet the criterion; the deadline still bounds the
+// poll. The phase record is left to the caller, which uses the read only when
+// the instance was replaced.
 func (e *episodeRun) readEffectOnOriginal(
 	ctx context.Context,
 	resolved fault.Resolved,
@@ -1142,34 +1150,40 @@ func (e *episodeRun) readEffectOnOriginal(
 	rec controlstate.Record,
 	start, deadline time.Time,
 ) (*originalEffectRead, error) {
-	clock, poll := e.r.Clock, e.r.phasePolicy().EffectPoll
-	var last *originalEffectRead
+	clock, policy := e.r.Clock, e.r.phasePolicy()
+	first := start.Add(policy.EffectMinEvidence)
+	if !first.Before(deadline) {
+		return nil, nil
+	}
+	if err := clock.SleepUntil(ctx, first); err != nil {
+		return nil, err
+	}
+	samples, consecutive := 0, 0
 	for {
-		now := clock.Now()
-		if !now.Before(deadline) {
-			return last, nil
+		at := clock.Now()
+		w := fault.ObservationWindow{Start: start, End: at}
+		if !at.Before(deadline) || w.Validate() != nil {
+			return nil, nil
 		}
-		next := now.Add(poll)
+		es, ev, err := resolved.Actuator().ObserveEffect(ctx, h, w)
+		if err == nil && targetReplaced(rec, ev) {
+			return nil, nil
+		}
+		samples++
+		if err == nil && es == episode.EffectObserved && naturalEvidence(ev, fault.EvidenceEffect, w) {
+			consecutive++
+		} else {
+			consecutive = 0
+		}
+		if consecutive >= policy.EffectConsecutive {
+			return &originalEffectRead{status: es, ev: ev, at: at, samples: samples, consecutive: consecutive}, nil
+		}
+		next := at.Add(policy.EffectPoll)
 		if next.After(deadline) {
 			next = deadline
 		}
 		if err := clock.SleepUntil(ctx, next); err != nil {
 			return nil, err
-		}
-		at := clock.Now()
-		w := fault.ObservationWindow{Start: start, End: at}
-		if !at.Before(deadline) || w.Validate() != nil {
-			continue
-		}
-		es, ev, err := resolved.Actuator().ObserveEffect(ctx, h, w)
-		if err != nil {
-			continue
-		}
-		if targetReplaced(rec, ev) {
-			return last, nil
-		}
-		if (es == episode.EffectObserved || es == episode.EffectNotObserved) && naturalEvidence(ev, fault.EvidenceEffect, w) {
-			last = &originalEffectRead{status: es, ev: ev, at: at}
 		}
 	}
 }

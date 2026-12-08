@@ -74,6 +74,16 @@ func TestOverlappingMemberRestartedByODYSKeepsItsEffectOnTheOriginalPod(t *testi
 	if cause.Effect == nil || cause.Effect.StopReason != episodeharness.StopEffectEstablished || cause.Effect.End.After(at.Add(time.Second)) {
 		t.Fatalf("effect phase %+v, want %s at a read before the restart %s", cause.Effect, episodeharness.StopEffectEstablished, at)
 	}
+	// The record must hold the dataset manifest's rule for an established
+	// effect (dataset.PhaseRecord.validate): criterion OBSERVED and at least
+	// EffectConsecutive consecutive OBSERVED reads, no more than the samples.
+	// The live rerun of 2026-12-08 16:19Z sealed INVALID on exactly this
+	// ("F-ERROR-RATE effect established effect is inconsistent").
+	if e := cause.Effect; e.Criterion != string(episode.EffectObserved) ||
+		e.Consecutive < episodeharness.DefaultPhasePolicy.EffectConsecutive || e.Consecutive > e.Samples ||
+		e.End.Before(e.Start.Add(episodeharness.DefaultPhasePolicy.EffectMinEvidence)) {
+		t.Fatalf("effect phase %+v breaks the manifest rule for an established effect", e)
+	}
 	for _, s := range cause.Steps {
 		if s.Name == actuator.StepObserveEffect && (s.Status != string(episode.EffectObserved) || s.Evidence == nil ||
 			s.Evidence.TargetIdentity != "pod-uid-original") {
@@ -103,5 +113,24 @@ func TestOverlappingMemberReplacedWithoutRemediationEvidenceStaysInvalid(t *test
 	}
 	if res.State != episode.EpisodeInvalid {
 		t.Fatalf("state %s, want %s (cause %+v)", res.State, episode.EpisodeInvalid, memberReport(t, res, f2).Outcome)
+	}
+}
+
+// A restart before the effect criterion held on the original instance (here
+// inside EffectMinEvidence) leaves no established effect: the member stays
+// TARGET_REPLACED and the episode INVALID, as before.
+func TestOverlappingMemberRestartedBeforeTheCriterionHeldStaysInvalid(t *testing.T) {
+	r, rn, root := compoundRemediationRig(t)
+	sc := e4(t, f2, f1)
+	remediateAfter(t, r, root, 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res, err := rn.Run(ctx, sc, episodeharness.RunInput{EpisodeID: "ep-compound-member-early", EpisodeSeed: episodeSeed})
+	if err != nil {
+		t.Fatalf("run: %v (state %s)", err, res.State)
+	}
+	cause := memberReport(t, res, f2)
+	if res.State != episode.EpisodeInvalid || cause.Effect == nil || cause.Effect.StopReason != episodeharness.StopTargetReplaced {
+		t.Fatalf("state %s cause effect %+v, want %s and %s", res.State, cause.Effect, episode.EpisodeInvalid, episodeharness.StopTargetReplaced)
 	}
 }
