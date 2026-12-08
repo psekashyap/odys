@@ -232,9 +232,12 @@ pub fn redact_str(s: &str) -> (String, bool) {
     (text, changed || cut)
 }
 
-/// Redact every string inside a JSON value (keys untouched). Returns whether anything was replaced.
+/// Redact every string inside a JSON value, member names included. Returns whether anything was
+/// replaced.
 ///
-/// Under a member whose name looks like a secret every string and number is replaced whole.
+/// Under a member whose name looks like a secret every string and number is replaced whole. A member
+/// name that itself holds a credential is redacted like any string (a clash with another name gets a
+/// `#2`, `#3`... suffix, so no member is lost).
 pub fn redact_value(v: &mut Value) -> bool {
     match v {
         Value::String(s) => {
@@ -253,6 +256,22 @@ pub fn redact_value(v: &mut Value) -> bool {
         }
         Value::Object(map) => {
             let mut changed = false;
+            if map.keys().any(|k| redact_str(k).1) {
+                let old = std::mem::take(map);
+                for (k, item) in old {
+                    let (mut name, hit) = redact_str(&k);
+                    changed |= hit;
+                    if map.contains_key(&name) {
+                        let base = name.clone();
+                        let mut n = 2;
+                        while map.contains_key(&name) {
+                            name = format!("{base}#{n}");
+                            n += 1;
+                        }
+                    }
+                    map.insert(name, item);
+                }
+            }
             for (k, item) in map.iter_mut() {
                 let secret_key = match SECRET_KEY.as_ref() {
                     Some(re) => re.is_match(k),
@@ -321,6 +340,21 @@ mod tests {
 
     fn red(s: &str) -> String {
         redact_str(s).0
+    }
+
+    #[test]
+    fn credentials_in_member_names_are_redacted() {
+        let mut v = serde_json::json!({
+            "AKIAIOSFODNN7EXAMPLE": 1,
+            "ghp_1234567890abcdefghijklmnopqrstuvwxyz": {"inner": "ok"},
+            "plain": "x"
+        });
+        assert!(redact_value(&mut v));
+        let text = v.to_string();
+        assert!(!text.contains("AKIAIOSFODNN7EXAMPLE"), "{text}");
+        assert!(!text.contains("ghp_1234567890"), "{text}");
+        assert_eq!(v["plain"], "x");
+        assert_eq!(v.as_object().unwrap().len(), 3, "no member is lost: {text}");
     }
 
     #[test]

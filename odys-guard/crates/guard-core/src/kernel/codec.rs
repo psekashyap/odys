@@ -156,7 +156,8 @@ pub fn recorded_params(req: &ValidatedRequest, flag: &mut bool) -> (Value, Optio
         (ActionSel::Known { .. }, Ok(p)) => (p.to_json(), None),
         (ActionSel::Known { .. }, Err(problems)) => (
             redacted(req.raw_params.clone(), flag),
-            Some(json!(problems)),
+            // A problem names the offending member, which the agent chose: redacted too.
+            Some(redacted(json!(problems), flag)),
         ),
         (ActionSel::Unknown { .. }, _) => (redacted(req.raw_params.clone(), flag), None),
     }
