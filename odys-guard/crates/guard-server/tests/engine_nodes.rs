@@ -442,3 +442,78 @@ async fn tainted_workers_do_not_count_as_schedulable() {
     assert!(has(&r, ReasonCode::BlastRadiusExceeded), "{:?}", codes(&r));
     assert_eq!(h.executed(), 0);
 }
+
+/// Two cordons approved at the same time with `nodes.max_cordoned: 1`: the engine commits one at a
+/// time and re-reads the node counts at each commit, so exactly one node is cordoned.
+#[tokio::test]
+async fn two_cordons_approved_together_cordon_one_node() {
+    let h = H::on(cluster(), &on()).await;
+    let a = submit(&h, "cordon", "w1").await;
+    let b = submit(&h, "cordon", "w2").await;
+    assert_status(&a, Status::PendingApproval);
+    assert_status(&b, Status::PendingApproval);
+    let (ra, rb) = tokio::join!(h.approve(&a.id), h.approve(&b.id));
+    let (ra, rb) = (ra.expect("decided"), rb.expect("decided"));
+    let done: Vec<&ActionResource> = [&ra, &rb]
+        .into_iter()
+        .filter(|r| r.status == Status::Executed)
+        .collect();
+    assert_eq!(done.len(), 1, "{:?} {:?}", ra.status, rb.status);
+    let other = if ra.status == Status::Executed {
+        &rb
+    } else {
+        &ra
+    };
+    assert_status(other, Status::Blocked);
+    assert!(
+        has(other, ReasonCode::BlastRadiusExceeded),
+        "{:?}",
+        codes(other)
+    );
+    assert_eq!(h.executed(), 1);
+    assert_eq!(
+        ["w1", "w2"].iter().filter(|n| unschedulable(&h, n)).count(),
+        1
+    );
+}
+
+/// STOP blocks a cordon at submit, and an approved cordon at its commit.
+#[tokio::test]
+async fn stop_blocks_a_cordon_at_submit_and_at_commit() {
+    let h = H::on(cluster(), &on()).await;
+    let pending = submit(&h, "cordon", "w1").await;
+    assert_status(&pending, Status::PendingApproval);
+    h.cluster.st().stop_configmaps.insert("guard-stop".into());
+    let r = submit(&h, "cordon", "w2").await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::StopEngaged), "{:?}", codes(&r));
+    let r = h.approve(&pending.id).await.expect("decided");
+    assert_ne!(r.status, Status::Executed, "{:?}", codes(&r));
+    assert!(has(&r, ReasonCode::StopEngaged), "{:?}", codes(&r));
+    assert_eq!(h.executed(), 0);
+    assert!(!unschedulable(&h, "w1"));
+}
+
+/// A node list that fails gives no counts to judge the blast radius by: `precondition_unknown`, and
+/// nothing is sent.
+#[tokio::test]
+async fn a_failing_node_list_is_precondition_unknown() {
+    let h = H::on(cluster(), &on()).await;
+    h.cluster
+        .st()
+        .fail_next(FakeOp::Snapshot, Fault::Status(500));
+    let r = submit(&h, "cordon", "w1").await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::PreconditionUnknown), "{:?}", codes(&r));
+
+    // The same at the commit of an approved cordon.
+    let r = submit(&h, "cordon", "w1").await;
+    assert_status(&r, Status::PendingApproval);
+    h.cluster
+        .st()
+        .fail_next(FakeOp::Snapshot, Fault::Status(500));
+    let r = h.approve(&r.id).await.expect("decided");
+    assert_ne!(r.status, Status::Executed, "{:?}", codes(&r));
+    assert!(has(&r, ReasonCode::PreconditionUnknown), "{:?}", codes(&r));
+    assert_eq!(h.executed(), 0);
+}
