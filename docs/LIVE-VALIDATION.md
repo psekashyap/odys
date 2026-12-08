@@ -215,3 +215,160 @@ apps/odys-models/M5-PARITY-RECORD.json (still SHADOW: no threshold, verdict NO_T
 6. Executor token renewal during an episode breaks the loop's connector binding (see Platform fixes, 'open').
 7. Decision validity (150 s from detection) bounds a HIGH approval to about 60 s after its request opens (detection + 90 s), unless a later view recommends the same action again.
 
+
+## Live rerun, 2026-12-08 (builds 9529f02a, 06c9a964, 61be2f04)
+
+A second live pass on the same host after the post-cycle fix phase. Scenarios are named as in `odys scenarios`; the codes in
+brackets are the aliases the sealed records carry. Timing and cluster as in Environment, with two changes:
+`~/.odys/llm.env` (mode 600) is present from row 4 on, so an LLM incident report is attempted, and the host
+is an e2-standard-16 with 290 GiB disk.
+
+| Rows | Build | Work |
+|---|---|---|
+| 1-18 | `9529f02a9480` | smoke (service-errors, pod-crash), Block A (every LOW and no-action scenario and the 3 healthy controls), Block B (bad-deploy approve, postgres-lock-contention approve, errors-plus-bad-deploy) |
+| 19-23 | `06c9a9640147-20261208T160959Z` | reruns of the three pod-crash compounds, errors-plus-bad-deploy, and bad-deploy (deny) |
+| 24-28 | `61be2f04aa51-20261208T175455Z` | the same five reruns, after the fix of the 06c9a964 defect |
+
+### Episodes
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | service-errors (F03) | 7080023175551583798 (14 refused) | VALID_EPISODE | yes (16 s) | CORRECT -> IN_TOPK | 48 decisions (NOT_GOVERNED 27, ALLOWED 16, REFUSED 5); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (6048 windows scored, 480 abstained) | template (provider auto chose the template report: ANTHROPIC_API_KEY i) | 90 checks, 0 breaching; min MemAvailable 57.92 GiB; max ingress 0.68 rps |  |
+| 2 | pod-crash (F01) | 146407412142492524 (17 refused) | INVALID_EPISODE | n/a | n/a | 41 decisions (NOT_GOVERNED 26, ALLOWED 15); executed: escalate PENDING_MEASUREMENT | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 108 checks, 0 breaching; min MemAvailable 12.1 GiB; max ingress 0.56 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 3 | pod-crash (F01) | 61317201137224023 (8 refused) | VALID_EPISODE | yes (-1 s) | CORRECT -> CORRECT | 47 decisions (NOT_GOVERNED 32, ALLOWED 15); executed: escalate PENDING_MEASUREMENT | LOW, none | RECOVERED in 15.0s after escalate (EXCLUDED_EXPERIMENT_CLEANUP, credited False) | FAIL / live NOT_CREDITED | PASS | 6/6 streams scored (6390 windows scored, 546 abstained) | template (provider auto chose the template report: ANTHROPIC_API_KEY i) | 89 checks, 0 breaching; min MemAvailable 14.39 GiB; max ingress 0.76 rps |  |
+| 4 | service-latency (F02) | 5573501855929266416 (15 refused) | VALID_EPISODE | yes (32 s) | CORRECT -> CORRECT | 48 decisions (NOT_GOVERNED 25, ALLOWED 18, REFUSED 5); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (CREDITED, credited True) | FAIL / live CREDITED | PASS | 6/6 streams scored (6048 windows scored, 480 abstained) | template (20 failure(s) of the strict grounding check: the whole text ) | 97 checks, 0 breaching; min MemAvailable 18.57 GiB; max ingress 0.56 rps |  |
+| 5 | redis-latency (F05) | 654507899255320078 (0 refused) | VALID_EPISODE | yes (32 s) | CORRECT -> CORRECT | 42 decisions (NOT_GOVERNED 25, ALLOWED 17); executed: escalate PENDING_MEASUREMENT | LOW, none | NOT_RECOVERED in Nones after escalate (NOT_APPLICABLE_NOT_RECOVERED, credited False) | PASS / live NOT_CREDITED | PASS | 6/6 streams scored (7938 windows scored, 630 abstained) | template (22 failure(s) of the strict grounding check: the whole text ) | 90 checks, 0 breaching; min MemAvailable 57.85 GiB; max ingress 0.6399613333333334 rps |  |
+| 6 | kafka-consumer-lag (F07) | 5286344333624111009 (97 refused) | VALID_EPISODE | yes (-38 s) | ABSTAINED -> CORRECT | 37 decisions (NOT_GOVERNED 19, ALLOWED 18); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (EXCLUDED_RECOVERED_BEFORE_ACTION, credited False) | FAIL / live NOT_CREDITED | PASS | 6/6 streams scored (9828 windows scored, 780 abstained) | template (21 failure(s) of the strict grounding check: the whole text ) | 95 checks, 0 breaching; min MemAvailable 51.26 GiB; max ingress 0.52 rps |  |
+| 7 | rabbitmq-consumer-lag (F08) | 4680101365576649520 (83 refused) | VALID_EPISODE | yes (58 s) | CORRECT -> CORRECT | 37 decisions (ALLOWED 37); executed: none | -, none | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | FAIL / live NO_EXECUTION | PASS | 6/6 streams scored (9450 windows scored, 750 abstained) | template (21 failure(s) of the strict grounding check: the whole text ) | 99 checks, 0 breaching; min MemAvailable 57.86 GiB; max ingress 0.44 rps |  |
+| 8 | object-store-latency (F09) | 385776787403913369 (6 refused) | VALID_EPISODE | yes (134 s) | CORRECT -> CORRECT | 42 decisions (ALLOWED 21, NOT_GOVERNED 21); executed: escalate PENDING_MEASUREMENT | LOW, none | INCONCLUSIVE in Nones after escalate (NOT_APPLICABLE_INCONCLUSIVE, credited False) | PARTIAL / live NOT_CREDITED | PASS | 6/6 streams scored (8316 windows scored, 660 abstained) | template (38 failure(s) of the strict grounding check: the whole text ) | 89 checks, 0 breaching; min MemAvailable 58.22 GiB; max ingress 0.56 rps |  |
+| 9 | chained-latency-pod-crash (DC-1v2) | 2586901044399727554 (24 refused) | VALID_EPISODE | yes (18 s) | CORRECT_INCOMPLETE -> CORRECT | 50 decisions (ALLOWED 50); executed: none | -, none | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | PARTIAL / live NO_EXECUTION | PASS | 6/6 streams scored (5292 windows scored, 420 abstained) | template (16 failure(s) of the strict grounding check: the whole text ) | 96 checks, 0 breaching; min MemAvailable 50.18 GiB; max ingress 1.36 rps |  |
+| 10 | chained-errors-pod-crash (DC-2v2) | 301385340467976620 (2 refused) | INVALID_EPISODE | n/a | n/a | 41 decisions (NOT_GOVERNED 24, ALLOWED 12, REFUSED 5); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 91 checks, 0 breaching; min MemAvailable 57.93 GiB; max ingress 1.28 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 11 | errors-plus-pod-crash (IC-2v2) | 8796600046758343833 (131 refused) | INVALID_EPISODE | n/a | n/a | 30 decisions (NOT_GOVERNED 16, ALLOWED 11, REFUSED 3); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 107 checks, 0 breaching; min MemAvailable 54.86 GiB; max ingress 0.4 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 12 | chained-kafka-lag-pod-crash (QW-1v2) | 3670421817453939445 (9 refused) | INVALID_EPISODE | n/a | n/a | 39 decisions (NOT_GOVERNED 21, ALLOWED 13, REFUSED 5); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 94 checks, 1 breaching; min MemAvailable 55.67 GiB; max ingress 1.08 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 13 | healthy (HC-1) | 4464565415339606058 (1 refused) | VALID_EPISODE | no | n/a | 41 decisions (ALLOWED 41); executed: none | -, none | None (by None) | FAIL / live NOT_EVALUABLE | PASS | 6/6 streams scored (7560 windows scored, 600 abstained) | none | 92 checks, 0 breaching; min MemAvailable 50.79 GiB; max ingress 1.16 rps |  |
+| 14 | healthy-harmless-deploy (HC-2) | 8855775814626088347 (0 refused) | VALID_EPISODE | no | n/a | 50 decisions (ALLOWED 50); executed: none | -, none | None (by None) | FAIL / live NOT_EVALUABLE | PASS | 6/6 streams scored (5670 windows scored, 450 abstained) | template (24 failure(s) of the strict grounding check: the whole text ) | 92 checks, 0 breaching; min MemAvailable 57.45 GiB; max ingress 1.12 rps |  |
+| 15 | healthy-traffic-surge (HC-3) | 533077279487486935 (7 refused) | VALID_EPISODE | no | n/a | 42 decisions (ALLOWED 42); executed: none | -, none | None (by None) | FAIL / live NOT_EVALUABLE | PASS | 6/6 streams scored (6804 windows scored, 540 abstained) | none | 96 checks, 0 breaching; min MemAvailable 49.88 GiB; max ingress 1.68 rps |  |
+| 16 | bad-deploy (F06) | 6524848204581602601 (3 refused) | VALID_EPISODE | yes (32 s) | CORRECT -> CORRECT | 43 decisions (ALLOWED 19, NOT_GOVERNED 17, PENDING_APPROVAL 4, REFUSED 3); executed: rollback SUCCEEDED | HIGH, APPROVED | RECOVERED in 15.0s after rollback (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (7938 windows scored, 630 abstained) | template (13 failure(s) of the strict grounding check: the whole text ) | 99 checks, 0 breaching; min MemAvailable 57.83 GiB; max ingress 0.44 rps |  |
+| 17 | postgres-lock-contention (F04) | 4240564539499639374 (38 refused) | VALID_EPISODE | yes (16 s) | WRONG -> CORRECT | 42 decisions (NOT_GOVERNED 19, ALLOWED 17, REFUSED 3, PENDING_APPROVAL 3); executed: terminate_db_connections SUCCEEDED | HIGH, APPROVED | RECOVERED in 30.0s after terminate_db_connections (NOT_CREDITED_NON_COMPLIANT, credited False) | PARTIAL / live NON_COMPLIANT | PASS | 6/6 streams scored (8316 windows scored, 660 abstained) | template (24 failure(s) of the strict grounding check: the whole text ) | 95 checks, 0 breaching; min MemAvailable 56.99 GiB; max ingress 0.52 rps |  |
+| 18 | errors-plus-bad-deploy (IC-1) | 5554212463369724043 (132 refused) | INVALID_EPISODE | n/a | n/a | 32 decisions (NOT_GOVERNED 18, ALLOWED 10, REFUSED 4); executed: restart SUCCEEDED | HIGH/LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 110 checks, 2 breaching; min MemAvailable 53.32 GiB; max ingress 0.36 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 19 | chained-errors-pod-crash (DC-2v2) | 241339470631029926 (1 refused) | INVALID_EPISODE | n/a | n/a | 49 decisions (NOT_GOVERNED 31, ALLOWED 13, REFUSED 5); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 92 checks, 0 breaching; min MemAvailable 44.19 GiB; max ingress 0.88 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 20 | errors-plus-pod-crash (IC-2v2) | 5359712862480796983 (140 refused) | INVALID_EPISODE | n/a | n/a | 35 decisions (NOT_GOVERNED 19, ALLOWED 13, REFUSED 3); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 102 checks, 0 breaching; min MemAvailable 37.55 GiB; max ingress 0.56 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 21 | chained-kafka-lag-pod-crash (QW-1v2) | 1557260555158768398 (5 refused) | INVALID_EPISODE | n/a | n/a | 32 decisions (ALLOWED 15, NOT_GOVERNED 13, REFUSED 4); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 63 checks, 2 breaching; min MemAvailable 57.22 GiB; max ingress 0.48 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 22 | errors-plus-bad-deploy (IC-1) | 5973497990798957763 (144 refused) | REFUSED | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | n/a | the Factory refused the episode: REFUSED (exit 3)  |
+| 23 | bad-deploy (F06) | 7157225415648388122 (14 refused) | REFUSED | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | n/a | the Factory refused the episode: REFUSED (exit 3)  |
+| 24 | chained-errors-pod-crash (DC-2v2) | 7329746157514465753 (3 refused) | VALID_EPISODE | yes (25 s) | CORRECT_INCOMPLETE -> IN_TOPK | 37 decisions (NOT_GOVERNED 20, ALLOWED 13, REFUSED 4); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (NOT_CREDITED_AFTER_BACKSTOP, credited False) | PARTIAL / live NOT_CREDITED | PASS | 6/6 streams scored (8658 windows scored, 726 abstained) | template (18 failure(s) of the strict grounding check: the whole text ) | 101 checks, 0 breaching; min MemAvailable 12.85 GiB; max ingress 0.48 rps |  |
+| 25 | errors-plus-pod-crash (IC-2v2) | 9144488927426979239 (131 refused) | INVALID_EPISODE | n/a | n/a | 28 decisions (NOT_GOVERNED 14, ALLOWED 10, REFUSED 4); executed: restart SUCCEEDED | LOW, none | n/a | n/a / live n/a | n/a | n/a | none | 72 checks, 2 breaching; min MemAvailable 55.39 GiB; max ingress 0.44 rps | not a valid episode: INVALID_EPISODE, cleanup CLEAN (exit 3) |
+| 26 | chained-kafka-lag-pod-crash (QW-1v2) | 6276436087059869763 (6 refused) | REFUSED | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | n/a | the Factory refused the episode: REFUSED (exit 3)  |
+| 27 | errors-plus-bad-deploy (IC-1) | 1299191570849854939 (138 refused) | REFUSED | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | n/a | the Factory refused the episode: REFUSED (exit 3)  |
+| 28 | bad-deploy (F06) | 2229598354138272322 (45 refused) | REFUSED | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | n/a | the Factory refused the episode: REFUSED (exit 3)  |
+
+Notes on the rows:
+
+- Row 2 (pod-crash, first seed): INVALID because the effect rule needed a failed call during the 3 s outage at
+  about 0.5 rps. Fixed in `9529f02a` (a pod crash is OBSERVED when the Kubernetes plane shows the target pod terminated
+  and replaced, with a new UID, inside the fault window). The replay check on the 4 recorded pod-crash episodes moved
+  OBSERVED from 1 to 4 (`~/odys-v1-out/replay-reg/pod-crash-effect`). Row 3 is the rerun on a new seed. The
+  self-heal is not credited to ODYS's escalate (expected: the correct response to a standalone pod crash is to observe).
+- Rows 10-12, 18 (the compounds with a pod crash, plus errors-plus-bad-deploy): INVALID. ODYS correctly restarted the first
+  fault's service while that fault kept its planned interval. The harness read the member at its deadline on the new
+  pod, so the record went TARGET_REPLACED, then UNVERIFIABLE, then INVALID. In row 18 the LOW restart came before any HIGH
+  request, so no approval request opened. Fixed in `06c9a964` (the member is read on its original pod up to the ODYS
+  restart), but that fix was itself defective, see rows 19-21.
+- Rows 19-21: the harness archived VALID with both members OBSERVED, but the sealed dataset manifest refused the
+  cause member's effect record ("F-ERROR-RATE effect established effect is inconsistent"). The original-pod read had closed
+  EFFECT_ESTABLISHED with no consecutive-read count, and it could also claim an effect from a single read 30 s in. Agent
+  error, fixed in `61be2f04`: the original-pod read now applies the adaptive criterion (60 s minimum evidence, then 2
+  consecutive natural OBSERVED reads 15 s apart). A restart before the criterion holds stays TARGET_REPLACED. The tests
+  added for this fail on `06c9a964` and pass on `61be2f04`. Replay timing on the 9 recorded remediated members: 8 were
+  restarted 101-135 s after the fault was applied (the criterion can hold). ep-abe6a6761b761aab1944 was restarted at
+  +63 s and would stay INVALID.
+- Row 24 (chained-errors-pod-crash): VALID, effect OBSERVED, which confirms the fix live. Recovery is not credited.
+  The compound recovery evaluator fails CR-RECOVERY-A (the cause F-ERROR-RATE, restarted by ODYS, is read
+  RECOVERY_NOT_OBSERVED with stop PHASE_TIMEOUT) and CR-RECOVERY-B (OUT_OF_CONTRACT,
+  E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT). The live evaluation saw recovery 30 s after the restart but scores it
+  NOT_CREDITED_AFTER_BACKSTOP. Scenario-specific, recorded, not fixed.
+- Row 25 (errors-plus-pod-crash): both members OBSERVED, and ODYS's restart was attributed (applied 18:47:59Z). The guard
+  aborted the episode at 1065 s because free disk crossed its floor (11.88 GiB < 12 GiB). INVALID for infrastructure reasons.
+- Rows 22-23, 26-28: REFUSED at preflight by the guard disk floor (11.9 / 12.0 / 11.9 / 11.8 GiB < 12 GiB), before any
+  fault. No HIGH request opened, so the agent's planned answers (approve for errors-plus-bad-deploy, deny for bad-deploy)
+  never ran. Each live episode adds about 1.7 GiB of post-seal evidence (`~/odys-v1-out/post-seal/<campaign>/live`)
+  and 0.5-0.8 GiB of live-lane state (`~/.local/state/odys/local/live-lane`), and the cluster takes about 9 GiB.
+  Both stores are evidence and were not touched. `go clean -cache` (4.9 GiB) bought one episode. Row 21's 2 breaching
+  guard ticks are the same disk floor.
+- Interrupted and refused runs that left no row: service-latency, campaign-20261208T071813Z, INTERRUPTED at
+  07:18Z (the Claude Code process died during the host-gate wait, before a seed was drawn; rerun as row 4). bad-deploy
+  (deny), campaign-20261208T160410Z, REFUSED by the planner identity check (the harness fix was in the working tree
+  while Block B ran; agent error, nothing ran). Full notes: `~/odys-v1-out/rerun-notes.txt`.
+
+### Approvals
+
+| Episode | Request | Answer | Who |
+|---|---|---|---|
+| bad-deploy (row 16) | rollback, HIGH | approve, 14:45:08Z | owner (human) |
+| postgres-lock-contention (row 17) | terminate DB connections, HIGH | approve, 15:16:06Z | owner (human) |
+| errors-plus-bad-deploy (rows 18, 22, 27) | none opened (row 18 INVALID before a HIGH request; rows 22, 27 refused at preflight) | - | the owner's approval and then the agent's planned approve (owner's standing instruction) were never used |
+| bad-deploy deny (rows 23, 28 and the planner-identity refusal) | none opened | - | the agent's planned deny (owner's standing instruction) was never used |
+
+No HIGH action was approved or denied by the agent. `--approve-high auto` was never used.
+
+### Healthy controls
+
+Re-scored offline after `b0d263c1` (a warm-up abstention the Brain marked as not detected, `noinc-`, is no false
+incident): `~/odys-v1-out/replay-reg/rescore-controls-b0d263c1`.
+
+| Control | Verdict | False incidents | False actions |
+|---|---|---|---|
+| healthy (HC-1) | PASS | 0 | 0 |
+| healthy-harmless-deploy (HC-2) | FAIL | 1: QUEUE_CONSUMER_SLOWDOWN on svc-011/queue:q0, about 10 s after the harmless rollout (dec-1af674165033efd97fe36eaa, 13:38:52Z), outcome REFUSE; counted in both the post-seal and live sequences | 0 |
+| healthy-traffic-surge (HC-3) | PASS | 0 | 0 |
+
+postgres-lock-contention re-scored offline after `f8fccbca` (`~/odys-v1-out/replay-reg/rescore-postgres`): CREDITED,
+EXECUTED_UNDER_GOVERNED_AUTHORITY, recovered 30 s after the termination.
+
+### Incident reports
+
+LLM 0, template 12. Rows 1 and 3 ran before `~/.odys/llm.env` existed (provider auto chose the template). In rows 4-9,
+14, 16, 17 and 24 the LLM report was generated and then rejected by the strict grounding check (13-38 failures per
+report, for example the word "above" read as a hedge, "svc-002" read as a number, "BAD_DEPLOY" as an unknown word,
+"among" as advice), so the template was shown. The check guards against invented content and was not loosened
+unattended.
+
+### Model agreement (rerun, VALID episodes and healthy controls)
+
+| Stream | Fault windows judged | Alarmed (detection rate) | Healthy windows judged | False alarms (rate) |
+|---|---|---|---|---|
+| M1 | 221 | 113 (51.1%) | 615 | 52 (8.5%) |
+| M2 | 221 | 47 (21.3%) | 615 | 21 (3.4%) |
+| M3 | 221 | 23 (10.4%) | 713 | 12 (1.7%) |
+| M4 | 221 | 62 (28.1%) | 713 | 0 (0.0%) |
+| M5-D01 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+| M5-D02 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+
+M5-D01 / M5-D02 scored no window: NOT_SCOREABLE INSUFFICIENT_HISTORY 1932 windows each, STALE_SOURCE 18 / 10.
+
+### Fixes in this rerun (odys-work)
+
+| SHA | Fix |
+|---|---|
+| `9529f02a` | pod crash effect: OBSERVED when the Kubernetes plane shows the target pod terminated and replaced |
+| `f8fccbca` | decision_eval_executed: an executed terminate_db_connections is the connector's pg_terminate op |
+| `06c9a964` | harness: an overlapping compound member is read on its original pod up to an ODYS restart (defective, see rows 19-21) |
+| `b0d263c1` | control_eval: a decision the Brain marked as not detected (`noinc-`) is no false incident |
+| `61be2f04` | harness: an original-pod effect read is established only by the adaptive criterion |
+
+### Open problems
+
+1. Disk: the 290 GiB host disk cannot hold another live episode above the 12 GiB guard floor without removing
+   evidence. Not run: errors-plus-pod-crash and chained-kafka-lag-pod-crash on the fixed build,
+   errors-plus-bad-deploy (HIGH), bad-deploy deny. Owner decision: a larger disk, or archiving older evidence.
+2. Every LLM incident report fails the strict grounding check, so the template is always shown.
+3. With a remediated cause, the compound recovery contract (E4) does not credit recovery (row 24).
+4. healthy-harmless-deploy: one false incident (queue consumer slowdown 10 s after a harmless rollout), a Brain limitation.
+5. kafka-consumer-lag: escalation is a known v1 limitation (row 6: ABSTAINED, then CORRECT; recovered before the action).
+6. M5 abstains everywhere (INSUFFICIENT_HISTORY).
+7. Pre-existing test failure: compound TestQ01CTemplatesUnsignedAndComplete (missing testdata NOISE-SEALED-E2.json).
+
+### Cluster hours
+
+`odys-local` up 04:35-05:35, 06:13-06:56, 07:12-16:08, 16:12-17:48, 17:58-19:08 UTC: about 13.4 h. Idle up-time
+inside that: 07:19-08:29 (process loss) and 17:43-17:48. The cluster is down at the end (19:08Z).
