@@ -348,3 +348,81 @@ async fn an_interrupted_statefulset_restart_is_observed_not_retried() {
     assert_eq!(b.executed(), 0);
     b.verify().await;
 }
+
+/// Mark pod `pod` as on an older revision than the update (`older`) or not, crash-looping or healthy.
+fn set_pod(h: &H, pod: &str, label: &str, revision: &str, crashing: bool) {
+    let mut st = h.cluster.st();
+    let p = st.pod_mut(NS, pod).unwrap();
+    p.labels.insert(label.to_string(), revision.to_string());
+    p.ready = !crashing;
+    p.problems.crashlooping = i64::from(crashing);
+    p.problems.restarted_recent = i64::from(crashing);
+}
+
+/// A DaemonSet update in progress with one old-revision pod crash-looping: its controller replaces that
+/// pod, so the rollout is progressing and a restart (which would write a new template mid-rollout) is
+/// held, as for a Deployment. A crash-looping pod on the update revision stalls it.
+#[tokio::test]
+async fn an_old_revision_pod_crash_looping_does_not_stall_an_update() {
+    let h = H::on(cluster(), &on()).await;
+    let gen_label = guard_kube::model::TEMPLATE_GENERATION_LABEL;
+    let current = {
+        let mut st = h.cluster.st();
+        let d = st.daemonset_mut(NS, "agent").unwrap();
+        d.updated = 1;
+        d.ready = 1;
+        d.available = 1;
+        d.meta.annotations[guard_kube::model::TEMPLATE_GENERATION_ANNOTATION].clone()
+    };
+    set_pod(&h, "agent-n0", gen_label, "1", true);
+    set_pod(&h, "agent-n1", gen_label, &current, false);
+    let r = submit(&h, "restart", "DaemonSet", "agent", json!({})).await;
+    assert_status(&r, Status::Blocked);
+    assert_eq!(
+        r.reasons
+            .iter()
+            .find(|x| x.code == ReasonCode::RolloutInProgress)
+            .and_then(|x| x.detail.as_ref())
+            .map(|d| d["rollout"].clone()),
+        Some(json!("progressing")),
+        "{:?}",
+        codes(&r)
+    );
+    set_pod(&h, "agent-n0", gen_label, "1", false);
+    set_pod(&h, "agent-n1", gen_label, &current, true);
+    let s = submit(&h, "status", "DaemonSet", "agent", json!({})).await;
+    assert_eq!(s.result.unwrap()["health"]["rollout"], json!("stalled"));
+    assert_eq!(h.executed(), 0);
+}
+
+/// An OrderedReady StatefulSet stuck on a crash-looping pod (the documented case for delete_pod in
+/// `ordered_ready_blocked`): restart is refused, and delete_pod of that pod runs although the update is
+/// stalled. A healthy pod of the same StatefulSet stays held by the stalled rollout.
+#[tokio::test]
+async fn delete_pod_unsticks_an_ordered_ready_statefulset() {
+    let h = H::on(cluster(), &on()).await;
+    let rev_label = guard_kube::model::REVISION_HASH_LABEL;
+    let update = {
+        let mut st = h.cluster.st();
+        let s = st.statefulset_mut(NS, "db").unwrap();
+        s.ordered_ready = true;
+        s.updated = 1;
+        s.ready = 1;
+        s.available = 1;
+        s.update_revision.clone().unwrap()
+    };
+    set_pod(&h, "db-0", rev_label, "db-older", false);
+    set_pod(&h, "db-1", rev_label, &update, true);
+    let r = submit(&h, "restart", "StatefulSet", "db", json!({})).await;
+    assert_status(&r, Status::Blocked);
+    assert_eq!(
+        detail_reason(&r, ReasonCode::TargetPaused),
+        "ordered_ready_blocked"
+    );
+    let r = submit(&h, "delete_pod", "Pod", "db-0", json!({})).await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::RolloutInProgress), "{:?}", codes(&r));
+    let r = submit(&h, "delete_pod", "Pod", "db-1", json!({})).await;
+    assert_status(&r, Status::Executed);
+    assert!(matches!(&executed(&h)[0], Mutation::EvictPod { name, .. } if name == "db-1"));
+}

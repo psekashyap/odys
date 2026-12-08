@@ -330,3 +330,42 @@ fn a_healthy_partitioned_statefulset_with_an_update_pending_is_healthy() {
     d.updated = 1;
     assert!(!guard_core::health::workload_healthy(&d));
 }
+
+/// A StatefulSet or DaemonSet whose update stalled on a crash-looping pod waits for that pod without
+/// limit, and rollback is Deployment-only: delete_pod of a pod that is not healthy is the remedy
+/// (`ordered_ready_blocked` names it), so the stalled owner does not hold it. A healthy pod of a stalled
+/// owner, and any pod of a stalled Deployment, stay held.
+#[test]
+fn delete_pod_of_an_unhealthy_pod_of_a_stalled_statefulset_or_daemonset_runs() {
+    use guard_core::snapshot::RolloutState;
+    let stalled = |s: Snapshot| -> Snapshot {
+        let mut s = s;
+        if let guard_core::snapshot::TargetState::Pod(p) = &mut s.target {
+            p.owner_facts.as_mut().unwrap().rollout = RolloutState::Stalled;
+            p.owner_facts.as_mut().unwrap().rollout_completed_at = None;
+        }
+        s
+    };
+    for s in [stalled(sts_pod()), stalled(ds_pod())] {
+        let (f, _) = live_checks(&on(), ActionName::DeletePod, &DEL, None, &s, NOW);
+        assert!(f.is_clear(), "{f:#?}");
+        let mut healthy = s.clone();
+        if let guard_core::snapshot::TargetState::Pod(p) = &mut healthy.target {
+            p.ready = true;
+            p.problems = Default::default();
+        }
+        let (f, _) = live_checks(&on(), ActionName::DeletePod, &DEL, None, &healthy, NOW);
+        assert!(
+            block_codes(&f).contains(&ReasonCode::RolloutInProgress),
+            "{f:#?}"
+        );
+    }
+    let mut p = crashing_pod();
+    p.owner_facts.as_mut().unwrap().rollout = RolloutState::Stalled;
+    let (f, _) = live_checks(&on(), ActionName::DeletePod, &DEL, None, &pod(p), NOW);
+    assert_eq!(
+        block_codes(&f),
+        vec![ReasonCode::RolloutInProgress],
+        "{f:#?}"
+    );
+}

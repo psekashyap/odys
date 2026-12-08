@@ -213,7 +213,17 @@ pub struct StatefulSetObs {
     pub partition: i64,
     /// `spec.podManagementPolicy` is `OrderedReady` (the default) rather than `Parallel`.
     pub ordered_ready: bool,
+    /// `status.updateRevision`: the ControllerRevision the pods of the current template carry in
+    /// [`REVISION_HASH_LABEL`].
+    pub update_revision: Option<String>,
 }
+
+/// The label a StatefulSet pod carries with the name of its ControllerRevision.
+pub const REVISION_HASH_LABEL: &str = "controller-revision-hash";
+/// The label a DaemonSet pod carries with the template generation it was created from.
+pub const TEMPLATE_GENERATION_LABEL: &str = "pod-template-generation";
+/// The DaemonSet annotation with its current template generation (set by the API server).
+pub const TEMPLATE_GENERATION_ANNOTATION: &str = "deprecated.daemonset.template.generation";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DaemonSetObs {
@@ -653,23 +663,29 @@ fn controlled_pods<'a>(kind: &str, m: &WorkloadMeta, around: &'a Surroundings) -
 /// Rollout state of a StatefulSet or DaemonSet, which have no `Progressing` condition and no deadline
 /// (DESIGN.md section 9). Readiness is not part of it, so that a workload whose pods crash after
 /// every pod was replaced is unhealthy, not "in progress" forever: the rollout is complete once the
-/// controller observed the spec and every pod it would update carries the current template. An update
-/// still pending while a pod crash-loops is stalled: the controllers wait for unhealthy pods without
-/// limit. `OnDelete` rolls nothing by itself and is always complete.
+/// controller observed the spec and every pod it would update carries the current template.
+/// `OnDelete` rolls nothing by itself and is always complete.
+///
+/// An update still pending is stalled when a pod the controller waits for crash-loops: one on the
+/// update revision (both kinds wait for an updated pod to become ready, without limit), or with
+/// OrderedReady any pod (that controller rolls nothing while a pod is not ready). An old-revision pod
+/// crash-looping does not stall a Parallel StatefulSet or a DaemonSet: their controllers replace it.
+/// A pod whose revision Guard cannot tell does not count as updated.
 fn template_rollout(
+    pending: bool,
     observed: bool,
-    on_delete: bool,
-    updated: i64,
-    to_update: i64,
-    extra_pods: bool,
+    waits_for_any: bool,
     pods: &[&PodObs],
+    on_update: impl Fn(&PodObs) -> bool,
 ) -> RolloutState {
-    let pending = !on_delete && (updated < to_update || extra_pods);
     if !observed {
         RolloutState::Progressing
     } else if !pending {
         RolloutState::Complete
-    } else if pods.iter().any(|p| p.problems.crashlooping > 0) {
+    } else if pods
+        .iter()
+        .any(|p| p.problems.crashlooping > 0 && (waits_for_any || on_update(p)))
+    {
         RolloutState::Stalled
     } else {
         RolloutState::Progressing
@@ -679,31 +695,36 @@ fn template_rollout(
 pub fn statefulset_rollout_state(s: &StatefulSetObs, pods: &[&PodObs]) -> RolloutState {
     let m = &s.meta;
     let to_update = s.replicas.saturating_sub(s.partition.max(0)).max(0);
+    let pending = !s.on_delete && (s.updated < to_update || s.status_replicas > s.replicas);
     template_rollout(
+        pending,
         m.observed_generation.is_some_and(|o| o >= m.generation),
-        s.on_delete,
-        s.updated,
-        to_update,
-        s.status_replicas > s.replicas,
+        s.ordered_ready,
         pods,
+        |p| {
+            s.update_revision
+                .as_ref()
+                .is_some_and(|r| p.labels.get(REVISION_HASH_LABEL) == Some(r))
+        },
     )
 }
 
 pub fn daemonset_rollout_state(d: &DaemonSetObs, pods: &[&PodObs]) -> RolloutState {
     let m = &d.meta;
+    let current = m.annotations.get(TEMPLATE_GENERATION_ANNOTATION);
     template_rollout(
+        !d.on_delete && d.updated < d.desired,
         m.observed_generation.is_some_and(|o| o >= m.generation),
-        d.on_delete,
-        d.updated,
-        d.desired,
         false,
         pods,
+        |p| current.is_some_and(|g| p.labels.get(TEMPLATE_GENERATION_LABEL) == Some(g)),
     )
 }
 
 /// The facts a StatefulSet and a DaemonSet share. `rollout_completed_at` is the creation time of the
 /// newest pod, the last thing a rollout does being to replace a pod: neither kind records when a
-/// rollout completed. Without pods it is unknown.
+/// rollout completed. A workload that wants no pod and has none has nothing to settle (the epoch);
+/// one that wants pods and has none has an unknown completion time.
 fn template_workload_facts(
     kind: TargetKind,
     m: &WorkloadMeta,
@@ -717,6 +738,7 @@ fn template_workload_facts(
     let template_labels = m.template_labels();
     let template_annotations = m.template_annotations();
     let rollout_completed_at = match rollout {
+        RolloutState::Complete if pods.is_empty() && counts == (0, 0, 0, 0) => Some(UnixMillis(0)),
         RolloutState::Complete => pods.iter().filter_map(|p| p.created_at).max(),
         _ => None,
     };

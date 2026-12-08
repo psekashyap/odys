@@ -930,7 +930,7 @@ does not support.
 | restart, delete_pod | the target is healthy now | `target_healthy` |
 | restart, rollback | the Deployment has `spec.paused: true` | `target_paused` |
 | restart | the controller would replace no pod: StatefulSet or DaemonSet with `OnDelete`, StatefulSet partition at or above its replicas, OrderedReady StatefulSet with a pod not ready (`detail.reason` `on_delete`, `partitioned`, `ordered_ready_blocked`) | `target_paused` |
-| restart, scale, delete_pod | a rollout is in progress or has just finished (for delete_pod, on the workload that owns the pod, a stalled rollout included: rollback is the action for that case, POLICY.md section 13) | `rollout_in_progress` |
+| restart, scale, delete_pod | a rollout is in progress or has just finished (for delete_pod, on the workload that owns the pod, a stalled rollout included: rollback is the action for that case; except for a pod that is not healthy of a StatefulSet or DaemonSet, which have no rollback, POLICY.md section 13) | `rollout_in_progress` |
 | rollback | the rollout is progressing normally (the stated exception: a stalled or failed rollout may be rolled back) | `rollout_in_progress` |
 | rollback | there is no earlier revision (never updated, or `revisionHistoryLimit: 0`), or the requested one does not exist or is current | `no_previous_revision` |
 | scale | replicas already equal the request | `already_in_desired_state` |
@@ -1003,7 +1003,7 @@ section 17).
 2. the number of containers crash-looping or OOM-killed;
 3. the deficit, desired replicas minus ready replicas, against the desired count after the action;
 4. the rollout is stalled (`ProgressDeadlineExceeded`; for a StatefulSet or DaemonSet, an update pending
-   while a pod crash-loops, POLICY.md section 13).
+   while a pod the controller waits for crash-loops, POLICY.md section 13).
 
 | verdict | rule |
 |---|---|

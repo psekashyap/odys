@@ -481,8 +481,10 @@ With `rollout.suppress: true` Guard reads the rollout state of the target and:
 
 - blocks `restart`, `scale` and `delete_pod` while a rollout is in progress, and for `settle` after it
   completes (`rollout_in_progress`). For `delete_pod` the rollout is that of the workload that owns the
-  pod, so a pod of a workload whose rollout is stalled cannot be deleted through Guard; `rollback` is the
-  action for that case;
+  pod, so a pod of a Deployment whose rollout is stalled cannot be deleted through Guard; `rollback` is the
+  action for that case. A StatefulSet or DaemonSet has no rollback in Guard and its controller waits for
+  a pod that is not healthy without limit, so a stalled rollout of one of those does not hold the
+  `delete_pod` of a pod that is not healthy (a healthy pod stays held);
 - blocks `rollback` while a rollout is progressing normally, and allows it when the rollout is stalled or
   failed, or when the workload is stable but unhealthy. Rolling back is what a stalled rollout calls for.
 
@@ -492,11 +494,17 @@ observed the current generation and every pod it would update carries the curren
 (`updatedReplicas` covers the replicas above the partition, and no surplus pod is left; for a DaemonSet
 `updatedNumberScheduled` equals `desiredNumberScheduled`), whether or not the pods are ready: pods that
 crash after the update are an unhealthy workload, not a rollout in progress. An update still pending is
-in progress, or stalled when a pod of the workload is crash-looping, since both controllers wait for an
-unhealthy pod without limit. Update strategy `OnDelete` never rolls by itself and counts as complete.
-Neither kind records when a rollout completed; for `settle` Guard takes the creation time of the
-workload's newest pod (the last thing a rollout does is replace a pod), and a workload with no pod has
-an unknown completion time (`precondition_unknown` while `settle` is above zero).
+in progress, or stalled when a pod the controller waits for is crash-looping: a pod on the update
+revision (StatefulSet pods carry it in the label `controller-revision-hash`, compared with
+`status.updateRevision`; DaemonSet pods in `pod-template-generation`, compared with the annotation
+`deprecated.daemonset.template.generation`), or with OrderedReady any pod, since that controller acts on
+no pod while one is not ready. Both controllers wait for such a pod without limit. A crash-looping pod
+still on an older revision of a Parallel StatefulSet or a DaemonSet is one the controller replaces, so the
+rollout stays in progress; a pod whose revision Guard cannot read counts as not updated. Update strategy
+`OnDelete` never rolls by itself and counts as complete. Neither kind records when a rollout completed;
+for `settle` Guard takes the creation time of the workload's newest pod (the last thing a rollout does is
+replace a pod). A workload that wants no pod and has none has nothing to settle; one that wants pods and
+has none has an unknown completion time (`precondition_unknown` while `settle` is above zero).
 
 A paused Deployment is a separate case with no policy key. When the target has `spec.paused: true`,
 `restart` and `rollback` are `blocked` with `target_paused`, whatever `rollout.suppress` says: a template

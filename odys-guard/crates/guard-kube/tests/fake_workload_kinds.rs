@@ -246,3 +246,149 @@ async fn health_changes_apply_to_both_kinds_on_samples() {
     assert_eq!(second.ready, Some(0));
     assert_eq!(second.available_condition, None);
 }
+
+/// Put pod `pod` of the fake on the update revision (`true`) or an older one, crash-looping or not.
+fn set_pod(c: &FakeCluster, pod: &str, on_update: bool, crashing: bool) {
+    let mut st = c.st();
+    let (rev_label, update_rev) = {
+        if let Some(s) = st
+            .statefulsets
+            .iter()
+            .find(|s| pod.starts_with(&s.meta.name))
+        {
+            (
+                guard_kube::model::REVISION_HASH_LABEL,
+                s.update_revision.clone().expect("an update revision"),
+            )
+        } else {
+            let d = st.daemonsets.first().expect("a DaemonSet");
+            (
+                guard_kube::model::TEMPLATE_GENERATION_LABEL,
+                d.meta.annotations[guard_kube::model::TEMPLATE_GENERATION_ANNOTATION].clone(),
+            )
+        }
+    };
+    let p = st.pod_mut("shop", pod).expect("the pod");
+    let value = if on_update {
+        update_rev
+    } else {
+        "older".to_string()
+    };
+    p.labels.insert(rev_label.to_string(), value);
+    p.problems.crashlooping = i64::from(crashing);
+    p.problems.restarted_recent = i64::from(crashing);
+    p.ready = !crashing;
+}
+
+/// An update pending on a Parallel StatefulSet or a DaemonSet: the controllers replace an old pod that
+/// crash-loops, so only crash-looping pods on the update revision stall the rollout. An old-revision
+/// pod crash-looping leaves it progressing (still "in progress" for restart and scale).
+#[tokio::test]
+async fn only_update_revision_pods_crash_looping_stall_a_rollout() {
+    let c = FakeCluster::new();
+    c.st().add_statefulset("shop", "db", 4);
+    c.st().statefulset_mut("shop", "db").unwrap().updated = 2;
+    for (pod, on_update) in [
+        ("db-0", false),
+        ("db-1", false),
+        ("db-2", true),
+        ("db-3", true),
+    ] {
+        set_pod(&c, pod, on_update, false);
+    }
+    set_pod(&c, "db-0", false, true);
+    let s = facts(&c, TargetKind::StatefulSet, "db").await;
+    assert_eq!(
+        s.rollout,
+        RolloutState::Progressing,
+        "old pod crash-looping"
+    );
+    set_pod(&c, "db-0", false, false);
+    set_pod(&c, "db-3", true, true);
+    let s = facts(&c, TargetKind::StatefulSet, "db").await;
+    assert_eq!(
+        s.rollout,
+        RolloutState::Stalled,
+        "updated pod crash-looping"
+    );
+
+    // A pod without the label: Guard cannot tell its revision, so it does not count as updated.
+    c.st().pod_mut("shop", "db-3").unwrap().labels.clear();
+    let s = facts(&c, TargetKind::StatefulSet, "db").await;
+    assert_eq!(s.rollout, RolloutState::Progressing);
+
+    let c = FakeCluster::new();
+    c.st().add_daemonset("shop", "agent", 3);
+    c.st().daemonset_mut("shop", "agent").unwrap().updated = 1;
+    let pods = c.st().pods_of("shop", "agent");
+    set_pod(&c, &pods[0], true, false);
+    set_pod(&c, &pods[1], false, false);
+    set_pod(&c, &pods[2], false, true);
+    let d = facts(&c, TargetKind::DaemonSet, "agent").await;
+    assert_eq!(
+        d.rollout,
+        RolloutState::Progressing,
+        "old pod crash-looping"
+    );
+    set_pod(&c, &pods[2], false, false);
+    set_pod(&c, &pods[0], true, true);
+    let d = facts(&c, TargetKind::DaemonSet, "agent").await;
+    assert_eq!(
+        d.rollout,
+        RolloutState::Stalled,
+        "updated pod crash-looping"
+    );
+}
+
+/// With OrderedReady the StatefulSet controller rolls nothing while any pod is not running and ready,
+/// so a crash-looping pod of either revision stalls a pending update.
+#[tokio::test]
+async fn ordered_ready_stalls_on_any_crash_looping_pod() {
+    let c = FakeCluster::new();
+    c.st().add_statefulset("shop", "db", 3);
+    {
+        let mut st = c.st();
+        let s = st.statefulset_mut("shop", "db").unwrap();
+        s.ordered_ready = true;
+        s.updated = 1;
+    }
+    set_pod(&c, "db-0", false, true);
+    set_pod(&c, "db-1", false, false);
+    set_pod(&c, "db-2", true, false);
+    let s = facts(&c, TargetKind::StatefulSet, "db").await;
+    assert_eq!(s.rollout, RolloutState::Stalled);
+}
+
+/// A StatefulSet scaled to zero (or a DaemonSet no node should run) has no pod whose creation could
+/// date its last rollout. Nothing is left to settle, so the completion time is known (the epoch), not
+/// unknown, which would hold every later action as `precondition_unknown` while `settle` is above zero.
+#[tokio::test]
+async fn a_workload_without_pods_has_nothing_to_settle() {
+    let c = FakeCluster::new();
+    c.st().add_statefulset("shop", "db", 0);
+    c.st().add_daemonset("shop", "agent", 0);
+    for kind in [TargetKind::StatefulSet, TargetKind::DaemonSet] {
+        let name = if kind == TargetKind::StatefulSet {
+            "db"
+        } else {
+            "agent"
+        };
+        let w = facts(&c, kind, name).await;
+        assert_eq!(w.rollout, RolloutState::Complete, "{kind}");
+        assert_eq!(
+            w.rollout_completed_at,
+            Some(guard_audit::UnixMillis(0)),
+            "{kind}"
+        );
+    }
+    // Replicas wanted but no pod yet: still unknown.
+    c.st().statefulset_mut("shop", "db").unwrap().replicas = 1;
+    {
+        let mut st = c.st();
+        let s = st.statefulset_mut("shop", "db").unwrap();
+        s.updated = 1;
+        s.status_replicas = 1;
+    }
+    let w = facts(&c, TargetKind::StatefulSet, "db").await;
+    assert_eq!(w.rollout_completed_at, None);
+}

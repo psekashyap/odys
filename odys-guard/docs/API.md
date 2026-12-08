@@ -314,7 +314,7 @@ which a StatefulSet or DaemonSet does not in three cases, each `blocked` with `t
 replica count (`partitioned`), and a StatefulSet with `podManagementPolicy: OrderedReady` (the default)
 that has a pod not ready (`ordered_ready_blocked`: its controller acts on no pod past one that is not
 ready, so the write would replace nothing until that pod recovered; `delete_pod` of that pod is the
-action for the case); no rollout is in progress (while
+action for the case, and a rollout stalled on it does not hold that delete, POLICY.md section 13); no rollout is in progress (while
 `rollout.suppress` is on, the default); the target is not healthy right now (a healthy target is
 `blocked` with `target_healthy` unless the policy sends that case to approval); the number of pods
 affected is inside the blast radius (for a StatefulSet with a partition, only the pods at or above the

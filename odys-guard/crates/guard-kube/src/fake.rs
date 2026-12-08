@@ -30,6 +30,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+/// The revision the fake's StatefulSet and DaemonSet pods of the current template carry.
+const UPDATE_REVISION: &str = "2";
+
 /// Which trait method a scripted fault applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FakeOp {
@@ -312,15 +315,20 @@ impl FakeState {
             on_delete: false,
             partition: 0,
             ordered_ready: false,
+            update_revision: Some(format!("{name}-{UPDATE_REVISION}")),
         });
-        self.regenerate_template_pods(namespace, name, true, PodProblems::default());
+        self.regenerate_template_pods(namespace, name, true, replicas, PodProblems::default());
         self.age_pods_of(namespace, name);
         uid
     }
 
     /// A healthy DaemonSet (RollingUpdate) running on `nodes` nodes, pods created an hour ago.
     pub fn add_daemonset(&mut self, namespace: &str, name: &str, nodes: i64) -> String {
-        let meta = self.meta(namespace, name);
+        let mut meta = self.meta(namespace, name);
+        meta.annotations.insert(
+            model::TEMPLATE_GENERATION_ANNOTATION.to_string(),
+            UPDATE_REVISION.to_string(),
+        );
         let uid = meta.uid.clone();
         self.daemonsets.push(DaemonSetObs {
             meta,
@@ -330,7 +338,7 @@ impl FakeState {
             available: nodes,
             on_delete: false,
         });
-        self.regenerate_template_pods(namespace, name, true, PodProblems::default());
+        self.regenerate_template_pods(namespace, name, true, nodes, PodProblems::default());
         self.age_pods_of(namespace, name);
         uid
     }
@@ -396,12 +404,14 @@ impl FakeState {
     }
 
     /// Replace a StatefulSet's or DaemonSet's pods: `<name>-<ordinal>` for a StatefulSet (the same names
-    /// with new UIDs), `<name>-n<i>` for a DaemonSet, created now.
+    /// with new UIDs), `<name>-n<i>` for a DaemonSet, created now. The last `updated` pods carry the
+    /// update revision (a StatefulSet updates from the highest ordinal down), the others an older one.
     fn regenerate_template_pods(
         &mut self,
         namespace: &str,
         name: &str,
         ready: bool,
+        updated: i64,
         problems: PodProblems,
     ) {
         let Some((kind, m)) = self.template_workload(namespace, name) else {
@@ -420,9 +430,26 @@ impl FakeState {
                 .map_or(0, |d| d.desired),
         };
         self.pods.retain(|p| !controlled_by(p, kind, &m.uid));
-        let labels = m.template_labels();
+        let (rev_label, update_rev) = if kind == "StatefulSet" {
+            (
+                model::REVISION_HASH_LABEL,
+                format!("{name}-{UPDATE_REVISION}"),
+            )
+        } else {
+            (
+                model::TEMPLATE_GENERATION_LABEL,
+                UPDATE_REVISION.to_string(),
+            )
+        };
         for i in 0..count.max(0) {
             let uid = self.new_uid();
+            let mut labels = m.template_labels();
+            let rev = if i >= count - updated {
+                update_rev.clone()
+            } else {
+                format!("{name}-older")
+            };
+            labels.insert(rev_label.to_string(), rev);
             let pod_name = if kind == "StatefulSet" {
                 format!("{name}-{i}")
             } else {
@@ -433,7 +460,7 @@ impl FakeState {
                 name: pod_name,
                 uid,
                 ip: Some(format!("10.0.1.{}", (i % 250) + 1)),
-                labels: labels.clone(),
+                labels,
                 ready,
                 controller: Some(OwnerRef {
                     kind: kind.to_string(),
@@ -454,27 +481,31 @@ impl FakeState {
             restarted_recent: 1,
             not_ready_pods: 0,
         };
-        // (ready, updated) as a share of the pods: all or none.
-        let (ready, updated, problems) = match change {
+        // Ready: all pods or none. Updated: all pods, or for a stalled update only the first one the
+        // controller replaced (which crash-loops, as do the others).
+        let (ready, all_updated, problems) = match change {
             HealthChange::Healthy => (true, true, PodProblems::default()),
             HealthChange::CrashLooping => (false, true, crash),
             HealthChange::Stalled => (false, false, crash),
         };
-        if let Some(st) = self.statefulset_mut(namespace, name) {
+        let some = |n: i64| if all_updated { n } else { n.min(1) };
+        let updated = if let Some(st) = self.statefulset_mut(namespace, name) {
             st.meta.observed_generation = Some(st.meta.generation);
             st.status_replicas = st.replicas;
             st.ready = if ready { st.replicas } else { 0 };
             st.available = st.ready;
-            st.updated = if updated { st.replicas } else { 0 };
+            st.updated = some(st.replicas);
+            st.updated
         } else if let Some(d) = self.daemonset_mut(namespace, name) {
             d.meta.observed_generation = Some(d.meta.generation);
             d.ready = if ready { d.desired } else { 0 };
             d.available = d.ready;
-            d.updated = if updated { d.desired } else { 0 };
+            d.updated = some(d.desired);
+            d.updated
         } else {
             return;
-        }
-        self.regenerate_template_pods(namespace, name, ready, problems);
+        };
+        self.regenerate_template_pods(namespace, name, ready, updated, problems);
     }
 
     /// Change the Deployment's spec generation without anything else (breaks a generation pin).

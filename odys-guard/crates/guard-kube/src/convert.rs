@@ -208,6 +208,7 @@ pub fn statefulset(st: &StatefulSet) -> Result<StatefulSetObs, String> {
         on_delete: on_delete(strategy.and_then(|u| u.type_.as_deref()), &name)?,
         partition: i64::from(partition),
         ordered_ready,
+        update_revision: status.update_revision.clone(),
     })
 }
 

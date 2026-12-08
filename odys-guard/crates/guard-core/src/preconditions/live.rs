@@ -172,7 +172,8 @@ enum Suppress {
     /// crash-looping Deployment whose rollout stalled is the main use of `restart`.
     Unsettled,
     /// delete_pod, on the owner: any rollout not complete (a stalled one included: rollback is the
-    /// action for that case), and `settle` after it completes.
+    /// action for that case), and `settle` after it completes. Not for a pod that is not healthy of a
+    /// StatefulSet or DaemonSet: see [`delete_pod_suppression`].
     UnsettledOrStalled,
     /// rollback: only a rollout progressing normally.
     Progressing,
@@ -556,6 +557,18 @@ fn owner_kind_name(k: OwnerKind) -> &'static str {
     }
 }
 
+/// Rollout suppression for delete_pod on the pod's owner. A StatefulSet or DaemonSet update stalls on
+/// a pod that is not healthy and waits for it without limit, and these kinds have no rollback in Guard:
+/// replacing that pod is the remedy (with OrderedReady, after the template was fixed, the only one).
+/// So a stalled owner does not hold the delete of a pod that is not healthy; a healthy pod of a stalled
+/// owner, and every pod of a Deployment or ReplicaSet, stay held.
+fn delete_pod_suppression(owner: OwnerKind, p: &PodFacts) -> Suppress {
+    match owner {
+        OwnerKind::StatefulSet | OwnerKind::DaemonSet if !pod_healthy(p) => Suppress::Unsettled,
+        _ => Suppress::UnsettledOrStalled,
+    }
+}
+
 fn delete_pod(
     policy: &Policy,
     p: &PodFacts,
@@ -592,7 +605,7 @@ fn delete_pod(
             match p.owner_facts.as_deref() {
                 Some(o) if o.uid == *uid && o.name == *name && o.namespace == p.namespace => {
                     if counts_sane(o) {
-                        suppression(policy, o, Suppress::UnsettledOrStalled, now, f);
+                        suppression(policy, o, delete_pod_suppression(*kind, p), now, f);
                     } else {
                         f.block.push(unknown(
                             "inconsistent_counts",
