@@ -113,9 +113,11 @@ class Cli(unittest.TestCase):
         self.assertEqual(s['scenarios'], ['pod-crash', 'service-latency', 'service-errors', 'postgres-lock-contention', 'redis-latency',
                                           'bad-deploy', 'kafka-consumer-lag', 'rabbitmq-consumer-lag', 'object-store-latency',
                                           'chained-latency-pod-crash', 'chained-errors-pod-crash', 'errors-plus-bad-deploy',
-                                          'errors-plus-pod-crash', 'chained-kafka-lag-pod-crash'])
+                                          'errors-plus-pod-crash', 'chained-kafka-lag-pod-crash',
+                                          'healthy', 'healthy-harmless-deploy', 'healthy-traffic-surge'])   # + the 3 controls
         self.assertEqual([e['alias'] for e in s['scenario_details']],
-                         ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2'])
+                         ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2',
+                          'HC-1', 'HC-2', 'HC-3'])
         self.assertEqual(sorted(s['profiles']), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
         rc, out = self.odys('scenarios')
         self.assertEqual(rc, 0, out)
