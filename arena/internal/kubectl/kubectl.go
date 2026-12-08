@@ -179,6 +179,9 @@ type Deployment struct {
 	Selector    string // label selector, "k=v,k2=v2"
 	Images      map[string]string
 	Annotations map[string]string
+	// TemplateAnnotations are the pod template's annotations (a change to
+	// them is a template change: the controller rolls the pods).
+	TemplateAnnotations map[string]string
 	// Env holds, per container, only the AllowedEnv variables that carry a
 	// literal value. Every other variable (and every secret reference) is
 	// dropped at parse time.
@@ -387,6 +390,9 @@ func (a *Adapter) GetDeployment(ctx context.Context, ns, name string) (Deploymen
 				MatchLabels map[string]string `json:"matchLabels"`
 			} `json:"selector"`
 			Template struct {
+				Metadata struct {
+					Annotations map[string]string `json:"annotations"`
+				} `json:"metadata"`
 				Spec struct {
 					Containers []struct {
 						Name  string `json:"name"`
@@ -411,6 +417,10 @@ func (a *Adapter) GetDeployment(ctx context.Context, ns, name string) (Deploymen
 	}
 	if out.Annotations == nil {
 		out.Annotations = map[string]string{}
+	}
+	out.TemplateAnnotations = map[string]string{}
+	for k, v := range d.Spec.Template.Metadata.Annotations {
+		out.TemplateAnnotations[k] = v
 	}
 	pairs := make([]string, 0, len(d.Spec.Selector.MatchLabels))
 	for k, v := range d.Spec.Selector.MatchLabels {
@@ -457,6 +467,42 @@ func (a *Adapter) Annotate(ctx context.Context, ns, deployment, key, value strin
 	}
 
 	_, err := a.runner.Run(ctx, "annotate", "deployment/"+deployment, key+"="+value, "--overwrite", "-n", ns)
+
+	return err
+}
+
+// PatchTemplateAnnotation sets one annotation on a deployment's POD TEMPLATE
+// (a strategic merge of exactly that key): a template change, so the
+// Deployment controller rolls the pods under the deployment's own strategy.
+// Nothing else in the template changes.
+func (a *Adapter) PatchTemplateAnnotation(ctx context.Context, ns, deployment, key, value string) error {
+	if err := errors.Join(checkName("namespace", ns), checkName("deployment", deployment)); err != nil {
+		return err
+	}
+	if !annoKeyRe.MatchString(key) || strings.ContainsAny(value, "\x00\n\r") || len(value) > 256 {
+		return bad("annotation")
+	}
+	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"template": map[string]any{
+		"metadata": map[string]any{"annotations": map[string]string{key: value}}}}})
+	if err != nil {
+		return bad("annotation")
+	}
+
+	_, err = a.runner.Run(ctx, "patch", "deployment/"+deployment, "-n", ns, "--type=strategic", "-p", string(patch))
+
+	return err
+}
+
+// Scale sets one deployment's desired replica count (bounded to 0..10).
+func (a *Adapter) Scale(ctx context.Context, ns, deployment string, replicas int) error {
+	if err := errors.Join(checkName("namespace", ns), checkName("deployment", deployment)); err != nil {
+		return err
+	}
+	if replicas < 0 || replicas > 10 {
+		return bad("replicas")
+	}
+
+	_, err := a.runner.Run(ctx, "scale", "deployment/"+deployment, fmt.Sprintf("--replicas=%d", replicas), "-n", ns)
 
 	return err
 }

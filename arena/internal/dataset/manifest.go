@@ -73,6 +73,11 @@ type Manifest struct {
 	// was admitted under and its evaluation (manifest_gate.go). Label-side
 	// only; absent for every run without a gate.
 	PreInjectionGate *PreInjectionGate `json:"pre_injection_gate,omitempty"`
+	// Control is a healthy control's no-fault action record
+	// (internal/healthycontrol Report: kind, planned offset, each action's
+	// instants and evidence, COMPLETED or FAILED). Label-side only; absent
+	// for every other scenario.
+	Control json.RawMessage `json:"control,omitempty"`
 
 	Decision Decision `json:"decision"`
 	// Diagnostics are free-form operator notes explaining the reasons. They

@@ -30,6 +30,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/evaluator"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
+	"github.com/psekashyap/odys/arena/internal/healthycontrol"
 	"github.com/psekashyap/odys/arena/internal/trafficprofile"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
@@ -182,6 +183,11 @@ type Scenario struct {
 	// (experiment_options.go), only on an ExperimentVersion scenario; nil -- every
 	// other scenario -- adds nothing to the canonical bytes.
 	Experiment *ExperimentOptions
+	// Control is the no-fault control action of a healthy-control scenario
+	// (healthy_control.go), only on a FactoryHealthyVersion,
+	// FactoryHarmlessDeployVersion or FactoryTrafficSurgeVersion scenario;
+	// nil -- every other scenario -- adds nothing to the canonical bytes.
+	Control *healthycontrol.Spec
 }
 
 // Expectation is what the evaluator should conclude for a correct run. It is
@@ -413,7 +419,8 @@ func (s Scenario) WithTelemetry(p TelemetryPolicy) (Scenario, error) {
 func ownVersion(v int) bool {
 	switch v {
 	case FactoryFaultVersion, FactoryCompoundVersion, FactoryIndependentCompoundVersion, ExperimentVersion,
-		IndependentF01MemberVersion, CausalChainVersion, FactoryIndependentF01MemberVersion, FactoryCausalChainVersion:
+		IndependentF01MemberVersion, CausalChainVersion, FactoryIndependentF01MemberVersion, FactoryCausalChainVersion,
+		FactoryHealthyVersion, FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion:
 		return true
 	}
 
@@ -446,6 +453,10 @@ func build(s Scenario) (Scenario, error) {
 	s.Faults = cloneChoices(s.Faults)
 	s.Plan.Faults = append([]episode.FaultSchedule(nil), s.Plan.Faults...)
 	s.Experiment = s.Experiment.clone()
+	if s.Control != nil {
+		c := *s.Control
+		s.Control = &c
+	}
 	if s.Version == ExperimentVersion {
 		// V2 experiment options are the source of the window, schedule and
 		// timing (experiment_options.go).
@@ -484,12 +495,21 @@ func (s Scenario) Validate() error {
 	// RetiredCausalChainVersion (the unreleased E4 v9 candidate) is not in
 	// this list: it is refused like every other unknown version.
 	if s.Version != Version && !ownVersion(s.Version) {
-		return invalid("version %d, want %d (or %d for a Factory-v4 fault overlay, %d for the C14 DC-1 compound, %d for an E3 load-profile override, %d for V2 experiment options, %d for the E3 F01-member compound, %d for the deferred-recovery E4 causal chain, %d / %d for their load-profile overlays)",
+		return invalid("version %d, want %d (or %d for a Factory-v4 fault overlay, %d for the C14 DC-1 compound, %d for an E3 load-profile override, %d for V2 experiment options, %d for the E3 F01-member compound, %d for the deferred-recovery E4 causal chain, %d / %d for their load-profile overlays, %d / %d / %d for the healthy controls)",
 			s.Version, Version, FactoryFaultVersion, FactoryCompoundVersion, FactoryIndependentCompoundVersion, ExperimentVersion, IndependentF01MemberVersion, CausalChainVersion,
-			FactoryIndependentF01MemberVersion, FactoryCausalChainVersion)
+			FactoryIndependentF01MemberVersion, FactoryCausalChainVersion, FactoryHealthyVersion, FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion)
 	}
 	if (s.Version == ExperimentVersion) != (s.Experiment != nil) {
 		return invalid("experiment options exist exactly on a version %d scenario", ExperimentVersion)
+	}
+	if IsHealthyControlVersion(s.Version) != (s.Control != nil) {
+		return invalid("a control action exists exactly on a healthy-control scenario (versions %d, %d, %d)",
+			FactoryHealthyVersion, FactoryHarmlessDeployVersion, FactoryTrafficSurgeVersion)
+	}
+	if s.Control != nil {
+		if err := s.checkHealthyControl(); err != nil {
+			return err
+		}
 	}
 	if err := s.Plan.Validate(); err != nil {
 		return fmt.Errorf("%w: plan: %v", ErrInvalidScenario, err)
@@ -681,6 +701,8 @@ type canonicalScenario struct {
 	Telemetry           canonicalTelemetry     `json:"telemetry"`
 	// Experiment is omitted outside an ExperimentVersion scenario.
 	Experiment *ExperimentOptions `json:"experiment,omitempty"`
+	// Control is omitted outside a healthy-control scenario.
+	Control *canonicalControl `json:"control,omitempty"`
 }
 
 type canonicalTelemetry struct {
@@ -741,6 +763,7 @@ func (s Scenario) canonical(planID string) ([]byte, error) {
 		},
 		Edge:       string(s.Edge),
 		Experiment: s.canonicalExperiment(),
+		Control:    s.canonicalControl(),
 		Telemetry: canonicalTelemetry{
 			Required:         []string{},
 			EdgeToleranceNS:  int64(s.Telemetry.EdgeTolerance),

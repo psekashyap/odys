@@ -269,6 +269,12 @@ func assemble(a admission) (dataset.Evidence, dataset.Manifest) {
 	}
 	// Path A: the run-level pre-injection gate (nil without one).
 	m.PreInjectionGate = a.gate
+	// A healthy control's action record (nil for every other scenario).
+	if res.Control != nil {
+		if b, err := json.Marshal(res.Control); err == nil {
+			m.Control = b
+		}
+	}
 	// V2 experiment options: the onset jitter actually used (v8 only).
 	if m.Phases != nil && a.scenario.Version == episodeharness.ExperimentVersion {
 		shift := int64(res.OnsetShift)
