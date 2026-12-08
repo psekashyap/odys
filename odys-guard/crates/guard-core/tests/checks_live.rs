@@ -269,13 +269,18 @@ fn rows() -> Vec<Row> {
             &[],
         ),
         r(
-            "restart during a stalled rollout",
+            "restart during a stalled rollout passes (DESIGN.md section 9: only delete_pod counts a stalled rollout)",
             RESTART,
             Params::Restart,
-            || crash_with(|w| w.rollout = RolloutState::Stalled),
+            || {
+                crash_with(|w| {
+                    w.rollout = RolloutState::Stalled;
+                    w.rollout_completed_at = None;
+                })
+            },
             p0,
             &[],
-            &[RolloutInProgress],
+            &[],
             &[],
         ),
         r(

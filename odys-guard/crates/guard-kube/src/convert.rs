@@ -199,11 +199,22 @@ pub fn pod_problems(statuses: &[ContainerStatus], now: UnixMillis) -> PodProblem
     for cs in statuses {
         let state = cs.state.as_ref();
         let last = cs.last_state.as_ref().and_then(|s| s.terminated.as_ref());
-        if state
+        let backoff = state
             .and_then(|s| s.waiting.as_ref())
             .and_then(|w| w.reason.as_deref())
-            == Some("CrashLoopBackOff")
-        {
+            == Some("CrashLoopBackOff");
+        // Between back-offs the container is terminated or briefly running again: it is crash-looping
+        // when it has restarted at least twice and its latest exit was a recent failure.
+        let failed_recently = |t: &k8s_openapi::api::core::v1::ContainerStateTerminated| {
+            t.exit_code != 0 && recent(t.finished_at.as_ref(), now)
+        };
+        let failing = cs.restart_count >= 2
+            && (state
+                .and_then(|s| s.terminated.as_ref())
+                .is_some_and(failed_recently)
+                || (state.and_then(|s| s.terminated.as_ref()).is_none()
+                    && last.is_some_and(failed_recently)));
+        if backoff || failing {
             p.crashlooping += 1;
         }
         let oom_now = state.and_then(|s| s.terminated.as_ref()).is_some_and(|t| {
@@ -328,6 +339,41 @@ mod tests {
         assert_eq!(p.crashlooping, 1);
         assert_eq!(p.oom_killed_recent, 1);
         assert_eq!(p.restarted_recent, 2);
+    }
+
+    /// Between back-offs a crash-looping container shows as terminated (kubectl: `Error`) or briefly
+    /// running; it is crash-looping all the same when it keeps failing.
+    #[test]
+    fn repeated_recent_failures_count_as_crashlooping() {
+        let now = UnixMillis::parse_rfc3339("2026-12-08T10:00:00Z").unwrap();
+        let base =
+            json!({"name": "c", "image": "i", "imageID": "", "ready": false, "restartCount": 5});
+        let mut terminated = base.clone();
+        terminated["state"] = json!({"terminated": {"exitCode": 1, "reason": "Error",
+            "finishedAt": "2026-12-08T09:59:50Z"}});
+        let mut between = base.clone();
+        between["state"] = json!({"running": {"startedAt": "2026-12-08T09:59:58Z"}});
+        between["lastState"] = json!({"terminated": {"exitCode": 1, "reason": "Error",
+            "finishedAt": "2026-12-08T09:59:57Z"}});
+        let mut once = base.clone();
+        once["restartCount"] = json!(1);
+        once["state"] = json!({"running": {"startedAt": "2026-12-08T09:59:00Z"}});
+        once["lastState"] = json!({"terminated": {"exitCode": 1, "reason": "Error",
+            "finishedAt": "2026-12-08T09:58:59Z"}});
+        let mut clean_exit = base;
+        clean_exit["state"] = json!({"running": {"startedAt": "2026-12-08T09:59:00Z"}});
+        clean_exit["lastState"] = json!({"terminated": {"exitCode": 0, "reason": "Completed",
+            "finishedAt": "2026-12-08T09:58:59Z"}});
+        let p = pod_problems(
+            &[
+                status(terminated),
+                status(between),
+                status(once),
+                status(clean_exit),
+            ],
+            now,
+        );
+        assert_eq!(p.crashlooping, 2);
     }
 
     #[test]

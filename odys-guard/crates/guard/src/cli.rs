@@ -358,6 +358,14 @@ pub struct ServeFlags {
 
 /// Run the Guard server with a validated configuration. Wired to the engine by the engine lane.
 pub fn run_serve(config: ServerConfig, flags: ServeFlags) -> anyhow::Result<()> {
+    // Logs go to stderr as JSON lines; RUST_LOG overrides the default level.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

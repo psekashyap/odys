@@ -340,10 +340,17 @@ pub fn rollout_state(d: &DeploymentObs) -> RolloutState {
         return RolloutState::Stalled;
     }
     let observed = d.observed_generation.is_some_and(|o| o >= d.generation);
+    // Every replica is on the new template and no old one is left. Availability then decides only
+    // whether the controller still counts the rollout as moving: once it has recorded
+    // NewReplicaSetAvailable, pods that crash afterwards make an unhealthy Deployment, not a rollout.
+    let finished_by_controller = d
+        .progressing
+        .as_ref()
+        .is_some_and(|p| p.status && p.reason == "NewReplicaSetAvailable");
     if observed
         && d.updated == d.replicas
         && d.status_replicas == d.updated
-        && d.available == d.updated
+        && (d.available == d.updated || finished_by_controller)
     {
         RolloutState::Complete
     } else {
@@ -685,6 +692,40 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    /// The controller finished the rollout (every replica updated, no old ones, Progressing True with
+    /// NewReplicaSetAvailable) but the pods crash: that is a stable, unhealthy Deployment, not a rollout
+    /// in progress. Restarting it is the main use of `restart`.
+    #[test]
+    fn finished_rollout_with_crashing_pods_is_complete() {
+        let mut st = crate::fake::FakeState::default();
+        st.add_namespace("shop");
+        st.add_deployment("shop", "web", 1);
+        let mut d = st.deployment("shop", "web").cloned().unwrap();
+        d.available = 0;
+        d.ready = 0;
+        d.progressing = Some(ProgressingObs {
+            status: true,
+            reason: "NewReplicaSetAvailable".into(),
+            last_update: None,
+        });
+        assert_eq!(rollout_state(&d), RolloutState::Complete);
+        // Still updating replicas: in progress.
+        d.progressing = Some(ProgressingObs {
+            status: true,
+            reason: "ReplicaSetUpdated".into(),
+            last_update: None,
+        });
+        assert_eq!(rollout_state(&d), RolloutState::Progressing);
+        // Old replicas still around: in progress whatever the condition says.
+        d.progressing = Some(ProgressingObs {
+            status: true,
+            reason: "NewReplicaSetAvailable".into(),
+            last_update: None,
+        });
+        d.status_replicas = d.updated + 1;
+        assert_eq!(rollout_state(&d), RolloutState::Progressing);
     }
 
     #[test]

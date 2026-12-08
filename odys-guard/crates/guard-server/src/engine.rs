@@ -275,7 +275,12 @@ impl Engine {
                 ));
             return Ok(());
         }
-        let kernel = match Kernel::replay(&contents.records, anchored.as_ref().map(|h| h.seq)) {
+        let replayed = if contents.records.is_empty() {
+            Ok(Kernel::new())
+        } else {
+            Kernel::replay(&contents.records, anchored.as_ref().map(|h| h.seq))
+        };
+        let kernel = match replayed {
             Ok(k) => k,
             Err(e) => {
                 self.set_not_ready(format!("recovery mode: replay failed: {e}"));

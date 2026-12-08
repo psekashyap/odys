@@ -131,8 +131,13 @@ fn paused(w: &WorkloadFacts, action: ActionName, f: &mut Findings) {
 /// How rollout suppression treats a stalled rollout and the settle time.
 #[derive(Clone, Copy)]
 enum Suppress {
-    /// restart, scale, delete_pod: any rollout not complete, and `settle` after it completes.
+    /// restart, scale: a rollout progressing normally, and `settle` after one completes. A stalled
+    /// rollout is not "in progress" for them (DESIGN.md section 9, POLICY.md section 13): restarting a
+    /// crash-looping Deployment whose rollout stalled is the main use of `restart`.
     WhileUnsettled,
+    /// delete_pod, on the owner: any rollout not complete (a stalled one included: rollback is the
+    /// action for that case), and `settle` after it completes.
+    WhileUnsettledOrStalled,
     /// rollback: only a rollout progressing normally.
     WhileProgressing,
 }
@@ -152,10 +157,9 @@ fn suppression(
     let in_progress = lagging
         || match (w.rollout, mode) {
             (RolloutState::Progressing, _) => true,
-            (RolloutState::Stalled, Suppress::WhileUnsettled) => true,
-            (RolloutState::Stalled, Suppress::WhileProgressing) | (RolloutState::Complete, _) => {
-                false
-            }
+            (RolloutState::Stalled, Suppress::WhileUnsettledOrStalled) => true,
+            (RolloutState::Stalled, Suppress::WhileUnsettled | Suppress::WhileProgressing)
+            | (RolloutState::Complete, _) => false,
         };
     let state = if lagging {
         "not_observed"
@@ -173,7 +177,11 @@ fn suppression(
         );
         return;
     }
-    if !matches!(mode, Suppress::WhileUnsettled) || policy.rollout.settle.0 <= 0 {
+    // `settle` runs from the completion of a rollout; a stalled one never completed.
+    if matches!(mode, Suppress::WhileProgressing)
+        || w.rollout != RolloutState::Complete
+        || policy.rollout.settle.0 <= 0
+    {
         return;
     }
     match w.rollout_completed_at {
@@ -543,7 +551,7 @@ fn delete_pod(
             match p.owner_facts.as_deref() {
                 Some(o) if o.uid == *uid && o.name == *name && o.namespace == p.namespace => {
                     if counts_sane(o) {
-                        suppression(policy, o, Suppress::WhileUnsettled, now, f);
+                        suppression(policy, o, Suppress::WhileUnsettledOrStalled, now, f);
                     } else {
                         f.block.push(unknown(
                             "inconsistent_counts",
