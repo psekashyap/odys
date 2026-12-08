@@ -549,7 +549,7 @@ Reasons that accompany `denied`:
 | `kind_not_supported` | The action does not apply to this kind. |
 | `namespace_not_allowed` | The namespace is not on the policy's allow-list. |
 | `namespace_protected` | A system namespace or Guard's own namespace. Not configurable. |
-| `requester_not_permitted` | This requester's scope does not include the action or namespace. |
+| `requester_not_permitted` | This requester's scope does not include the action or namespace (a node action needs `namespaces: ["*"]`, POLICY.md section 5). |
 | `invalid_params` | Unknown, missing or malformed parameter. |
 | `param_out_of_bounds` | A parameter outside a bound the policy declares: `replicas` outside the scale `bounds` or step limit, scale to zero, a `max_connections` above `databases[].max_terminate`. `rule` names the key. |
 | `gitops_owned` | The object is managed by Argo CD or Flux and the policy refuses the action on such objects (`actions.<name>.gitops_owned: deny`). `denied`, not `blocked`: waiting does not change it. |

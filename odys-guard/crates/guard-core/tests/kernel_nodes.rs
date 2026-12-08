@@ -431,3 +431,43 @@ fn a_statefulset_scale_is_scaled_back() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A Node is cluster-scoped: a requester whose `namespaces` is not `["*"]` may not ask for a node
+/// action, whatever its `actions` list says (POLICY.md section 5).
+#[test]
+fn a_requester_scoped_to_namespaces_may_not_act_on_nodes() {
+    use guard_core::policy::{Requester, Selector};
+    use guard_core::principal::Principal;
+    let mut p = on();
+    p.requesters.push(Requester {
+        id: "agent:team-a".into(),
+        actions: Selector::all(),
+        namespaces: Selector(vec!["checkout".into()]),
+        always_require_approval: false,
+        budget: None,
+    });
+    let mut s = Shell::new(p);
+    let mut req = cordon_req();
+    req.principal = Principal::Agent("team-a".into());
+    let id = s.submit(&req, &node_snap(node_facts(None, false, "100"), s.now));
+    assert_eq!(s.status(&id), Some(Status::Denied), "{:?}", s.codes(&id));
+    assert_eq!(s.codes(&id), vec![C::RequesterNotPermitted]);
+
+    let mut req = request(
+        agent(),
+        ActionName::Uncordon,
+        node_target("worker-1"),
+        Params::Uncordon,
+        s.now.0,
+    );
+    req.principal = Principal::Agent("team-a".into());
+    let id = s.submit(
+        &req,
+        &node_snap(
+            node_facts(Some("act_01JABCDEFGHJKMNPQRSTVWXYZ0"), true, "100"),
+            s.now,
+        ),
+    );
+    assert_eq!(s.status(&id), Some(Status::Denied), "{:?}", s.codes(&id));
+    assert_eq!(s.codes(&id), vec![C::RequesterNotPermitted]);
+}

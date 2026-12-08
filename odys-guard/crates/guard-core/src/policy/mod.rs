@@ -109,10 +109,15 @@ impl Selector {
 impl Requester {
     /// Whether this requester's own scope covers the action, and the namespace when the target has one.
     /// It narrows what the policy allows and never widens it: the namespace must also be on
-    /// `namespaces.allow`, and the action's tier still applies.
+    /// `namespaces.allow`, and the action's tier still applies. A node action acts on a cluster-scoped
+    /// object, so it is in scope only for a requester whose `namespaces` is `["*"]`.
     pub fn allows(&self, action: ActionName, namespace: Option<&str>) -> bool {
-        self.actions.matches(action.as_str())
-            && namespace.is_none_or(|n| self.namespaces.matches(n))
+        let in_scope = if matches!(action, ActionName::Cordon | ActionName::Uncordon) {
+            self.namespaces.is_all()
+        } else {
+            namespace.is_none_or(|n| self.namespaces.matches(n))
+        };
+        self.actions.matches(action.as_str()) && in_scope
     }
 }
 

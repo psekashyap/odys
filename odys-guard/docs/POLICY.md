@@ -283,7 +283,10 @@ Guard also reads the namespace before acting: one that does not exist or is bein
 action.
 
 **Requesters.** A principal must be listed to submit anything. `actions` and `namespaces` narrow what it
-may ask for; they can never widen what the policy allows. `always_require_approval: true` is the setting
+may ask for; they can never widen what the policy allows. A Node is cluster-scoped, so `cordon` and
+`uncordon` are in a requester's scope only when its `namespaces` is `["*"]` (the default); a requester
+limited to some namespaces is `denied` with `requester_not_permitted` for any node action, whatever its
+`actions` list says. `always_require_approval: true` is the setting
 for an agent you do not trust yet: everything it asks for waits for a human.
 
 Credentials are not in the policy. Which token or ServiceAccount maps to which principal is server
