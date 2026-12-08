@@ -181,15 +181,18 @@ async fn db4_a_full_instance_is_purged_through_the_reserved_slot_after_a_restart
     };
     e.pg_clients(0).await?;
     e.pg_scale("pg-filler", 1).await?;
+    // Full: 15 ordinary sessions (the filler's, plus any an earlier scenario's client left behind
+    // that the server has not noticed is gone yet).
+    let ordinary = |s: &[String]| s.iter().filter(|r| !r.starts_with("postgres,")).count();
     let end = Instant::now() + 2 * MIN;
-    loop {
+    let full = loop {
         let s = e.pg_sessions_from("pg-filler").await?;
-        if count(&s, "app,idle") == 15 {
-            break;
+        if ordinary(&s) == 15 && count(&s, "app,idle") >= 10 {
+            break s;
         }
         ensure!(Instant::now() < end, "never full: {s:?}");
         tokio::time::sleep(Duration::from_secs(3)).await;
-    }
+    };
     let refused = e.pg_psql("pg-filler", "app", "orders", "SELECT 1").await?;
     ensure!(
         !refused.ok()
@@ -217,7 +220,7 @@ async fn db4_a_full_instance_is_purged_through_the_reserved_slot_after_a_restart
     let pending = e.action(Who::Agent, &id).await?;
     ensure!(status(&pending) == "pending_approval", "{pending}");
     ensure!(
-        count(&e.pg_sessions_from("pg-filler").await?, "app,idle") == 15,
+        e.pg_sessions_from("pg-filler").await? == full,
         "nothing before approval"
     );
 
@@ -226,7 +229,10 @@ async fn db4_a_full_instance_is_purged_through_the_reserved_slot_after_a_restart
     let done = e.wait_closed(Who::Agent, &id, 2 * MIN).await?;
     ensure!(status(&done) == "executed", "{done}");
     let after = e.pg_sessions_from("pg-filler").await?;
-    ensure!(count(&after, "app,idle") == 5, "sessions after: {after:?}");
+    ensure!(
+        ordinary(&after) == 5 && count(&after, "app,idle") == count(&full, "app,idle") - 10,
+        "sessions after: {after:?}"
+    );
     let ok = e.pg_psql("pg-filler", "app", "orders", "SELECT 1").await?;
     ensure!(ok.ok(), "an ordinary login works again: {}", ok.stderr);
 
@@ -260,19 +266,30 @@ async fn db5_guard_has_no_exec_permission_with_the_database_action_on() -> Resul
         "{sa} cannot read pods: {}",
         control.stderr
     );
-    for (verb, resource) in [
-        ("create", "pods/exec"),
-        ("get", "pods/exec"),
-        ("create", "pods/attach"),
-        ("create", "pods/portforward"),
+    // `can-i get pods/exec` would ask about a pod named `exec`: the subresource is a flag.
+    for (verb, sub) in [
+        ("create", "exec"),
+        ("get", "exec"),
+        ("create", "attach"),
+        ("get", "attach"),
+        ("create", "portforward"),
+        ("get", "portforward"),
     ] {
         for scope in [vec!["-n", "guard-e2e"], vec!["-A"]] {
-            let mut args = vec!["auth", "can-i", verb, resource, as_guard.as_str()];
+            let mut args = vec![
+                "auth",
+                "can-i",
+                verb,
+                "pods",
+                "--subresource",
+                sub,
+                as_guard.as_str(),
+            ];
             args.extend(scope.iter().copied());
             let out = e.h.kubectl(&args).await?;
             ensure!(
                 out.stdout.trim() == "no",
-                "{verb} {resource} {scope:?}: {} {}",
+                "{verb} pods/{sub} {scope:?}: {} {}",
                 out.stdout,
                 out.stderr
             );

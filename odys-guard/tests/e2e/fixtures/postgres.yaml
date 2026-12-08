@@ -6,7 +6,8 @@
 #
 # StatefulSet `pg`: three independent servers (no replication), each with TLS on, SCRAM passwords,
 # max_connections 20 and reserved_connections 2 (superuser_reserved_connections stays 3, so ordinary
-# roles get 15 slots). Each pod is one `databases` entry of the fixture policy:
+# roles get 15 slots), and client_connection_check_interval 2s so a query whose client pod is gone ends
+# instead of holding a slot. Each pod is one `databases` entry of the fixture policy:
 #   pg-0  `pg`             the database the scenarios saturate and purge
 #   pg-1  `pg-md5`         Guard's role has an MD5 password and pg_hba asks for md5: Guard must refuse
 #   pg-2  `pg-wrong-name`  registered with a server_name the certificate does not carry
@@ -83,6 +84,7 @@ spec:
               exec docker-entrypoint.sh postgres
               -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key
               -c max_connections=20 -c reserved_connections=2 -c shared_buffers=16MB
+              -c client_connection_check_interval=2000
               -c hba_file=/cfg/hba-${HOSTNAME##*-}.conf
           env:
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }

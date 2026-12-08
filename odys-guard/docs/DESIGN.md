@@ -1801,9 +1801,12 @@ PostgreSQL client and selection are in `crates/guard-kube/src/postgres.rs`; the 
 `crates/guard-core/src/preconditions/database.rs`. `tests/e2e/tests/lane_db.rs` runs against PostgreSQL 17
 on kind (`tests/e2e/fixtures/postgres.yaml`): an unregistered pod and an oversized purge refused, MD5 and
 a wrong `server_name` refused before anything is sent, a calm database left alone, a dry run that counts,
-an approved purge that terminates only the selected sessions, and an `improved` outcome measured on the
-database. Restart and failure cases are covered on the fake cluster
-(`crates/guard-server/tests/engine_database.rs`), not yet on kind.
+an approved purge that terminates only the selected sessions (the protected and superuser sessions are
+the oldest, so only the SQL's exclusions keep them out), an `improved` outcome measured on the database,
+a full instance purged through Guard's reserved slot with its approval pending across a Guard restart,
+and no `pods/exec` permission. An execution interrupted by a restart, and failures at execution, are
+covered on the fake cluster (`crates/guard-server/tests/engine_database.rs`) and against a scripted
+PostgreSQL server (`crates/guard-kube/tests/postgres.rs`), not on kind.
 
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
