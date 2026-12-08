@@ -18,6 +18,10 @@ if ! kc get namespace guard-e2e >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads.yaml" >/dev/null
   kc apply -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
   kc -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2 >/dev/null
+fi
+# The lane E workloads on their own: guard-e2e can survive from an install whose fixtures lack them
+# (its delete refused by an admission policy still cached after the uninstall).
+if ! kc -n guard-e2e get deployment/e-roll >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads-lane-e.yaml" >/dev/null
   kc -n guard-e2e set env deployment/e-roll REVISION=2 >/dev/null
 fi
