@@ -53,18 +53,40 @@ pub fn pod_healthy(p: &PodFacts) -> bool {
 }
 
 pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
-    let _ = w;
-    unimplemented!("lane checks: workload snapshot")
+    // TEMP stand-in (lane kube) until lane checks lands its own.
+    HealthSnapshot {
+        desired: Some(w.desired),
+        ready: Some(w.ready),
+        available: Some(w.available),
+        updated: Some(w.updated),
+        crashlooping: Some(w.problems.crashlooping),
+        oom_killed: Some(w.problems.oom_killed_recent),
+        available_condition: w.available_condition,
+        rollout: Some(w.rollout),
+        revision: w.revision,
+        ..HealthSnapshot::default()
+    }
 }
 
 pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
-    let _ = p;
-    unimplemented!("lane checks: pod snapshot")
+    // TEMP stand-in (lane kube) until lane checks lands its own.
+    HealthSnapshot {
+        desired: Some(1),
+        ready: Some(i64::from(p.ready)),
+        crashlooping: Some(p.problems.crashlooping),
+        oom_killed: Some(p.problems.oom_killed_recent),
+        ..HealthSnapshot::default()
+    }
 }
 
 pub fn node_snapshot(n: &NodeFacts) -> HealthSnapshot {
-    let _ = n;
-    unimplemented!("lane checks: node snapshot")
+    // TEMP stand-in (lane kube) until lane checks lands its own.
+    HealthSnapshot {
+        node_ready: Some(n.ready),
+        node_pressure: Some(n.pressure),
+        unschedulable: Some(n.unschedulable),
+        ..HealthSnapshot::default()
+    }
 }
 
 /// The health snapshot of whatever the target is (`None` when it is missing).
