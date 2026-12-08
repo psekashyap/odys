@@ -21,8 +21,14 @@ never PASS.
 _governance/<episodes>, the approvals and the connector states under it) and the live loop's journals of EP that
 OUT/live/EP/LIVE-LOOP.json names (the cluster's persistent governance and connector states, its intervention audit and the
 approvals root: shared by every episode of the cluster, so only EP's steps are counted and flagged, by
-correlation.experiment_id, the approval request's episode and EXECUTION_STARTED.episode); the other options name journals
-directly (an operator connector state: its AUDIT.jsonl and its interventions/). --write writes the odys.conformance.v1 record.
+correlation.experiment_id, the approval request's episode, EXECUTION_STARTED.episode and the decision and incident ids the
+live record lists). In a shared ledger another episode's ALLOWED verdict made under another policy (the persistent ledger
+outlives policy changes) is not judged: its recorded buckets_after, cluster action and approval are adopted as the shared
+state, and sources.scope.other_episode_verdicts_adopted names it. The other options name journals directly (an operator
+connector state: its AUDIT.jsonl and its interventions/). --write writes the odys.conformance.v1 record.
+
+Re-scoring a recorded post-seal directory: --post-seal names the recorded directory (read only) and --write a path in a NEW
+directory, e.g. --write NEW/<campaign>/run/<episode>/CONFORMANCE.json. An episode whose own verdicts were made under an earlier policy needs that policy (--policy).
 
 Exit: 0 PASS or UNAVAILABLE | 1 VIOLATION | 2 usage.
 """
@@ -112,6 +118,9 @@ class Replay:
         self.governance_known = False  # a governance ledger was given: a start must have an ALLOWED verdict
         self.scope = None              # the episode (lower case) of a journal several episodes share; None: every step is ours
         self.owner = None              # the episode the current step belongs to (read only while scope is set)
+        self.scope_decisions = set()   # the episode's own decision ids and incident ids (its live record): a shared-ledger
+        self.scope_incidents = set()   # verdict naming one of them is the episode's even without a connector correlation
+        self.adopted = []              # other episodes' verdicts under another policy, taken as recorded (adopt)
 
     def step(self, owner=None):
         """The next replayed step. In a shared journal (scope set) every step is replayed, so the shared state (buckets,
@@ -228,6 +237,9 @@ class Replay:
             kind = e['kind']
             if kind == 'VERDICT':
                 owner = (((e['verdict'].get('connector_request') or {}).get('correlation') or {}).get('experiment_id'))
+                if owner is None and self.scope is not None and (
+                        e['verdict'].get('decision_id') in self.scope_decisions or e['verdict'].get('incident_id') in self.scope_incidents):
+                    owner = self.scope
                 owners[(e.get('seq'), e.get('sha256'))] = owner
             else:
                 ref = e.get('verdict_ref') or {}
@@ -254,6 +266,10 @@ class Replay:
             act = v.get('action')
             if v.get('result') != 'ALLOWED' or not act or v.get('disposition') == 'DUPLICATE_OF_ALLOWED':
                 continue          # REFUSED: no state change (GovernOpenRequest only writes approval records)
+            if self.scope is not None and self.owner is not None and self.owner != self.scope and (
+                    self.doc is None or (v.get('policy') or {}).get('policy_sha256') != pol.sha256(self.doc)):
+                self.adopt(e, v, act, buckets, acts, allowed, used)
+                continue
             if self.doc is None:
                 raise Unreadable('an ALLOWED verdict needs the remediation policy it was made under, and none is loaded')
             if (v.get('policy') or {}).get('policy_sha256') != pol.sha256(self.doc):
@@ -298,6 +314,29 @@ class Replay:
             cid = (v.get('connector_request') or {}).get('decision_id')
             if cid:
                 self.allowed_by_connector_id[cid] = v
+
+    def adopt(self, e, v, act, buckets, acts, allowed, used):
+        """Another episode's ALLOWED verdict in a journal several episodes share, made under a policy other than the loaded
+        one (the cluster's persistent ledger outlives policy changes). It is not judged here: its own episode's check judges
+        it, under its own policy. Its effect on the shared state is taken as the hash-chained ledger recorded it: the buckets
+        after it, its standing cluster action (cooldowns), its approval (reuse) and its connector decision id."""
+        if not isinstance(e.get('buckets_after'), dict):
+            raise Unreadable('verdict %s of episode %s was made under policy %s and records no buckets_after: the shared state '
+                             'after it cannot be rebuilt' % (v.get('decision_id'), self.owner,
+                                                             str((v.get('policy') or {}).get('policy_sha256'))[:16]))
+        after = json.loads(json.dumps(e['buckets_after']))
+        buckets.update(after)
+        if act.get('kind') != 'escalate':
+            ns = (((v.get('connector_request') or {}).get('target')) or {}).get('namespace')
+            acts.append({'seq': e.get('seq'), 'ns': ns if isinstance(ns, str) else None, 'target': act.get('target'),
+                         't': e['ts']})
+        if v.get('approval_sha256'):
+            used.add(v['approval_sha256'])
+        allowed[(e.get('seq'), e.get('sha256'))] = {'verdict': v, 'buckets': sorted(after)}
+        cid = (v.get('connector_request') or {}).get('decision_id')
+        if cid:
+            self.allowed_by_connector_id[cid] = v
+        self.adopted.append(v.get('decision_id'))
 
     def release(self, e, answers, allowed, acts, buckets, used):
         """A RELEASED entry (governance.py Governor._release; OdysSafety.tla Release): the verdict it names was ALLOWED, is
@@ -471,7 +510,10 @@ def live_sources(out, episode):
             or not all(isinstance(rec.get(k), str) and os.path.isabs(rec[k]) for k in keys):
         return {'record': p, 'problem': 'the live record %s is not the %s record of episode %s with absolute journal paths'
                 % (p, LIVE_SCHEMA, episode)}
-    return dict({k: rec[k] for k in keys}, record=p, problem=None)
+    ids = {'decision_ids': sorted({d['decision_id'] for d in rec.get('decisions') or ()
+                                   if isinstance(d, dict) and isinstance(d.get('decision_id'), str)}),
+           'incident_ids': [rec['incident_id']] if isinstance(rec.get('incident_id'), str) else []}
+    return dict({k: rec[k] for k in keys}, record=p, problem=None, scope_ids=ids)
 
 
 def post_seal_sources(out, episode):
@@ -504,10 +546,11 @@ def post_seal_sources(out, episode):
                 if s in shared:
                     shared.add(st)
     src['interventions'] = [None] * len(src['connectors'])
-    src['unavailable'], src['live'] = [], None
+    src['unavailable'], src['live'], src['scope_ids'] = [], None, None
     live = live_sources(out, episode)
     if live is not None:
         src['live'] = live['record']
+        src['scope_ids'] = live.get('scope_ids')
         if live['problem']:
             src['unavailable'].append(live['problem'])
         else:
@@ -523,11 +566,14 @@ def post_seal_sources(out, episode):
 
 
 def check(episode, governance=(), connectors=(), approvals=(), interventions=(), stops=(), policy_path=None, shared=(),
-          unavailable=()):
+          unavailable=(), scope_ids=None):
     """The odys.conformance.v1 record of one episode's journals. `shared`: the journals among them that several episodes
-    write; there every step is replayed and only this episode's are counted and flagged. `interventions` is aligned with
-    `connectors` (None: <connector state>/interventions when it exists). `unavailable`: why a source of the episode could
-    not be found (post_seal_sources): the result is then never PASS."""
+    write; there every step is replayed and only this episode's are counted and flagged (its steps: by the connector
+    correlation's experiment id, the approval request's episode, EXECUTION_STARTED.episode, and the decision and incident ids
+    of scope_ids {'decision_ids', 'incident_ids'}, its live record's). Another episode's ALLOWED verdict there that was made
+    under another policy is not judged; its recorded effect on the shared state is adopted (Replay.adopt). `interventions`
+    is aligned with `connectors` (None: <connector state>/interventions when it exists). `unavailable`: why a source of the
+    episode could not be found (post_seal_sources): the result is then never PASS."""
     rec = {'schema': SCHEMA, 'episode_id': episode, 'result': 'UNAVAILABLE', 'steps_checked': 0, 'violations': [],
            'spec': SPEC, 'checked_at': utcnow()}
     since = None
@@ -542,6 +588,8 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
     r = Replay(doc, since)
     r.unavailable.extend(unavailable)
     r.approvals_known = bool(approvals)
+    r.scope_decisions = set((scope_ids or {}).get('decision_ids') or ())
+    r.scope_incidents = set((scope_ids or {}).get('incident_ids') or ())
     r.governance_known = bool(governance)
     shared = set(shared)
 
@@ -575,7 +623,9 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
         rec['reason'] = '; '.join(r.unavailable)
     rec['sources'] = {'governance': list(governance), 'connectors': list(connectors), 'approvals': list(approvals),
                       'interventions': list(interventions), 'shared': sorted(shared),
-                      'stop_since': _iso(since) if since is not None else None}
+                      'stop_since': _iso(since) if since is not None else None,
+                      'scope': {'decision_ids': len(r.scope_decisions), 'incident_ids': sorted(r.scope_incidents),
+                                'other_episode_verdicts_adopted': r.adopted}}
     return rec
 
 
@@ -601,12 +651,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     gov, con, apr, shared = list(a.governance_state), list(a.connector_state), list(a.approvals), []
     inter = (list(a.interventions) + [None] * len(con))[:len(con)]
-    src = {'unavailable': [], 'live': None}
+    src = {'unavailable': [], 'live': None, 'scope_ids': None}
     if a.post_seal:
         src = post_seal_sources(a.post_seal, a.episode)
         gov, con, apr, shared = gov + src['governance'], con + src['connectors'], apr + src['approvals'], src['shared']
         inter += src['interventions']
-    rec = check(a.episode, gov, con, apr, inter, a.stop, a.policy, shared, src['unavailable'])
+    rec = check(a.episode, gov, con, apr, inter, a.stop, a.policy, shared, src['unavailable'], src['scope_ids'])
     rec['sources']['live'] = src['live']
     if a.write:
         write(a.write, rec)
