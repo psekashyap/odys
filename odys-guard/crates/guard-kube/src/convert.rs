@@ -162,6 +162,29 @@ pub fn replicaset(rs: &ReplicaSet) -> Result<ReplicaSetObs, String> {
             .and_then(|l| l.get(model::POD_TEMPLATE_HASH))
             .cloned(),
         template: model::strip_template_hash(template),
+        workload: model::ReplicaSetWorkload {
+            selector: selector(&rs.spec.selector)?,
+            generation: rs
+                .metadata
+                .generation
+                .ok_or_else(|| format!("generation of {name} is missing"))?,
+            observed_generation: rs.status.as_ref().and_then(|s| s.observed_generation),
+            replicas: i64::from(rs.spec.replicas.unwrap_or(1)),
+            status_replicas: i64::from(rs.status.as_ref().map(|s| s.replicas).unwrap_or(0)),
+            ready: i64::from(
+                rs.status
+                    .as_ref()
+                    .and_then(|s| s.ready_replicas)
+                    .unwrap_or(0),
+            ),
+            available: i64::from(
+                rs.status
+                    .as_ref()
+                    .and_then(|s| s.available_replicas)
+                    .unwrap_or(0),
+            ),
+            created_at: rs.metadata.creation_timestamp.as_ref().map(millis),
+        },
         name,
     })
 }

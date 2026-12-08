@@ -149,6 +149,22 @@ pub struct ReplicaSetObs {
     pub template_hash: Option<String>,
     /// `spec.template` without the `pod-template-hash` label.
     pub template: Value,
+    /// Spec and status, used when a pod's owner is a ReplicaSet without a controller.
+    pub workload: ReplicaSetWorkload,
+}
+
+/// The parts of a ReplicaSet that matter when it is a pod's top-level owner.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ReplicaSetWorkload {
+    pub selector: Selector,
+    pub generation: i64,
+    pub observed_generation: Option<i64>,
+    /// `spec.replicas` (default 1).
+    pub replicas: i64,
+    pub status_replicas: i64,
+    pub ready: i64,
+    pub available: i64,
+    pub created_at: Option<UnixMillis>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -473,16 +489,82 @@ pub fn deployment_facts(
     })
 }
 
+/// The facts of a ReplicaSet that has no controller, as the owner of a pod (for rollout suppression and
+/// the blast radius of `delete_pod`). `WorkloadFacts::kind` has no ReplicaSet value, so it says
+/// `Deployment`; the owner's real kind is in `PodOwner::Workload`. A ReplicaSet has no rollouts: its
+/// "rollout" is complete when every replica is ready and available at the observed generation, and it
+/// completed when the ReplicaSet was created.
+pub fn replicaset_facts(rs: &ReplicaSetObs, around: &Surroundings) -> WorkloadFacts {
+    let w = &rs.workload;
+    let pods: Vec<&PodObs> = around
+        .pods
+        .iter()
+        .filter(|p| {
+            p.namespace == rs.namespace
+                && p.controller
+                    .as_ref()
+                    .is_some_and(|o| o.kind == "ReplicaSet" && o.uid == rs.uid)
+        })
+        .collect();
+    let template_labels = string_map(rs.template.pointer("/metadata/labels"));
+    let observed = w.observed_generation.is_some_and(|o| o >= w.generation);
+    let complete = observed
+        && w.status_replicas == w.replicas
+        && w.ready == w.replicas
+        && w.available == w.replicas;
+    let annotations = rs
+        .template
+        .pointer("/metadata/annotations")
+        .filter(|v| v.is_object());
+    WorkloadFacts {
+        kind: TargetKind::Deployment,
+        namespace: rs.namespace.clone(),
+        name: rs.name.clone(),
+        uid: rs.uid.clone(),
+        generation: w.generation,
+        observed_generation: w.observed_generation,
+        desired: w.replicas,
+        ready: w.ready,
+        updated: w.status_replicas,
+        available: w.available,
+        available_condition: None,
+        rollout: if complete {
+            RolloutState::Complete
+        } else {
+            RolloutState::Progressing
+        },
+        rollout_completed_at: if complete { w.created_at } else { None },
+        paused: false,
+        revision: None,
+        history: Vec::new(),
+        revision_history_limit: None,
+        current_template_hash: rs.template_hash.clone(),
+        template_has_annotations: annotations.is_some(),
+        restarted_at: None,
+        problems: sum_problems(&pods),
+        hpa: around.hpas.iter().any(|h| {
+            h.namespace == rs.namespace && h.target_kind == "ReplicaSet" && h.target_name == rs.name
+        }),
+        gitops: GitopsOwner::None,
+        pdbs: around
+            .pdbs
+            .iter()
+            .filter(|b| {
+                b.namespace == rs.namespace
+                    && (b.matches(&template_labels) || pods.iter().any(|p| b.matches(&p.labels)))
+            })
+            .map(PdbObs::facts)
+            .collect(),
+    }
+}
+
 /// How a pod is owned, as far as the reader could resolve it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResolvedOwner {
     /// Through a ReplicaSet to a Deployment.
     Deployment(Box<DeploymentObs>),
     /// A ReplicaSet without a controller of its own.
-    BareReplicaSet {
-        name: String,
-        uid: String,
-    },
+    BareReplicaSet(Box<ReplicaSetObs>),
     Unmanaged,
 }
 
@@ -551,14 +633,18 @@ pub fn pod_facts(
                 Some(Box::new(facts)),
             )
         }
-        ResolvedOwner::BareReplicaSet { name, uid } => (
-            PodOwner::Workload {
-                kind: OwnerKind::ReplicaSet,
-                name: name.clone(),
-                uid: uid.clone(),
-            },
-            None,
-        ),
+        ResolvedOwner::BareReplicaSet(rs) => {
+            let empty = Surroundings::default();
+            let facts = replicaset_facts(rs, owner_around.unwrap_or(&empty));
+            (
+                PodOwner::Workload {
+                    kind: OwnerKind::ReplicaSet,
+                    name: rs.name.clone(),
+                    uid: rs.uid.clone(),
+                },
+                Some(Box::new(facts)),
+            )
+        }
         ResolvedOwner::Unmanaged => (PodOwner::Unmanaged, None),
     };
     Ok(PodFacts {

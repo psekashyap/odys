@@ -354,6 +354,7 @@ impl FakeState {
                     revision: Some(max_rev + 1),
                     template_hash: Some(hash),
                     template,
+                    workload: model::ReplicaSetWorkload::default(),
                 });
                 max_rev + 1
             }
@@ -560,10 +561,9 @@ impl FakeState {
                 };
                 let owner = match model::resolve_owner(pod, &around.replicasets)? {
                     model::OwnerStep::Unmanaged => ResolvedOwner::Unmanaged,
-                    model::OwnerStep::BareReplicaSet(rs) => ResolvedOwner::BareReplicaSet {
-                        name: rs.name.clone(),
-                        uid: rs.uid.clone(),
-                    },
+                    model::OwnerStep::BareReplicaSet(rs) => {
+                        ResolvedOwner::BareReplicaSet(Box::new(rs.clone()))
+                    }
                     model::OwnerStep::Deployment { name, uid } => {
                         match self.deployment(ns, &name) {
                             Some(d) if d.uid == uid => {

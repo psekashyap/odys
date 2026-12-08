@@ -289,13 +289,13 @@ impl KubeCluster {
         let step = model::resolve_owner(&pod, &base.replicasets)?;
         let (owner, around) = match step {
             model::OwnerStep::Unmanaged => (ResolvedOwner::Unmanaged, None),
-            model::OwnerStep::BareReplicaSet(rs) => (
-                ResolvedOwner::BareReplicaSet {
-                    name: rs.name.clone(),
-                    uid: rs.uid.clone(),
-                },
-                None,
-            ),
+            model::OwnerStep::BareReplicaSet(rs) => {
+                let rs = rs.clone();
+                let around = self
+                    .read_surroundings(ns, Some(&rs.workload.selector.to_query()))
+                    .await?;
+                (ResolvedOwner::BareReplicaSet(Box::new(rs)), Some(around))
+            }
             model::OwnerStep::Deployment { name: dname, uid } => {
                 let d = self
                     .read_deployment(ns, &dname)
