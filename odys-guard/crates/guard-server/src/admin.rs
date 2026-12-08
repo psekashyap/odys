@@ -169,7 +169,12 @@ async fn parse_body<T: DeserializeOwned>(headers: &HeaderMap, body: Body) -> Res
         if !is_json(headers) {
             return Err(ApiError::UnsupportedMediaType);
         }
-        parse_strict_json(&bytes).map_err(|e| ApiError::InvalidJson(e.to_string()))?
+        parse_strict_json(&bytes).map_err(|e| match e {
+            guard_core::request::RequestError::Invalid(problems) => {
+                ApiError::InvalidRequest(problems)
+            }
+            other => ApiError::InvalidJson(other.to_string()),
+        })?
     };
     serde_json::from_value(value).map_err(|_| {
         ApiError::InvalidRequest(vec![guard_core::request::FieldProblem::new(
