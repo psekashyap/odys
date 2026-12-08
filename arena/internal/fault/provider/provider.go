@@ -229,6 +229,12 @@ type Sample struct {
 	// TargetIdentity is the instance whose counters these are, when the
 	// target reports one (see Inspection.TargetIdentity).
 	TargetIdentity string
+	// TargetReplaced is the control plane's own account of a mutation that
+	// replaces its target instance (kubernetes.pod_crash): the instance the
+	// mutation landed on was terminated and a new instance (a new UID) took
+	// its place inside the window. It is plane evidence, independent of the
+	// traffic counts above; providers that cannot report it leave it false.
+	TargetReplaced bool
 }
 
 // Handle is the narrow provider seam. Every method is safe to call

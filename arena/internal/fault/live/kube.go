@@ -651,16 +651,69 @@ func (h *kubeHandle) resolvePod(ctx context.Context, selector string) (kubectl.P
 // qualification's own probes of ordinary traffic. Once the resolver is bound
 // to an episode a fixed target has neither, and reports that rather than a
 // count.
-func (h *kubeHandle) Sample(ctx context.Context, _ provider.MutationKey, from, to time.Time) (provider.Sample, error) {
+//
+// For a pod crash it also carries the Kubernetes plane's own account
+// (podReplaced): whether the crashed pod was terminated and replaced inside
+// the window, which needs no traffic at all.
+func (h *kubeHandle) Sample(ctx context.Context, key provider.MutationKey, from, to time.Time) (provider.Sample, error) {
 	if !to.After(from) {
 		return provider.Sample{}, fmt.Errorf("sample window must be non-empty")
 	}
-	if h.observer != nil {
-		return h.observer.sample(ctx, from, to)
-	}
-	if h.episodeMode {
+	var s provider.Sample
+	switch {
+	case h.observer != nil:
+		var err error
+		if s, err = h.observer.sample(ctx, from, to); err != nil {
+			return provider.Sample{}, err
+		}
+	case h.episodeMode:
 		return provider.Sample{}, errNoEpisodeEvidence(h.ref)
+	default:
+		s = h.ledger.sample(h.ref, from, to)
+	}
+	replaced, err := h.podReplaced(ctx, key, from, to)
+	if err != nil {
+		return provider.Sample{}, err
+	}
+	s.TargetReplaced = replaced
+
+	return s, nil
+}
+
+// podReplaced reports whether, by the Kubernetes plane, the pod crash keyed
+// by key terminated its pod and replaced it inside [from, to]: the crash was
+// applied inside the window, the crashed pod (the journal's UID) is gone or
+// terminating, and a pod with a new UID, outside the pre-crash serving set,
+// became Ready no earlier than the crash and no later than to. Kubernetes
+// dates both instants to the second, so the window's start is compared at
+// that resolution. Any other key (no journal, another operation) is false.
+func (h *kubeHandle) podReplaced(ctx context.Context, key provider.MutationKey, from, to time.Time) (bool, error) {
+	j, exists, d, err := h.read(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	if !exists || j.Op != opPodCrash || j.PodUID == "" {
+		return false, nil
+	}
+	crashAt := time.Unix(j.At, 0)
+	if crashAt.Before(from.Truncate(time.Second)) || !crashAt.Before(to) {
+		return false, nil
+	}
+	pod, found, err := h.kube.GetPod(ctx, h.t.Namespace, j.Pod)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+
+		return false, h.unreachable()
+	}
+	if found && pod.UID == j.PodUID && !pod.Terminating {
+		return false, nil
+	}
+	readyAt, ok, err := h.replacementReadyAt(ctx, d.Selector, j)
+	if err != nil || !ok {
+		return false, err
 	}
 
-	return h.ledger.sample(h.ref, from, to), nil
+	return !readyAt.After(to), nil
 }

@@ -35,6 +35,16 @@
           NEW directory: <out>/<campaign_id>/run/<ep>/CONFORMANCE.json and <out>/CONFORMANCE-RESCORE.json (recorded result
           beside the new one). Refused inside the post-seal root or the store; the recorded CONFORMANCE.json is never written.
 
+  pod-crash-effect  re-judge the F-POD-CRASH effect of every recorded episode in the store (standalone pod-crash and every
+          compound with a pod-crash member) under the effect rule of the build: OBSERVED when the Kubernetes plane shows the
+          target pod terminated and replaced (a new UID) inside the fault window, a failed call during the outage being
+          additional evidence, not a requirement. The plane record is the episode's own: the fault journal (applied_at,
+          the crashed pod's UID as target_identity, removed_at = the Ready instant of a pod with a new UID outside the
+          pre-crash serving set, as the provider dates it) and the final log-capture pod list (the crashed UID deleted,
+          a replacement pod of the same Deployment with another UID). The harness window is [applied_at, removed_at].
+          Read-only: writes only <out>/POD-CRASH-EFFECT.json.
+
+  python3 -I -B apps/odys-cli/replay_regression.py pod-crash-effect --out DIR [--store DIR]
   python3 -I -B apps/odys-cli/replay_regression.py run --out DIR [--jobs 4] [--campaign ID ...]
   python3 -I -B apps/odys-cli/replay_regression.py score --out DIR
   python3 -I -B apps/odys-cli/replay_regression.py run-live --out DIR [--jobs 6] [--campaign ID ...] [--brain-app DIR]
@@ -474,6 +484,77 @@ def cmd_conformance(a, launch=None):
     return 1 if any(r['rescored']['result'] == 'VIOLATION' for r in rows) else 0
 
 
+def _deployment(pod_name):
+    """A Deployment pod's owner name: <deployment>-<replicaset hash>-<suffix>."""
+    return pod_name.rsplit('-', 2)[0] if pod_name.count('-') >= 2 else None
+
+
+def pod_crash_effect(run_dir, ep):
+    """The F-POD-CRASH effect of one recorded episode, as recorded and under the plane rule; None without a pod crash."""
+    st = os.path.join(run_dir, 'state')
+    j = _load(os.path.join(st, 'run', 'journal', ep, 'F-POD-CRASH.json'))
+    if not j:
+        return None
+    recorded, scenario = None, None
+    try:
+        with open(os.path.join(st, 'experiment.log')) as f:
+            for line in f:
+                cols = line.rstrip('\n').split('\t')
+                if cols[:2] == ['fault', 'F-POD-CRASH'] and len(cols) >= 5:
+                    recorded = cols[4]
+                elif line.startswith('scenario:'):
+                    scenario = line.split(':', 1)[1].strip()
+    except OSError:
+        pass
+    pods = []
+    logs = os.path.join(st, 'run', 'logs', 'episodes')
+    for name in sorted(os.listdir(logs)) if os.path.isdir(logs) else ():
+        if name.endswith('-phase-final-log-capture-diagnostics.json'):
+            pods = (_load(os.path.join(logs, name)) or {}).get('pods') or []
+    uid = j.get('target_identity') if j.get('target_identity_known') else None
+    crashed = [p for p in pods if uid and p.get('uid') == uid]
+    dep = _deployment(crashed[0]['name']) if crashed else None
+    replacements = sorted(p['uid'] for p in pods if dep and p.get('uid') and p['uid'] != uid and not p.get('deleted')
+                          and _deployment(p.get('name', '')) == dep)
+    applied, removed = [_ts(j[k]) if j.get(k) else None for k in ('applied_at', 'removed_at')]
+    checks = {
+        'actuation_applied': j.get('actuation') == 'APPLIED',
+        'crashed_uid_known': bool(uid),
+        'crashed_pod_terminated': bool(crashed) and all(p.get('deleted') for p in crashed),
+        'replacement_new_uid': bool(replacements),
+        # removed_at is the provider's Ready instant of a new-UID pod outside the pre-crash set (kube.go
+        # replacementReadyAt); the harness effect window of a self-clearing pod crash closes there.
+        'replaced_inside_window': applied is not None and removed is not None and applied < removed,
+    }
+    return {'episode': ep, 'scenario': scenario, 'deployment': dep, 'crashed_uid': uid, 'replacement_uids': replacements,
+            'window': [j.get('applied_at'), j.get('removed_at')], 'checks': checks, 'recorded_effect': recorded,
+            'plane_effect': 'OBSERVED' if all(checks.values()) else 'NOT_OBSERVED'}
+
+
+def cmd_pod_crash_effect(a):
+    store, out = os.path.expanduser(a.store), os.path.expanduser(a.out)
+    runs = os.path.join(store, 'runs')
+    rows = []
+    for ep in sorted(os.listdir(runs)) if os.path.isdir(runs) else ():
+        if ep.startswith('ep-') and not ep.endswith('-lifecycle'):
+            r = pod_crash_effect(os.path.join(runs, ep), ep)
+            if r:
+                rows.append(r)
+    os.makedirs(out, exist_ok=True)
+    doc = {'schema': 'odys.replay-regression.pod-crash-effect.v1', 'store': store, 'episodes': rows,
+           'summary': {'episodes': len(rows),
+                       'recorded_observed': sum(r['recorded_effect'] == 'OBSERVED' for r in rows),
+                       'plane_observed': sum(r['plane_effect'] == 'OBSERVED' for r in rows)}}
+    with open(os.path.join(out, 'POD-CRASH-EFFECT.json'), 'w') as f:
+        json.dump(doc, f, indent=1, sort_keys=True)
+    for r in rows:
+        print('%-24s %-4s recorded %-13s plane %-12s window %s .. %s' % (
+            r['episode'], r['scenario'] or '-', r['recorded_effect'] or '-', r['plane_effect'], *r['window']))
+    print('pod-crash effect: %(episodes)d episodes, recorded OBSERVED %(recorded_observed)d, '
+          'plane rule OBSERVED %(plane_observed)d' % doc['summary'])
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='replay_regression')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -507,6 +588,9 @@ def main(argv=None):
             x.add_argument('--brain-app', default=BRAIN_APP)
             x.add_argument('--lane-root', default='~/.local/state/odys/local/live-lane')
             x.add_argument('--timeout-s', type=int, default=3600)
+    pc = sub.add_parser('pod-crash-effect')
+    pc.add_argument('--out', required=True)
+    pc.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE') or '~/odys-v1-store')
     e = sub.add_parser('live-episode')
     for k in ('--brain-app', '--lane', '--rec', '--out', '--episode'):
         e.add_argument(k, required=True)
@@ -514,7 +598,7 @@ def main(argv=None):
     if a.cmd == 'live-episode':
         return live_episode(a.brain_app, a.lane, a.rec, a.out, a.episode)
     return {'run': cmd_run, 'score': cmd_score, 'compare': cmd_compare, 'conformance': cmd_conformance,
-            'run-live': cmd_run_live, 'score-live': cmd_score_live}[a.cmd](a) or 0
+            'run-live': cmd_run_live, 'score-live': cmd_score_live, 'pod-crash-effect': cmd_pod_crash_effect}[a.cmd](a) or 0
 
 
 if __name__ == '__main__':

@@ -110,5 +110,59 @@ class LiveTruthExpectedAction(unittest.TestCase):
         self.assertEqual(self.record('F05', 'unknown-remediation', None)['expected'], [])
 
 
+class PodCrashEffect(unittest.TestCase):
+    """The plane rule over a recorded episode: the crashed UID deleted and a new-UID pod of the same Deployment Ready at
+    removed_at, inside [applied_at, removed_at] -> OBSERVED with no failed call."""
+    EP = 'ep-0000000000000000c0de'
+    CRASHED, NEW = 'de77e38c-0000-0000-0000-000000000001', '593334aa-0000-0000-0000-000000000002'
+
+    def episode(self, pods, journal=None, effect='NOT_OBSERVED'):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        st = os.path.join(d, 'runs', self.EP, 'state')
+        os.makedirs(os.path.join(st, 'run', 'journal', self.EP))
+        os.makedirs(os.path.join(st, 'run', 'logs', 'episodes'))
+        j = {'actuation': 'APPLIED', 'target_identity': self.CRASHED, 'target_identity_known': True,
+             'applied_at': '2026-12-08T04:50:40.473634654Z', 'removed_at': '2026-12-08T04:50:43Z', 'recovery': 'RECOVERED'}
+        j.update(journal or {})
+        with open(os.path.join(st, 'run', 'journal', self.EP, 'F-POD-CRASH.json'), 'w') as f:
+            json.dump(j, f)
+        with open(os.path.join(st, 'run', 'logs', 'episodes', 'episode-x-phase-final-log-capture-diagnostics.json'), 'w') as f:
+            json.dump({'pods': pods}, f)
+        with open(os.path.join(st, 'experiment.log'), 'w') as f:
+            f.write('scenario: E2\nfault\tF-POD-CRASH\tCONTROLLER_RECONCILE\tAPPLIED\t%s\tRECOVERY_NOT_OBSERVED\n' % effect)
+        return d
+
+    def judge(self, d):
+        out = os.path.join(d, 'out')
+        with open(os.devnull, 'w') as null:
+            old, sys.stdout = sys.stdout, null
+            try:
+                self.assertEqual(rr.main(['pod-crash-effect', '--store', d, '--out', out]), 0)
+            finally:
+                sys.stdout = old
+        with open(os.path.join(out, 'POD-CRASH-EFFECT.json')) as f:
+            return json.load(f)['episodes']
+
+    def test_a_replaced_pod_is_observed_without_a_failed_call(self):
+        rows = self.judge(self.episode([
+            {'name': 'svc-001-54b8f4fb56-kx52n', 'uid': self.CRASHED, 'deleted': True},
+            {'name': 'svc-001-54b8f4fb56-tk7h5', 'uid': self.NEW},
+            {'name': 'svc-002-6c9d8f7b5d-aaaaa', 'uid': 'other'}]))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['recorded_effect'], rows[0]['plane_effect']), ('NOT_OBSERVED', 'OBSERVED'))
+        self.assertEqual(rows[0]['replacement_uids'], [self.NEW])
+
+    def test_no_replacement_or_no_termination_is_not_observed(self):
+        only_crashed = [{'name': 'svc-001-54b8f4fb56-kx52n', 'uid': self.CRASHED, 'deleted': True},
+                        {'name': 'svc-002-6c9d8f7b5d-aaaaa', 'uid': 'other'}]
+        still_running = [{'name': 'svc-001-54b8f4fb56-kx52n', 'uid': self.CRASHED},
+                         {'name': 'svc-001-54b8f4fb56-tk7h5', 'uid': self.NEW}]
+        for pods, journal in ((only_crashed, None), (still_running, None),
+                              (only_crashed[:1] + still_running[1:], {'removed_at': None}),
+                              (only_crashed[:1] + still_running[1:], {'actuation': 'NOT_APPLIED'})):
+            self.assertEqual(self.judge(self.episode(pods, journal))[0]['plane_effect'], 'NOT_OBSERVED', (pods, journal))
+
+
 if __name__ == '__main__':
     unittest.main()

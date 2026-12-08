@@ -63,6 +63,12 @@ type Definition struct {
 	// AffectedSignal names the effect observation counting operations that
 	// ran while the mutation was present on the affected path.
 	AffectedSignal string
+	// ReplacementIsEffect marks an actuator whose fault is the termination of
+	// its target instance (F1): the control plane showing that instance
+	// terminated and replaced inside the window is itself the observed effect,
+	// recorded as the target_pod_replaced observation. Affected calls stay
+	// additional evidence, not a requirement.
+	ReplacementIsEffect bool
 }
 
 // Registration binds a Definition to its constructor. State is
@@ -330,9 +336,13 @@ func (a *impl) ObserveEffect(ctx context.Context, h fault.FaultHandle, w fault.O
 		return "", fault.Evidence{}, err
 	}
 
-	ev := a.evidence(fault.EvidenceEffect, h, w, countObs("exercised_ops", s.Exercised), countObs(a.def.AffectedSignal, s.Affected))
+	obs := []fault.Observation{countObs("exercised_ops", s.Exercised), countObs(a.def.AffectedSignal, s.Affected)}
+	if a.def.ReplacementIsEffect {
+		obs = append(obs, boolObs(SignalTargetPodReplaced, s.TargetReplaced))
+	}
+	ev := a.evidence(fault.EvidenceEffect, h, w, obs...)
 	ev.TargetIdentity = s.TargetIdentity
-	if s.Affected > 0 {
+	if s.Affected > 0 || (a.def.ReplacementIsEffect && s.TargetReplaced) {
 		return episode.EffectObserved, ev, nil
 	}
 
