@@ -1,7 +1,6 @@
 # ODYS Guard policy
 
-Status: design, checkpoint (a). No implementation exists yet, so the present tense in this document means
-"is designed to". This document defines the policy file: every key, its default, its allowed range, and
+Status: v0.1 as built. Items marked v0.2 are not built. This document defines the policy file: every key, its default, its allowed range, and
 what Guard does with it.
 
 The policy is one YAML file. Guard validates it when it loads and refuses to run with a policy it does not
@@ -30,17 +29,24 @@ Contents
 18. [The envelope: limits a policy cannot loosen](#18-the-envelope-limits-a-policy-cannot-loosen)
 19. [Loading, validation, reload](#19-loading-validation-reload)
 20. [Evaluation order](#20-evaluation-order)
+21. [Experimental features](#21-experimental-features)
 
 ---
 
 ## 1. Principles
 
 - **Deny by default.** An action, namespace or requester the policy does not name is refused.
-- **Safe with no configuration.** The defaults below are the shipped policy. They are chosen so that a
+- **Safe with no configuration.** The defaults below are the built-in policy. They are chosen so that a
   first install can do no harm: no requester is listed, no namespace is allowed, destructive actions need
-  a human, every mutating action needs evidence.
+  a human, every mutating action needs evidence. The Helm chart's default policy differs in one way: it
+  sets `actions.cordon.tier` and `actions.uncordon.tier` to `deny` (section 21).
 - **Closed schema.** An unknown key at any depth is an error, and so is a duplicate key. A typo must never
   turn a limit off silently.
+- **Plain YAML only.** The file is one YAML document of at most 1 MiB, nested at most 32 deep. Anchors,
+  aliases, merge keys (`<<`) and application tags (`!foo`) are refused, and so are non-finite numbers.
+  Only `true` and `false` are booleans: `yes`, `no`, `on` and `off` are strings and are refused where a
+  boolean is expected. A `null` value for a key that has a default is refused: leave the key out to use
+  its default.
 - **An envelope the policy cannot leave.** A small set of limits is compiled into Guard (section 18). A
   policy can tighten them and cannot loosen them. Whoever can edit the policy still cannot make a
   rollback automatic or point Guard at `kube-system`.
@@ -64,10 +70,12 @@ requesters:
 ```
 
 With it, `agent:claude-code` can restart a workload or evict a pod in `shop` without approval when the
-target is actually unhealthy, and scale up within bounds. A scale that lowers the replica count, a
-rollback or a node cordon waits for an operator; an uncordon of a node Guard itself cordoned does not. A
-database connection purge needs an instance registered under `databases` and then waits for an operator
-too. Everything else is denied.
+target is actually unhealthy, and scale up within bounds. A scale that lowers the replica count or a
+rollback waits for an operator. `cordon`, `uncordon` and `terminate_db_connections` are refused as not
+available (`detail.reason: not_implemented`, section 21) until `experimental.cordon` or
+`experimental.terminate_db_connections` is set. With the switch on, a node cordon waits for an
+operator and an uncordon of a node Guard itself cordoned does not; a database connection purge needs an
+instance registered under `databases` and then waits for an operator too. Everything else is denied.
 
 ## 3. Full schema with defaults
 
@@ -168,7 +176,8 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #   tls: require                # require (default) | disable. require verifies the server certificate chain
 #                               # against the CA file mounted beside the credentials
 #                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
-#                               # require and no CA file or no server_name is refused at load. disable must
+#                               # require and no server_name is refused at load, and Guard refuses to start
+#                               # when the CA file is missing. disable must
 #                               # be written explicitly and logs a warning at load (for a plain-text
 #                               # in-cluster instance)
 #   server_name: orders-postgres.shop.svc   # the name the server certificate must carry; required with
@@ -481,6 +490,16 @@ A freeze is a time window in which matching mutating actions do not run.
 - `namespaces`, `actions`: what the freeze covers; `["*"]` by default.
 - `during`: `block` (default) or `require_approval`.
 
+Rules checked at load:
+
+- A freeze has either `weekly` or `from` and `to`, never both and never neither. With `from`/`to`, both
+  are required and `to` must be later than `from`.
+- `weekly.days` must not be empty or repeat a day. Times are `"HH:MM"`; `24:00` is accepted for `to`
+  only. `to` must be later than `from` on the same day, so a window that crosses midnight is written as
+  two freezes. The `timezone` must be in the time zone data compiled into Guard.
+- `actions` must not name the read actions `status` or `list_pending`: a freeze applies to mutating
+  actions only.
+- Freeze `name`s are unique.
 An operator can also start a freeze at run time with `guard freeze --for 2h -m "reason"` and end it with
 `guard unfreeze`. Run-time freezes are recorded in the audit log and survive restarts.
 
@@ -765,7 +784,7 @@ delete a pod other than through an eviction.
 | `actions.terminate_db_connections.tier` | `approval` or `deny` | Kills client sessions. |
 | `actions.status.tier`, `actions.list_pending.tier` | `auto` or `deny` | Reads have nothing to approve. |
 | `namespaces.allow` | must not contain `kube-system`, `kube-public`, `kube-node-lease` or Guard's namespace | Guard must not operate on the control plane or on itself. |
-| `nodes.allow_control_plane` | `true` additionally requires `actions.cordon.tier: approval` | |
+| `nodes.allow_control_plane` | `true` additionally requires `actions.cordon.tier: approval` or `deny` (not `auto`) | |
 | `approvals.ttl` | 1m to 24h | An approval must not stay usable indefinitely. |
 | `approvals.max_pending_*` | 1 to 1000 | |
 | `evidence.max_age` | 30s to 1h | |
@@ -779,14 +798,18 @@ delete a pod other than through an eviction.
 | `mode` | flags and requests can only make it stricter | |
 
 The envelope is deliberately small. It holds the rules that, if loosened, would make Guard's name untrue;
-everything else is yours to set.
+everything else is yours to set, within the validation rules of section 19.
 
 ## 19. Loading, validation, reload
 
-- `guard policy validate <file>` checks a policy and prints every problem with its path, for example
-  `actions.scale.bounds.max_replica: unknown key (did you mean max_replicas?)`. It exits non-zero on any
-  problem. Run it in CI for the repository that holds your policy.
-- `guard policy show --effective` prints the policy with every default filled in.
+- `guard policy validate <file> [--guard-namespace <ns>]` checks a policy and prints every problem with
+  its path, for example `actions.scale.bounds.max_replica: unknown key (did you mean max_replicas?)`. It
+  exits non-zero on any problem. Run it in CI for the repository that holds your policy. The
+  protected-namespace check needs Guard's own namespace, which defaults to `odys-guard`: when Guard is
+  installed elsewhere, pass the release namespace, or a policy that lists it passes validation and is
+  then refused when Guard starts.
+- `guard policy show --effective` prints the policy as JSON with every default filled in, except that the
+  `experimental` block is left out when every switch has its default.
 - `guard policy explain --action scale --namespace shop --requester agent:x` prints the effective limits
   for one case and which key each comes from.
 - At start-up an invalid policy file is a configuration error: Guard exits non-zero, visibly. It does not
@@ -799,12 +822,27 @@ everything else is yours to set.
   policy exits at start (above), so run `guard policy validate` before the upgrade. "Reload" elsewhere in
   this document means such a start with a changed policy.
 - A `policy_loaded` record is written at every start. It carries the effective policy in canonical form
-  with its SHA-256 (the policy holds no secrets, section 5), so replay and `guard audit conform` judge
-  each record under the policy in force at its sequence number (DESIGN.md section 7).
+  with its SHA-256 (the policy holds no secrets, section 5), so replay (and, in v0.2, `guard audit
+  conform`) judges each record under the policy in force at its sequence number (DESIGN.md section 7).
 - Every decision record carries the SHA-256 of the policy it was made under. An action approved under one
   policy and executed after a policy change is evaluated again under the new one (stage 6 in section 20).
 - Guard has no permission to write its own policy. In a cluster the policy is a ConfigMap that Guard's
   ServiceAccount can read through its volume mount and cannot modify.
+
+Validation rules outside the envelope. Load also refuses:
+
+- `metadata.name` and freeze names that are not 1 to 253 letters, digits, `.`, `-` and `_`;
+  `stop.configmap` that is not a valid ConfigMap name.
+- Requesters: an `id` listed twice; a requester `namespaces` entry that is not in `namespaces.allow`.
+- Every selector (`namespaces`, `actions` and the like): an empty list, `"*"` together with other
+  entries, an unknown name, or a name listed twice.
+- `blast_radius.window` shorter than `1m`; `blast_radius.max_targets_per_namespace`,
+  `blast_radius.max_pods_per_namespace` and `nodes.max_cordoned` below 1; a negative
+  `nodes.min_schedulable`.
+- `databases[]`: `port` outside 1 to 65535; `saturation_percent` outside 1 to 100; `max_terminate`
+  below 1; a `namespace` that is not in `namespaces.allow`; a `name` or `credentials` that is not a DNS
+  label; a `name` or a namespace and pod listed twice; `server_name` missing with `tls: require` or set
+  with `tls: disable`; `protected_users` entries that are not 1 to 63 characters or repeat.
 
 ## 20. Evaluation order
 
@@ -869,5 +907,17 @@ refuses the action as if this build did not have it (`action_not_permitted` or `
 
 A switch only opens the gate: the tier, the policy's `kinds` lists and every other check still
 apply. A compensation is never refused because a switch was turned off after its original action
-ran. The switches are part of the policy, so they are recorded in `policy_loaded` and replayed with
-it. Which features are still experimental in this release is listed in the README.
+ran. The switches are part of the policy. `policy_loaded` records the `experimental` block only when a
+switch differs from its default; a record without it means the defaults of the Guard that replays it.
+Which features are still experimental in this release is listed in the README.
+
+In a Helm install, three more things apply:
+
+- The chart's default policy sets `actions.cordon.tier: deny` and `actions.uncordon.tier: deny`, and
+  Helm merges your `policy:` values into it. Turning cordon on therefore takes
+  `policy.experimental.cordon: true` and a tier other than `deny` for `cordon`, `uncordon` or both (for
+  example `approval` and `auto`, the built-in tiers). The chart adds `patch` on nodes to Guard's
+  ClusterRole only under the same condition.
+- Node actions are in scope only for a requester whose `namespaces` is `["*"]` (section 5).
+- `terminate_db_connections` also needs a `databases` entry and, for its `credentials` name, an entry in
+  the chart's `databaseCredentials`; without it the chart fails to render.

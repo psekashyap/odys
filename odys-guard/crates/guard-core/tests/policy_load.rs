@@ -122,6 +122,11 @@ fn minimal_policy_takes_the_safe_defaults() {
     assert_eq!(p.tier(ActionName::Rollback), Tier::Approval);
     assert_eq!(p.tier(ActionName::Cordon), Tier::Approval);
     assert_eq!(p.tier(ActionName::TerminateDbConnections), Tier::Approval);
+    // ... but node actions and terminate_db_connections stay refused until their switch is on.
+    assert_eq!(p.experimental, Experimental::default());
+    assert!(p.experimental.statefulset_daemonset);
+    assert!(!p.experimental.cordon);
+    assert!(!p.experimental.terminate_db_connections);
     assert!(p.actions.uncordon.only_guard_cordoned);
     assert_eq!(p.actions.restart.when_healthy, BlockOrApproval::Block);
     assert_eq!(p.actions.delete_pod.when_healthy, BlockOrApproval::Block);

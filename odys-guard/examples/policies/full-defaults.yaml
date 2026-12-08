@@ -94,7 +94,8 @@ databases: []                   # PostgreSQL instances terminate_db_connections 
 #   tls: require                # require (default) | disable. require verifies the server certificate chain
 #                               # against the CA file mounted beside the credentials
 #                               # (/etc/guard/db/orders/ca.crt) and the name in server_name; an entry with
-#                               # require and no CA file or no server_name is refused at load. disable must
+#                               # require and no server_name is refused at load, and Guard refuses to start
+#                               # when the CA file is missing. disable must
 #                               # be written explicitly and logs a warning at load (for a plain-text
 #                               # in-cluster instance)
 #   server_name: orders-postgres.shop.svc   # the name the server certificate must carry; required with
