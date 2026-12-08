@@ -331,8 +331,8 @@ the buckets and records the mode floor. A `read` creates a closed entry with sta
 - `rejudge_worsened` for a compensation still inside its deadline.
 
 **Invariants checked by the property tests** (`tests/kernel_props.rs`; random sequences of requests,
-decisions, forged decision records, failed anchor writes, STOP, freezes, policy reloads, outcomes,
-compensations and time):
+decisions, forged decision records, failed anchor writes, STOP, freezes, policy changes (a new
+`policy_loaded`, as at a restart with a changed policy), outcomes, compensations and time):
 
 1. Replaying the log reproduces the live state.
 2. No approval is used twice, and no action starts twice.
@@ -469,7 +469,8 @@ Step by step:
    precondition. The one-open-action rule ignores the action itself, and the pending limits are not
    applied again. An approval covers every `require_approval` result of this evaluation, whichever rule
    raises it; `block` and `deny` results still close the action. An automatic action whose result here
-   is `require_approval` (a freeze with `during: require_approval` began, a reload raised the tier) is
+   is `require_approval` (a freeze with `during: require_approval` began, a policy change raised the tier;
+   in v0.1 that is a restart with the new policy, POLICY.md section 19) is
    closed `blocked` with `approval_now_required` and never opens an approval by itself; the agent may
    submit again. The `execution_started` record carries the approval reference, the debits and the
    exact mutation Guard is about to send. If any check fails, a `decision` record closes the action
@@ -569,7 +570,7 @@ and Guard's version. A new file begins by chaining from the last record of the p
 | `startup`, `recovered` | Guard starts; start-up recovery finished (it names any torn final line it moved aside; the actions it closed get their own records, section 11). |
 | `unconfirmed` | Names the sequence number of one record of an anchored type that the anchor did not confirm and that was therefore void: its anchor write failed, or start-up found it after the anchored sequence number. That record never grants anything, also after the anchor has moved past it (below). |
 | `state_reset` | An operator ran `guard audit accept-loss` in recovery mode. Names what was lost: the anchor the log did not contain, or the first bad sequence number, and the sequence number the anchor named when recovery began (below). Anchored. |
-| `policy_loaded`, `policy_rejected` | A policy is accepted or refused. `policy_loaded` is written at every start and at every accepted reload and carries the effective policy in canonical form with its SHA-256 (the policy holds no secrets, POLICY.md section 5). |
+| `policy_loaded`, `policy_rejected` | A policy is accepted or refused. `policy_loaded` is written at every start and carries the effective policy in canonical form with its SHA-256 (the policy holds no secrets, POLICY.md section 5). v0.1 reads the policy at start only and exits on an invalid one, so it never writes `policy_rejected`; the type is reserved for the reload of v0.2 (POLICY.md section 19). |
 | `request_received` | A request passed admission. Carries the full request, after redaction (below). |
 | `request_rejected` | A request failed admission with an identifiable principal. Carries a digest, not the body. |
 | `decision` | An evaluation finished: at submit, at a commit that blocks, or at recovery (an interrupted evaluation, a start that was not anchored, an action voided by a `state_reset`; section 11). Carries the decision, reasons, mode, and snapshot digest. |

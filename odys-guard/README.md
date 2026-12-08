@@ -97,11 +97,11 @@ on the admin listener where operators approve.
 | feature | status | how to turn it on |
 |---|---|---|
 | restart, scale, rollback, delete_pod, status of Deployments | on | |
-| restart, scale and delete_pod of StatefulSets and DaemonSets | on | `experimental.statefulset_daemonset` (default `true`) |
+| restart and delete_pod of StatefulSets and DaemonSets; scale of StatefulSets | on | `experimental.statefulset_daemonset` (default `true`) |
 | approvals in the `guard` CLI and the local approval page (`guard ui`) | on | |
 | outcome verdicts; scale back and roll forward on `worsened` | on | |
 | in-cluster audit anchor (ConfigMap `guard-anchor`), recovery mode | on | chart `server.auditAnchor: configmap` (default) |
-| admission policy `guard-stop` | on, always denies | |
+| admission policy `guard-stop` | on: while STOP is set, the API server refuses Guard's own writes (its binding is always `[Deny]`) | |
 | admission policies `guard-workloads`, `guard-namespaces` | installed, observe only (`[Warn, Audit]`) | chart `admission.validationActions: [Deny]` after a soak |
 | admission policy `guard-nodes` | off | chart `admission.nodes.enabled: true` |
 | agent authentication with Kubernetes ServiceAccount tokens | off | chart `server.serviceAccountAuth.enabled: true` |
