@@ -4,14 +4,21 @@
 //! Stage 3 (STOP, freezes, one open action, cooldowns, budgets) and the windowed blast-radius limits
 //! need state the kernel holds, and live in `kernel`.
 
-use crate::action::{ActionName, TargetKey};
+mod evidence;
+mod live;
+mod plan;
+mod rules;
+mod stage2;
+
+use crate::action::{ActionName, Target, TargetKey, TargetKind};
 use crate::mutation::Mutation;
 use crate::policy::Policy;
-use crate::reason::Reason;
+use crate::reason::{Reason, ReasonCode};
 use crate::request::{Evidence, Params, ValidatedRequest};
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Snapshot, SnapshotResult, TargetState};
 use guard_audit::UnixMillis;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 /// What one stage found. `deny` reasons make the status `denied`, `block` reasons `blocked`; when a stage
 /// finds both the status is `denied` (POLICY.md section 20). `approval` holds the `approval_required`
@@ -69,20 +76,22 @@ pub struct Pins {
 /// Stage 2: known action, tier `deny`, kind, namespace (allow-list, protected), requester scope, params
 /// and the bounds that need no cluster state, evidence presence and schema. All refusals are `denied`.
 /// Raises to approval: `always_require_approval`, tier `approval`.
+///
+/// Every stage-2 reason is reported, not only the first. Nothing here reads free text: `reason`,
+/// `labels`, `decision_ref` and the evidence's contents other than its classification are never looked at.
 pub fn static_checks(policy: &Policy, req: &ValidatedRequest, guard_namespace: &str) -> Findings {
-    let _ = (policy, req, guard_namespace);
-    unimplemented!("lane checks: stage 2")
+    stage2::static_checks(policy, req, guard_namespace)
 }
 
 /// Evidence freshness, judged once at submit against `received_at`: `evidence_stale`,
-/// `evidence_from_future`.
+/// `evidence_from_future`. At most one reason of each code; `detail.fields` lists the timestamps that
+/// failed by their JSON Pointer.
 pub fn evidence_freshness(
     policy: &Policy,
     evidence: &Evidence,
     received_at: UnixMillis,
 ) -> Vec<Reason> {
-    let _ = (policy, evidence, received_at);
-    unimplemented!("lane checks: freshness")
+    evidence::freshness(policy, evidence, received_at)
 }
 
 /// Stage 4 for one known mutating action: namespace and target existence, health, paused, rollout
@@ -90,6 +99,11 @@ pub fn evidence_freshness(
 /// per-action blast radius (`max_pods`), evidence consistency (with `on_contradiction`), node rules,
 /// database registration. `at_commit` changes nothing in the rules themselves; it is recorded in
 /// messages only.
+///
+/// Anything Guard cannot read or rely on is `precondition_unknown`. The node and database actions and
+/// the StatefulSet and DaemonSet kinds are refused here until their Phase 2 lanes land
+/// (DESIGN.md section 16.1). The windowed limits (`max_percent_of_owner`, the per-namespace blast
+/// radius) are the kernel's; [`owner_disruption_limit`] is the arithmetic it shares with this stage.
 pub fn live_checks(
     policy: &Policy,
     action: ActionName,
@@ -98,8 +112,79 @@ pub fn live_checks(
     snapshot: &Snapshot,
     now: UnixMillis,
 ) -> (Findings, LiveFacts) {
-    let _ = (policy, action, params, evidence, snapshot, now);
-    unimplemented!("lane checks: stage 4")
+    live::live_checks(policy, action, params, evidence, snapshot, now)
+}
+
+/// [`live_checks`] over what the reader returned for `target`: an incomplete snapshot, or one that
+/// describes another object than `target`, is `precondition_unknown` and nothing else is judged.
+pub fn live_checks_result(
+    policy: &Policy,
+    target: &Target,
+    action: ActionName,
+    params: &Params,
+    evidence: Option<&Evidence>,
+    snapshot: &SnapshotResult,
+    now: UnixMillis,
+) -> (Findings, LiveFacts) {
+    match snapshot {
+        SnapshotResult::Incomplete { .. } => {
+            let mut f = Findings::default();
+            f.block.push(
+                Reason::new(
+                    ReasonCode::PreconditionUnknown,
+                    "Guard could not read the live state it needs",
+                )
+                .detail(json!({ "reason": "snapshot_incomplete" })),
+            );
+            (f, LiveFacts::default())
+        }
+        SnapshotResult::Complete { snapshot } if !describes(snapshot, target) => {
+            let mut f = Findings::default();
+            f.block.push(
+                Reason::new(
+                    ReasonCode::PreconditionUnknown,
+                    "the snapshot does not describe the requested target",
+                )
+                .detail(json!({ "reason": "snapshot_mismatch" })),
+            );
+            (f, LiveFacts::default())
+        }
+        SnapshotResult::Complete { snapshot } => {
+            live_checks(policy, action, params, evidence, snapshot, now)
+        }
+    }
+}
+
+/// Whether a snapshot is about `target` (a missing target is about anything: it refuses anyway).
+fn describes(snapshot: &Snapshot, target: &Target) -> bool {
+    let ns = target.namespace.as_deref();
+    match &snapshot.target {
+        TargetState::Missing => true,
+        TargetState::Workload(w) => {
+            w.kind == target.kind && Some(w.namespace.as_str()) == ns && w.name == target.name
+        }
+        TargetState::Pod(p) => {
+            target.kind == TargetKind::Pod
+                && Some(p.namespace.as_str()) == ns
+                && p.name == target.name
+        }
+        TargetState::Node(n) => {
+            target.kind == TargetKind::Node && ns.is_none() && n.name == target.name
+        }
+    }
+}
+
+/// The most pods of one workload `max_percent_of_owner` lets Guard disrupt inside the window: the
+/// share of the owner's replicas, rounded up (POLICY.md section 3).
+pub fn owner_disruption_limit(owner_replicas: i64, percent: i64) -> i64 {
+    ceil_percent(owner_replicas, percent)
+}
+
+/// `ceil(n * percent / 100)` without overflow; zero for negative inputs.
+pub(crate) fn ceil_percent(n: i64, percent: i64) -> i64 {
+    let n = i128::from(n.max(0));
+    let p = i128::from(percent.max(0));
+    i64::try_from((n * p + 99) / 100).unwrap_or(i64::MAX)
 }
 
 /// Compare the pins recorded at approval with the ones read at commit.
@@ -117,17 +202,31 @@ pub fn plan_mutation(
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    let _ = (policy, action, params, snapshot, now, action_id);
-    unimplemented!("lane checks: mutation plan")
+    plan::plan_mutation(policy, action, params, snapshot, now, action_id)
 }
 
 /// The mutation of a compensation: scale back to `from`, roll forward to the revision left, uncordon.
+///
+/// Checks the pins on what Guard left behind (`target_changed` otherwise). A mutation with no
+/// compensation (restart, eviction, uncordon, database) is refused; see [`has_compensation`].
 pub fn plan_compensation(
     original: &Mutation,
     snapshot: &Snapshot,
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    let _ = (original, snapshot, now, action_id);
-    unimplemented!("lane checks: compensation plan")
+    plan::plan_compensation(original, snapshot, now, action_id)
+}
+
+/// Whether DESIGN.md section 10 defines a compensation for this mutation: scale, rollback and cordon.
+pub fn has_compensation(m: &Mutation) -> bool {
+    matches!(
+        m,
+        Mutation::Scale { .. }
+            | Mutation::Rollback { .. }
+            | Mutation::SetUnschedulable {
+                unschedulable: true,
+                ..
+            }
+    )
 }

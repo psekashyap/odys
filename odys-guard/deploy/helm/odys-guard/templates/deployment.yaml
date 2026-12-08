@@ -1,0 +1,203 @@
+{{- $fullname := include "odys-guard.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  # One replica, one writer of the audit log (DESIGN.md section 1). Not a value.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "odys-guard.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "odys-guard.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # A changed policy is reloaded from the volume; a changed server configuration needs a restart.
+        checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "odys-guard.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: guard
+          image: {{ include "odys-guard.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --config=/etc/guard/config/server.yaml
+            {{- if .Values.server.strictRbac }}
+            - --strict-rbac
+            {{- end }}
+            {{- with .Values.server.modeOverride }}
+            - --mode={{ . }}
+            {{- end }}
+          env:
+            - name: RUST_LOG
+              value: {{ .Values.server.logLevel | quote }}
+          ports:
+            - name: agent
+              containerPort: {{ .Values.server.agentPort }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: agent
+              {{- if .Values.server.agentTls.existingSecret }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: 10
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: agent
+              {{- if .Values.server.agentTls.existingSecret }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/odys-guard
+            - name: config
+              mountPath: /etc/guard/config
+              readOnly: true
+            - name: policy
+              mountPath: /etc/guard/policy
+              readOnly: true
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.tokens.existingSecret }}
+            - name: tokens
+              mountPath: /etc/guard/tokens
+              readOnly: true
+            {{- end }}
+            {{- if .Values.server.agentTls.existingSecret }}
+            - name: tls
+              mountPath: /etc/guard/tls
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.server.notifier.url .Values.server.notifier.signingSecret.existingSecret }}
+            - name: notifier
+              mountPath: /etc/guard/notifier
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-audit
+        - name: config
+          configMap:
+            name: {{ $fullname }}-config
+        - name: policy
+          configMap:
+            name: {{ $fullname }}-policy
+        # The one Kubernetes credential in the pod: Guard's own ServiceAccount token, projected with a
+        # short lifetime and rotated by the kubelet (SECURITY.md section 4).
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.namespace
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        {{- if .Values.tokens.existingSecret }}
+        - name: tokens
+          secret:
+            secretName: {{ .Values.tokens.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.tokens.agentsKey }}
+                path: agents
+              - key: {{ .Values.tokens.operatorsKey }}
+                path: operators
+        {{- end }}
+        {{- if .Values.server.agentTls.existingSecret }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.server.agentTls.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- end }}
+        {{- if and .Values.server.notifier.url .Values.server.notifier.signingSecret.existingSecret }}
+        - name: notifier
+          secret:
+            secretName: {{ .Values.server.notifier.signingSecret.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.server.notifier.signingSecret.key }}
+                path: signing-secret
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,107 @@
+{{- if .Values.admission.enabled }}
+{{- /*
+guard-workloads.guard.odys.dev (policy 1 of SECURITY.md section 6.2; DESIGN.md section 12.5).
+In namespaces labelled guard.odys.dev/protected: "true", a caller that is not exempt cannot create, update
+or delete workloads or their scale subresources, delete pods, or (with matchExec) exec, attach,
+port-forward or add ephemeral containers. Subresources are listed by name: "*" does not match them.
+The exemption list is exact (SECURITY.md section 6.2), never "everything in kube-system".
+*/ -}}
+{{- $controllers := list "deployment-controller" "replicaset-controller" "statefulset-controller" "daemon-set-controller" "job-controller" "cronjob-controller" "horizontal-pod-autoscaler" "generic-garbage-collector" "namespace-controller" "node-controller" "pod-garbage-collector" -}}
+{{- $users := list (include "odys-guard.serviceAccountUser" .) "system:kube-controller-manager" "system:kube-scheduler" -}}
+{{- range $c := $controllers -}}
+{{- $users = append $users (printf "system:serviceaccount:kube-system:%s" $c) -}}
+{{- end -}}
+{{- $users = concat $users .Values.admission.exempt.users | uniq -}}
+{{- $groups := concat (list "system:nodes") .Values.admission.exempt.groups | uniq -}}
+{{- range $g := $groups -}}
+{{- if has $g (list "system:authenticated" "system:unauthenticated" "system:serviceaccounts") -}}
+{{- fail (printf "admission.exempt.groups: %q would exempt far more than one identity; name the identities instead" $g) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: guard-workloads.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources:
+          - deployments
+          - statefulsets
+          - daemonsets
+          - replicasets
+          - deployments/scale
+          - statefulsets/scale
+          - replicasets/scale
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["DELETE"]
+        resources: ["pods"]
+        scope: Namespaced
+      {{- if .Values.admission.matchExec }}
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["CONNECT"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+        scope: Namespaced
+      {{- end }}
+      {{- if .Values.admission.matchEvictions }}
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["CREATE"]
+        resources: ["pods/eviction"]
+        scope: Namespaced
+      {{- end }}
+      {{- range .Values.admission.extraResources }}
+      - {{- toYaml (set (deepCopy .) "scope" "Namespaced") | nindent 8 }}
+      {{- end }}
+  matchConditions:
+    # The policy applies only to callers that are not exempt. Usernames are compared exactly.
+    - name: caller-not-exempt
+      expression: |-
+        !(request.userInfo.username in [
+        {{- range $i, $u := $users }}
+          {{ toJson $u }}{{ if lt (add1 $i) (len $users) }},{{ end }}
+        {{- end }}
+        ]) &&
+        !(has(request.userInfo.groups) && request.userInfo.groups.exists(g, g in [
+        {{- range $i, $g := $groups }}
+          {{ toJson $g }}{{ if lt (add1 $i) (len $groups) }},{{ end }}
+        {{- end }}
+        ]))
+  validations:
+    - expression: "false"
+      reason: Forbidden
+      messageExpression: >-
+        'guard-workloads.guard.odys.dev: ' + request.userInfo.username + ' may not ' +
+        request.operation + ' ' + request.resource.resource +
+        (has(request.subResource) && request.subResource != '' ? '/' + request.subResource : '') +
+        ' in protected namespace ' + request.namespace + '; changes here go through ODYS Guard'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: guard-workloads.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  policyName: guard-workloads.guard.odys.dev
+  # [Warn, Audit] observes; [Deny] enforces (SECURITY.md section 6.2, "Rollout").
+  validationActions: [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        guard.odys.dev/protected: "true"
+{{- end }}

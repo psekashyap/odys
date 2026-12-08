@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 guard-core.workspace = true
 guard-audit.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -21,6 +21,8 @@ kube.workspace = true
 k8s-openapi.workspace = true
 tracing.workspace = true
 futures.workspace = true
+http.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
