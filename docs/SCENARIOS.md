@@ -1,9 +1,37 @@
 # Scenarios: execution and remediation capability
 
-ODYS has 14 fault scenarios: nine single-fault families and five compounds of two faults. This page states, for each
-one, whether it can be executed from this repository and what remediation capability exists for it. Both tables were
-established by reading the source; **no scenario was executed to produce them**, and the tables say so where it
-matters. The ids are stable identifiers; `./odys scenarios` lists them.
+ODYS has 14 fault scenarios: nine single faults and five compounds of two faults. This page names them, then states,
+for each one, whether it can be executed from this repository and what remediation capability exists for it. The tables
+below the first were established by reading the source; **no scenario was executed to produce them**, and the tables
+say so where it matters.
+
+## The 14 scenarios
+
+Each scenario has a plain name, after what it does. `./odys scenarios` lists them and `./odys run <NAME>` runs one.
+The alias is the scenario's short code: `./odys run` accepts it too, and it is the identity every record keeps (the
+campaign record, the seed, the sealed evidence and the evaluator's scorecards name the code, never the name). The
+names are kept in one table, `factory/scenario_names.py`, which `odys` and Mission Control translate through.
+
+| Name | Alias | What it injects | Expected remediation | Remediation tier |
+|---|---|---|---|---|
+| `pod-crash` | `F01` | crashes one pod of a service; its workload controller starts a new one | none by ODYS: the platform restarts the pod; the Brain escalates to a person | escalation only |
+| `service-latency` | `F02` | adds latency to the answers of one service | restart the workload | recommendation (LOW risk) |
+| `service-errors` | `F03` | makes one service answer part of its requests with errors | restart the workload | recommendation (LOW risk) |
+| `postgres-lock-contention` | `F04` | holds row locks in PostgreSQL so the queries of its callers wait | none: no application action restores a datastore; the Brain escalates | escalation only |
+| `redis-latency` | `F05` | slows the answers of a Redis cache | none: the Brain escalates | escalation only |
+| `bad-deploy` | `F06` | rolls a faulty image out to one deployment | roll back to the previous revision | needs human approval (HIGH risk) |
+| `kafka-consumer-lag` | `F07` | slows a Kafka consumer so that its lag grows | scale the consumers by one | recommendation (LOW risk) |
+| `rabbitmq-consumer-lag` | `F08` | slows a RabbitMQ consumer so that its queue grows | scale the consumers by one | recommendation (LOW risk) |
+| `object-store-latency` | `F09` | slows the answers of the MinIO object store | none: the Brain escalates | escalation only |
+| `chained-latency-pod-crash` | `DC-1v2` | latency on a calling service, then a pod crash of its direct synchronous callee (one causal chain) | one action per decision: restart for the latency, escalation for the crash | recommendation (LOW risk) |
+| `chained-errors-pod-crash` | `DC-2v2` | errors on a calling service, then a pod crash of a direct callee (one causal chain) | one action per decision: restart for the errors, escalation for the crash | recommendation (LOW risk) |
+| `errors-plus-bad-deploy` | `IC-1` | errors on one service and a faulty rollout on an unrelated service (two independent branches) | one action per decision: restart for the errors, or a rollback (with approval) for the bad deploy | recommendation; the rollback needs human approval (HIGH risk) |
+| `errors-plus-pod-crash` | `IC-2v2` | errors on one service and a pod crash on an unrelated service (independent) | one action per decision: restart for the errors, escalation for the crash | recommendation (LOW risk) |
+| `chained-kafka-lag-pod-crash` | `QW-1v2` | a Kafka consumer slowdown, then a pod crash of that same consumer | one action per decision: scale the consumers for the lag, escalation for the crash | recommendation (LOW risk) |
+
+The remediation tier is what governance would ask of the Brain's action: a LOW-risk recommendation needs no approval,
+a HIGH-risk action needs one, and escalation only means no application action is defined (a person is paged). A
+compound gets one action per decision, for whichever of its two faults the Brain's leading hypothesis names.
 
 ## Status values
 
@@ -18,50 +46,50 @@ matters. The ids are stable identifiers; `./odys scenarios` lists them.
 ## Execution from this repository, on the local profile
 
 **0 of 14 are `RUNNABLE_AND_VERIFIED`: none has been run on a real cluster from this repository.** `./odys run
-<SCENARIO>|--all` hands every one of the 14 to the Factory's own runner on a cluster that `./odys up` created
+<NAME>|--all` hands every one of the 14 to the Factory's own runner on a cluster that `./odys up` created
 ([QUICKSTART.md](QUICKSTART.md#odys-run)); there is no approval record, release binding, lift or opt-in to write first. In the
 offline tests, with the episode runner and the cluster replaced, each scenario reaches the runner
 (`factory/tests/test_odys_spine.py`, `test_local_env.py`).
 
-| Id | Fault | Actuator | World needs | Before the episode | Status |
+| Name | Fault | Actuator | World needs | Before the episode | Status |
 |---|---|---|---|---|---|
-| F01 | pod crash and restart | `F-POD-CRASH` | - | - | `IMPLEMENTED_NOT_TESTED` |
-| F02 | service latency | `F-SERVICE-LATENCY` | - | the pre-injection gate (below) | `IMPLEMENTED_NOT_TESTED` |
-| F03 | application error rate | `F-ERROR-RATE` | - | - | `IMPLEMENTED_NOT_TESTED` |
-| F04 | database lock contention | `F-PG-LOCK-CONTENTION` | PostgreSQL | the bounded-lock rule | `IMPLEMENTED_NOT_TESTED` |
-| F05 | Redis latency | `F-REDIS-LATENCY` | Redis | - | `IMPLEMENTED_NOT_TESTED` |
-| F06 | bad deployment | `F-BAD-DEPLOY` | the faulty image on every node | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
-| F07 | Kafka consumer slowdown | `F-KAFKA-CONSUMER-SLOWDOWN` | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
-| F08 | RabbitMQ consumer slowdown | `F-RABBIT-CONSUMER-SLOWDOWN` | RabbitMQ | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
-| F09 | object-storage latency | `F-MINIO-LATENCY` | MinIO | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
-| DC-1v2 | latency, then pod crash | F02 then F01 | - | the pre-injection gate | `IMPLEMENTED_NOT_TESTED` (rare worlds, below) |
-| DC-2v2 | error rate, then pod crash | F03 then F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
-| IC-1 | error rate and bad deployment, unrelated services | F03 and F06 | the faulty image | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
-| IC-2v2 | error rate and pod crash, unrelated services | F03 and F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
-| QW-1v2 | Kafka consumer slowdown, then pod crash | F07 then F01 | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
+| `pod-crash` | pod crash and restart | `F-POD-CRASH` | - | - | `IMPLEMENTED_NOT_TESTED` |
+| `service-latency` | service latency | `F-SERVICE-LATENCY` | - | the pre-injection gate (below) | `IMPLEMENTED_NOT_TESTED` |
+| `service-errors` | application error rate | `F-ERROR-RATE` | - | - | `IMPLEMENTED_NOT_TESTED` |
+| `postgres-lock-contention` | database lock contention | `F-PG-LOCK-CONTENTION` | PostgreSQL | the bounded-lock rule | `IMPLEMENTED_NOT_TESTED` |
+| `redis-latency` | Redis latency | `F-REDIS-LATENCY` | Redis | - | `IMPLEMENTED_NOT_TESTED` |
+| `bad-deploy` | bad deployment | `F-BAD-DEPLOY` | the faulty image on every node | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
+| `kafka-consumer-lag` | Kafka consumer slowdown | `F-KAFKA-CONSUMER-SLOWDOWN` | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
+| `rabbitmq-consumer-lag` | RabbitMQ consumer slowdown | `F-RABBIT-CONSUMER-SLOWDOWN` | RabbitMQ | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
+| `object-store-latency` | object-storage latency | `F-MINIO-LATENCY` | MinIO | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
+| `chained-latency-pod-crash` | latency, then pod crash | `service-latency` then `pod-crash` | - | the pre-injection gate | `IMPLEMENTED_NOT_TESTED` (rare worlds, below) |
+| `chained-errors-pod-crash` | error rate, then pod crash | `service-errors` then `pod-crash` | - | - | `IMPLEMENTED_NOT_TESTED` |
+| `errors-plus-bad-deploy` | error rate and bad deployment, unrelated services | `service-errors` and `bad-deploy` | the faulty image | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
+| `errors-plus-pod-crash` | error rate and pod crash, unrelated services | `service-errors` and `pod-crash` | - | - | `IMPLEMENTED_NOT_TESTED` |
+| `chained-kafka-lag-pod-crash` | Kafka consumer slowdown, then pod crash | `kafka-consumer-lag` then `pod-crash` | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 
-- **The pre-injection gate (F02, DC-1v2).** Rule F02-MTA-1: the executor measures the episode's own healthy baseline B
+- **The pre-injection gate (`service-latency`, `chained-latency-pod-crash`).** Rule F02-MTA-1: the executor measures the episode's own healthy baseline B
   immediately before it injects and refuses unless B x A x 1.25 < 300 rps. A is 6.43, the largest amplification ever
   sealed, until a measured value exists for this build on this cluster (`factory/rules/f02_screen.py`).
-  `factory_episode.run` records each F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak
+  `factory_episode.run` records each `service-latency` episode's measured amplification (`f02_screen.record_episode`: the guard's peak
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
-- **DC-1v2 worlds are rare.** Most generated candidates fail the front-door ceiling, the traffic projection or the
+- **`chained-latency-pod-crash` worlds are rare.** Most generated candidates fail the front-door ceiling, the traffic projection or the
   causal-chain pairing of cause and direct callee. In offline planning (not a run), the planner found one eligible
-  small-sparse world (dc-1v2.549) among about 1,092 judged, counted under the earlier balloon rule; the first live run re-measures it ([known limitations](QUICKSTART.md#known-limitations)).
-- **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
+  small-sparse world among about 1,092 judged, counted under the earlier balloon rule; the first live run re-measures it ([known limitations](QUICKSTART.md#known-limitations)).
+- **The faulty image (`bad-deploy`, `errors-plus-bad-deploy`).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
-  (`factory/world_images.py`, `f06_image_verify.py`). `odys run --plan` skips that preparation: it plans F06 and IC-1
+  (`factory/world_images.py`, `f06_image_verify.py`). `odys run --plan` skips that preparation: it plans `bad-deploy` and `errors-plus-bad-deploy`
   up to the world selection and reports the image as `WOULD_BUILD` until an executed run has built it
   ([known limitations](QUICKSTART.md#known-limitations)).
 - **The provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis)** are pulled and loaded on the nodes by `./odys up`.
-- **No opt-in.** The arena executor (`arena/cmd/arena-gate/factoryrun.go`) reads no provider opt-in and no F04 approval
+- **No opt-in.** The arena executor (`arena/cmd/arena-gate/factoryrun.go`) reads no provider opt-in and no `postgres-lock-contention` approval
   variable: the PostgreSQL lock and provider actuators run under the same caps, STOP and cleanup as every other.
 
 What exists for every scenario in the source, without having been run here: the fault actuator
 (`arena/internal/fault/actuator/`), world generation from a seed (`arena/internal/worldgen`), fault removal and
 cleanup by the executor, telemetry capture, evidence sealing and the evaluators. The seed of an episode is derived
 from the cluster identity and the scenario, so a new cluster generates different worlds than the lab did
-([QUICKSTART.md](QUICKSTART.md#seeds)). IC-1 and IC-2v2 also draw candidates from the larger `small-dense` regime, which needs
+([QUICKSTART.md](QUICKSTART.md#seeds)). `errors-plus-bad-deploy` and `errors-plus-pod-crash` also draw candidates from the larger `small-dense` regime, which needs
 about 8 CPUs and 13.2 GiB ([SCALE.md](SCALE.md)).
 
 The one recorded 14-scenario campaign, on an earlier private release, launched 9 and completed 8 as valid experiments
@@ -89,26 +117,26 @@ executor use stand-ins. So the result is:
 | Class | Count | Scenarios |
 |---|---|---|
 | Automatically remediable and verified | **0** | - |
-| Remediable only with human approval | **1** | F06 (rollback). Not executed today even when approved |
-| Recommendation only | **9** | F02, F03 (restart); F07, F08 (scale); and the five compounds, for one of their two faults |
-| No application remediation defined | **4** | F01, F04, F05, F09 (the Brain escalates to a human) |
+| Remediable only with human approval | **1** | `bad-deploy` (rollback). Not executed today even when approved |
+| Recommendation only | **9** | `service-latency`, `service-errors` (restart); `kafka-consumer-lag`, `rabbitmq-consumer-lag` (scale); and the five compounds, for one of their two faults |
+| No application remediation defined | **4** | `pod-crash`, `postgres-lock-contention`, `redis-latency`, `object-store-latency` (the Brain escalates to a human) |
 
-| Id | Brain's selected action | Executor catalogue | Governance | Execution | Evidence | Blockers |
+| Name | Brain's selected action | Executor catalogue | Governance | Execution | Evidence | Blockers |
 |---|---|---|---|---|---|---|
-| F01 | escalate (page): the workload controller already replaces crashed pods | observe platform self-healing | no approval needed; nothing to execute | none defined | none | none: no application action is intended |
-| F02 | restart the workload | restart workload | LOW: rules only, no approval | the Engine's `rollout restart`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; restarting replaces the faulted pod, which removes the fault rather than repairing it |
-| F03 | restart the workload | restart workload | rules only | as F02 | stand-ins only | as F02 |
-| F04 | escalate: no application action restores a datastore | none | - | not implemented | none | no action defined |
-| F05 | escalate | none | - | not implemented | none | no action defined |
-| F06 | roll back to the previous revision | rollout undo | HIGH: needs rollout evidence and an approval (`odys approve`, Mission Control, or `--approve-high auto`) | the Engine's `rollout undo`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; an approval is a file, not a signature |
-| F07 | scale consumers by one | restart workload | LOW: rules and the scale bounds (1 to 5 replicas, at most 2 per step) | the Engine's `scale`; not executed by `odys run` today | stand-ins only | the Brain's action and the family catalogue disagree; no execution path from `odys run` |
-| F08 | scale consumers by one | restart workload | as F07 | as F07 | stand-ins only | as F07 |
-| F09 | escalate | none | - | not implemented | none | no action defined |
-| DC-1v2 | one action, for the fault its leading hypothesis names (restart or escalate) | restart, then self-healing | per action | per action | none | one action per decision and one per episode; which fault leads is not determined |
-| DC-2v2 | restart or escalate | restart, then self-healing | per action | per action | none | as DC-1v2 |
-| IC-1 | restart or rollback | restart and rollout undo | approval if rollback | per action | none | as DC-1v2, and F06's |
-| IC-2v2 | restart or escalate | restart and self-healing | per action | per action | none | as DC-1v2 |
-| QW-1v2 | scale or escalate | restart, then self-healing | per action | per action | none | as DC-1v2, and F07's |
+| `pod-crash` | escalate (page): the workload controller already replaces crashed pods | observe platform self-healing | no approval needed; nothing to execute | none defined | none | none: no application action is intended |
+| `service-latency` | restart the workload | restart workload | LOW: rules only, no approval | the Engine's `rollout restart`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; restarting replaces the faulted pod, which removes the fault rather than repairing it |
+| `service-errors` | restart the workload | restart workload | rules only | as `service-latency` | stand-ins only | as `service-latency` |
+| `postgres-lock-contention` | escalate: no application action restores a datastore | none | - | not implemented | none | no action defined |
+| `redis-latency` | escalate | none | - | not implemented | none | no action defined |
+| `bad-deploy` | roll back to the previous revision | rollout undo | HIGH: needs rollout evidence and an approval (`odys approve`, Mission Control, or `--approve-high auto`) | the Engine's `rollout undo`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; an approval is a file, not a signature |
+| `kafka-consumer-lag` | scale consumers by one | restart workload | LOW: rules and the scale bounds (1 to 5 replicas, at most 2 per step) | the Engine's `scale`; not executed by `odys run` today | stand-ins only | the Brain's action and the family catalogue disagree; no execution path from `odys run` |
+| `rabbitmq-consumer-lag` | scale consumers by one | restart workload | as `kafka-consumer-lag` | as `kafka-consumer-lag` | stand-ins only | as `kafka-consumer-lag` |
+| `object-store-latency` | escalate | none | - | not implemented | none | no action defined |
+| `chained-latency-pod-crash` | one action, for the fault its leading hypothesis names (restart or escalate) | restart, then self-healing | per action | per action | none | one action per decision and one per episode; which fault leads is not determined |
+| `chained-errors-pod-crash` | restart or escalate | restart, then self-healing | per action | per action | none | as `chained-latency-pod-crash` |
+| `errors-plus-bad-deploy` | restart or rollback | restart and rollout undo | approval if rollback | per action | none | as `chained-latency-pod-crash`, and `bad-deploy`'s |
+| `errors-plus-pod-crash` | restart or escalate | restart and self-healing | per action | per action | none | as `chained-latency-pod-crash` |
+| `chained-kafka-lag-pod-crash` | scale or escalate | restart, then self-healing | per action | per action | none | as `chained-latency-pod-crash`, and `kafka-consumer-lag`'s |
 
 Sources: the Brain's action table (`apps/odys-brain/odys_brain/decide.py`), the family table
 (`factory/families.py`), governance (`factory/governance.py`, `connector/policy.py`,

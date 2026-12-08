@@ -9,6 +9,7 @@ import { LIVE_OPS_ROUTE, LIVE_ROUTE, STATE_LIVE } from '../api/client'
 import { useLiveRecords, useODYS } from '../api/hooks'
 import { Loading, Panel, StateChip } from './DataState'
 import { shortSha, streamKind } from '../lib/format'
+import { scenarioAlias, scenarioName } from '../lib/scenarios'
 import { ProvChip } from './Provenance'
 import { DecisionExplanation } from './DecisionExplanation'
 import { OdysIncidentReport } from './IncidentReport'
@@ -725,7 +726,12 @@ export function ScienceRecords({ enabled }: { enabled: boolean }) {
                     <tr key={e.episode_id} data-episode={e.episode_id} data-q1={e.q1} data-q2={e.q2}>
                       <td>
                         <code>{e.episode_id}</code>
-                        {e.scenario ? <span className="dim"> {e.scenario}</span> : null}
+                        {e.scenario ? (
+                          <span className="dim" title={scenarioAlias(e.scenario)} data-scenario={e.scenario}>
+                            {' '}
+                            {scenarioName(e.scenario)}
+                          </span>
+                        ) : null}
                       </td>
                       <td>
                         <StateChip state={e.data_state} compact />

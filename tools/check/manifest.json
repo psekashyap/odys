@@ -136,6 +136,7 @@
    "commands": [
     {"unittest": "factory/tests/test_safety_policy.py"},
     {"unittest": "factory/tests/test_odys_spine.py"},
+    {"unittest": "factory/tests/test_scenario_names.py"},
     {"unittest": "factory/tests/test_admission_modes.py"},
     {"unittest": "factory/tests/test_lifecycle_modes.py"},
     {"unittest": "factory/tests/test_factory_route.py"},

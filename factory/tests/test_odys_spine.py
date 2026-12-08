@@ -25,6 +25,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -451,6 +452,79 @@ class RunProfiles(Tmp):
         self.assertEqual(sorted(planner.RUN_PROFILES), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
         self.assertEqual(planner.DEFAULT_RUN_PROFILE, 'small-sparse')
 
+    def test_odys_scenarios_lists_name_alias_and_what_each_injects(self):
+        spec = importlib.util.spec_from_file_location('odys_local_names', ODYS_LOCAL)
+        ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ol)
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out):
+            self.assertEqual(ol.main(['scenarios', '--json']), 0)
+        s = json.loads(out.getvalue())
+        self.assertEqual([e['alias'] for e in s['scenario_details']], SCENARIOS)
+        self.assertEqual(s['scenarios'], [e['name'] for e in s['scenario_details']])
+        self.assertEqual(s['scenarios'][:2], ['pod-crash', 'service-latency'])
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out):
+            self.assertEqual(ol.main(['scenarios']), 0)
+        text = out.getvalue()
+        for e in s['scenario_details']:
+            self.assertRegex(text, r'(?m)^%s +%s +%s +%s$' % (re.escape(e['name']), re.escape(e['alias']), e['kind'], re.escape(e['injects'])))
+
+
+class RunByName(Tmp):
+    """`odys run <NAME>`: odys_local resolves a plain name or its code to the code before anything is launched; an unknown
+    name is a usage error (64) that lists the names. --all is unchanged: the 14 codes, in order."""
+
+    def setUp(self):
+        super().setUp()
+        spec = importlib.util.spec_from_file_location('odys_local_run_name', ODYS_LOCAL)
+        self.ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ol)
+        self.home = os.path.join(self.d, 'local')
+        os.makedirs(os.path.join(self.home, 'sessions'), mode=0o700)
+        le.issue_session(self.home, 'odys-local', dict(le.EXECUTION_LIMITS), time.time(), topology=le.TOPOLOGY_FACTORY,
+                         runtime_image_digest=DIGEST, mode='auto')
+        self.launched = []
+        env = mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def main(self, *argv, as_json=True):
+        def execute(home, store, scenarios, name, **kw):
+            self.launched.append(scenarios)
+            return {'status': 'PLANNED', 'campaign_id': 'c', 'resumed': False, 'execution': 'PLAN_ONLY', 'clusters': [name],
+                    'profile': kw.get('profile'), 'mode': kw.get('mode'), 'approve_high': None, 'reason': '',
+                    'results': [{'scenario': s, 'outcome': 'PLANNED', 'result': None, 'cleanup': None, 'exit': 0, 'record': 'r',
+                                 'reason': ''} for s in scenarios], 'not_launched': [], 'campaign': 'CAMPAIGN.json'}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(le, 'execute', execute), mock.patch('sys.stdout', out), mock.patch('sys.stderr', err):
+            rc = self.ol.main(list(argv) + ['--store', os.path.join(self.d, 'store')] + (['--json'] if as_json else []))
+        return rc, out.getvalue() + err.getvalue()
+
+    def test_a_name_and_its_code_launch_the_same_code(self):
+        for given, code in (('pod-crash', 'F01'), ('F01', 'F01'), ('chained-latency-pod-crash', 'DC-1v2'), ('DC-1v2', 'DC-1v2'),
+                            ('errors-plus-bad-deploy', 'IC-1'), ('IC-1', 'IC-1'), ('chained-kafka-lag-pod-crash', 'QW-1v2')):
+            with self.subTest(given):
+                self.assertEqual(self.main('run', given, '--plan')[0], 0)
+                self.assertEqual(self.launched[-1], [code])
+        self.assertEqual(self.main('run', '--all', '--plan')[0], 0)
+        self.assertEqual(self.launched[-1], SCENARIOS)
+
+    def test_an_unknown_name_is_refused_before_anything_is_launched(self):
+        for given in ('pod-crashes', 'f01', 'F10', 'DC-1', 'IC-2', 'chained-latency', 'POD-CRASH'):
+            with self.subTest(given):
+                rc, out = self.main('run', given)
+                self.assertEqual(rc, 64, out)
+                self.assertIn('unknown scenario', json.loads(out)['reason'])
+                self.assertIn('chained-errors-pod-crash', json.loads(out)['reason'])
+        self.assertEqual(self.launched, [])
+
+    def test_the_run_summary_shows_names(self):
+        rc, out = self.main('run', 'DC-2v2', '--plan', as_json=False)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('chained-errors-pod-crash', out)
+        self.assertNotIn('DC-2v2', out)
+
     def test_a_profile_selects_the_scenario_profile_and_the_world_regime(self):
         self.assertEqual(planner.run_profile(None), ('small-sparse', 'small_sparse'))
         self.assertEqual(planner.run_profile('medium'), ('medium-mixed', 'medium_mixed'))
@@ -605,6 +679,20 @@ class Execute(Tmp):
         argv = self.runs[0][0]
         self.assertEqual(argv[argv.index('run'):], ['run', '--family', 'QW-1v2', '--mode', 'auto', '--plan-only'])
         self.assertEqual((r['profile'], r['mode'], r['execution'], r['prepared']), ('small-sparse', 'auto', 'PLAN_ONLY', {}))
+
+    def test_a_plain_name_runs_as_its_code_and_the_record_keeps_the_code(self):
+        """scenario_names: `chained-kafka-lag-pod-crash` is QW-1v2. The Factory child, the seed stream and the campaign record
+        get the code, never the name; an unknown name is a usage error."""
+        r = self.execute(['chained-kafka-lag-pod-crash'], plan_only=True)
+        argv = self.runs[0][0]
+        self.assertEqual(argv[argv.index('run'):], ['run', '--family', 'QW-1v2', '--mode', 'auto', '--plan-only'])
+        self.assertEqual([x['scenario'] for x in r['results']], ['QW-1v2'])
+        with open(r['campaign']) as f:
+            self.assertEqual(json.load(f)['scenarios'], ['QW-1v2'])
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.execute(['chained-kafka-lag'])
+        self.assertEqual(cm.exception.code, 64)
+        self.assertIn('chained-kafka-lag-pod-crash (QW-1v2)', str(cm.exception))
 
     def test_a_refused_scenario_does_not_stop_the_next_one(self):
         r = self.execute(list(SCENARIOS))

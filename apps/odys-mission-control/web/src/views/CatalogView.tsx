@@ -15,6 +15,7 @@
 // every episode.
 import rawCatalog from '../data/fault-catalog.json'
 import { ProvChip } from '../components/Provenance'
+import { scenarioName, scenarioOf } from '../lib/scenarios'
 
 interface LiveVerified {
   stage_sha256sums: string
@@ -167,7 +168,10 @@ function CatalogTable({ title, rows, testId }: { title: string; rows: CatalogRow
               return (
                 <tr key={r.id} className={excluded ? 'cat-excluded' : ''} data-catalog-row={r.id} data-release={r.release_status}>
                   <td className="cat-fault">
-                    <b className="mono">{r.id}</b> {r.name}
+                    <b className="mono" data-testid="catalog-scenario-name">{scenarioName(r.id)}</b> <span title={r.name}>{scenarioOf(r.id)?.injects ?? r.name}</span>{' '}
+                    <span className="dim mono" title="the code: an alias of the name, as the records carry it">
+                      ({r.id})
+                    </span>
                     {excluded ? (
                       <div className="cat-exclusion" data-testid="catalog-excluded">
                         <span className="cat-badge excluded">EXCLUDED FROM THIS RELEASE</span>

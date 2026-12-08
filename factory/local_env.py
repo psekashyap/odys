@@ -108,7 +108,8 @@ CLUSTERS_FILE = 'CLUSTERS.json'
 
 
 def scenario_ids():
-    """The scenarios `odys run` offers (planner.OFFERED): F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2."""
+    """The scenarios `odys run` offers (planner.OFFERED), by code: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2. The code is
+    a scenario's identity in every record; what users see and type is its plain name (scenario_names)."""
     from . import planner
     return list(planner.OFFERED)
 
@@ -2587,7 +2588,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     child that could not start, a termination or any exception), the loops are asked to stop (STOP-LOOP), waited for (up
     to LIVE_LOOP_STOP_WAIT_S, then SIGTERM, then SIGKILL) and each episode's entry records live_loop {pid, exit,
     stopped_by, live_loop_json_sha256}."""
-    from . import factory_cli, planner, store as store_mod, world_images
+    from . import factory_cli, planner, scenario_names, store as store_mod, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
     slots = [dict(sl) for sl in clusters] if clusters else [{'home': home, 'name': name, 'prom_port': prom_port}]
@@ -2600,9 +2601,13 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     if camp:
         scenarios, profile, mode, approve_high, plan_only = (camp['scenarios'], camp['profile'], camp['mode'], camp['approve_high'],
                                                              bool(camp['plan_only']))
+    else:
+        # a plain name is taken for its code: the code is what the campaign record, the seed and the evidence carry
+        scenarios = [scenario_names.resolve(x) or x for x in (scenarios or [])]
     unknown = [x for x in (scenarios or []) if x not in planner.OFFERED]
     if unknown or not scenarios:
-        raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(planner.OFFERED)), 64)
+        raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(
+            '%s (%s)' % (scenario_names.label(c), c) for c in planner.OFFERED)), 64)
     if profile is not None and profile not in planner.RUN_PROFILES:
         raise LocalRefused('unknown profile %r (one of: %s)' % (profile, ', '.join(planner.RUN_PROFILES)), 64)
     if mode not in REMEDIATION_MODES or approve_high not in (None, 'auto'):

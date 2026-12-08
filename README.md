@@ -120,7 +120,8 @@ With Docker, kind, kubectl and Go installed:
 ```bash
 ./odys setup                        # build the arena executables and runtime image of THIS checkout
 ./odys up [--clusters N]            # N bounded, disposable kind clusters that ODYS owns (default 1)
-./odys run F03                      # one bounded Factory episode, with a seed chosen for you
+./odys scenarios                    # the 14 scenarios by name: pod-crash, bad-deploy, chained-errors-pod-crash, ...
+./odys run service-errors           # one bounded Factory episode, with a seed chosen for you
 ./odys run --all --profile medium   # the 14 scenarios, one after the other
 ./odys report <EPISODE>             # incident reports for one episode, after its post-seal output exists
 ./odys status                       # build, policy, clusters, STOP, locks, and what `run` would refuse on
@@ -145,7 +146,7 @@ verification steps.
 
 ### Seeds, and reproducing a world
 
-A seed fixes a generated world, and you never have to manage one. `./odys run F03` takes the next seed of that
+A seed fixes a generated world, and you never have to manage one. `./odys run service-errors` takes the next seed of that
 scenario's stream, reserves it for the running command and records it in a sealed plan together with everything else
 that determines the world: the world regime and profile, the source revision of the generator, and the limits.
 
@@ -334,7 +335,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 | Document | For |
 |---|---|
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | installation, the demonstration, the local clusters, `odys run`, `odys report`, exit codes, known limitations |
-| [docs/SCENARIOS.md](docs/SCENARIOS.md) | the 14 scenarios: what can be executed, and the remediation capability of each |
+| [docs/SCENARIOS.md](docs/SCENARIOS.md) | the 14 scenarios by name (`./odys scenarios`): what each injects, what can be executed, and the remediation capability of each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, telemetry, models and the Brain |
 | [docs/SAFETY.md](docs/SAFETY.md) | automation boundaries, cluster safety, governance, the executor, permissions |
 | [docs/FORMAL-VERIFICATION.md](docs/FORMAL-VERIFICATION.md) | the TLA+ model of the safety kernel, its checked bounds and mutants, and conformance of real runs |
@@ -362,7 +363,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 - **Incident reports.** The narrator (Claude when `ANTHROPIC_API_KEY` is set) is held to a strict per-sentence check
   that rejects often; one failing sentence means the template report is shown, with the reason recorded. The
   template-only report needs no key.
-- **Known limitations** of the current code (memory balloon hosts, `--plan` with F06 and IC-1, DC-1v2) are listed in
+- **Known limitations** of the current code (memory balloon hosts, `--plan` with `bad-deploy` and `errors-plus-bad-deploy`, `chained-latency-pod-crash`) are listed in
   [QUICKSTART.md](docs/QUICKSTART.md#known-limitations).
 - **Mission Control.** Loopback only; a hosted deployment is not supported.
 

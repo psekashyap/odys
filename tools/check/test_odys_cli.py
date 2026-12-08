@@ -110,12 +110,21 @@ class Cli(unittest.TestCase):
         rc, out = self.odys('scenarios', '--json')
         self.assertEqual(rc, 0, out)
         s = json.loads(out)
-        self.assertEqual(s['scenarios'], ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2'])
+        self.assertEqual(s['scenarios'], ['pod-crash', 'service-latency', 'service-errors', 'postgres-lock-contention', 'redis-latency',
+                                          'bad-deploy', 'kafka-consumer-lag', 'rabbitmq-consumer-lag', 'object-store-latency',
+                                          'chained-latency-pod-crash', 'chained-errors-pod-crash', 'errors-plus-bad-deploy',
+                                          'errors-plus-pod-crash', 'chained-kafka-lag-pod-crash'])
+        self.assertEqual([e['alias'] for e in s['scenario_details']],
+                         ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2'])
         self.assertEqual(sorted(s['profiles']), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
         rc, out = self.odys('scenarios')
         self.assertEqual(rc, 0, out)
-        for name in s['scenarios']:
-            self.assertIn(name, out)
+        for e in s['scenario_details']:
+            self.assertIn('%-28s %-7s' % (e['name'], e['alias']), out)
+            self.assertIn(e['injects'], out)
+        rc, out = self.odys('help')
+        self.assertIn('chained-kafka-lag-pod-crash', out)
+        self.assertNotRegex(out, r'\b(?:DC-1v2|DC-2v2|IC-2v2|QW-1v2)\b', 'the help names the scenarios, not their versioned codes')
         self.assertEqual(self.odys('scenarios', '--verify-source')[0], 64)
         self.assertEqual(self.shim_calls(), [])
         self.assertFalse(os.path.exists(self.store), 'listing the scenarios needs no store and creates none')
@@ -206,7 +215,8 @@ class Cli(unittest.TestCase):
                      ['run', 'F03', '--seed', '5'], ['run', 'F03', '--reuse-seed'], ['run', 'F03', '--execute'], ['run', 'F03', '--topology', 'factory'],
                      ['run', 'F03', '--store', x], ['run', 'F03', '--local-home', x], ['run', 'F03', '--invocation-dir', x], ['run', 'F03', '--family', 'F04'],
                      ['run', 'F03', '--max-attempts', '3'], ['run', 'F03', '--accept-balloon-risk'], ['run', 'F03', '--', '--plan-only'],
-                     ['run', 'F03', '--profile=medium'], ['run', 'F03', '--kubectl', '-x']):
+                     ['run', 'F03', '--profile=medium'], ['run', 'F03', '--kubectl', '-x'], ['run', 'pod-crashes'], ['run', 'f01'],
+                     ['run', 'DC-1'], ['run', 'x' * 49]):
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertEqual(rc, 64, out)
@@ -223,6 +233,8 @@ class Cli(unittest.TestCase):
         env, calls = self.recorder()
         demo = os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py')
         cases = ((['run', 'F03'], ['run', 'F03']),
+                 (['run', 'service-errors'], ['run', 'service-errors']),
+                 (['run', 'chained-kafka-lag-pod-crash', '--plan'], ['run', 'chained-kafka-lag-pod-crash', '--plan']),
                  (['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json'],
                   ['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json']),
                  (['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d],
