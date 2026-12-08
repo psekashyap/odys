@@ -44,6 +44,15 @@ pub enum ApplyError {
     Bad { seq: u64, problem: String },
 }
 
+impl ApplyError {
+    /// The sequence number of the record that was refused.
+    pub fn seq(&self) -> u64 {
+        match self {
+            ApplyError::Bad { seq, .. } => *seq,
+        }
+    }
+}
+
 /// Context every evaluation needs besides the state.
 #[derive(Clone, Debug)]
 pub struct EvalCtx<'a> {

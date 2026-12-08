@@ -1226,6 +1226,15 @@ impl Kernel {
         };
         self.body(RecordType::Unconfirmed, self.t(now), None, to_value(&data))
     }
+    /// The record of `guard audit accept-loss` (DESIGN.md section 7): `loss` names what was lost; `by`
+    /// is the operator. Anchored; replaying it voids every approval not yet consumed and sets STOP.
+    pub fn state_reset(&self, by: &Principal, loss: p::StateReset, now: UnixMillis) -> RecordBody {
+        let data = p::StateReset {
+            by: by.to_string(),
+            ..loss
+        };
+        self.body(RecordType::StateReset, self.t(now), None, to_value(&data))
+    }
 
     // ---- reads ----
 

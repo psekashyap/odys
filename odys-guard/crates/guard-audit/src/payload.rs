@@ -44,7 +44,8 @@ pub struct Unconfirmed {
     /// The record of an anchored type that the anchor did not confirm.
     pub seq: u64,
     pub record_type: String,
-    /// `anchor_write_failed` or `after_anchor_at_startup` or `after_anchor_at_reset`.
+    /// `anchor_write_failed`, `after_anchor_at_startup`, `after_anchor_at_reset`, or
+    /// `anchor_missing_at_reset` (a `freeze_cleared` kept when the anchor named no kept record).
     pub why: String,
 }
 
@@ -52,7 +53,7 @@ pub struct Unconfirmed {
 #[serde(deny_unknown_fields)]
 pub struct StateReset {
     pub by: String,
-    /// `anchor_missing`, `chain_broken`, `clock_ahead` or `state_reset_unconfirmed`.
+    /// `anchor_missing`, `chain_broken`, `clock_ahead`, `replay_failed` or `state_reset_unconfirmed`.
     pub finding: String,
     pub missing_anchor: Option<AnchorHead>,
     pub first_bad_seq: Option<u64>,

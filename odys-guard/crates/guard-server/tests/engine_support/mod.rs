@@ -108,8 +108,12 @@ pub fn opts(dir: &Path) -> EngineOptions {
     o.guard_namespace = GUARD_NS.into();
     o.sample_interval = Dur(20);
     o.tick_interval = Duration::from_millis(20);
+    o.anchor_timeout = ANCHOR_BUDGET;
     o
 }
+
+/// The anchor timeout of the test engines (Guard's is five seconds).
+pub const ANCHOR_BUDGET: Duration = Duration::from_millis(300);
 
 impl H {
     /// A fresh Guard over a cluster with an unhealthy (crash-looping) Deployment `web` of 2 replicas.

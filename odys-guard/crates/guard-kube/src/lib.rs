@@ -2,6 +2,7 @@
 //! traits, with [`fake::FakeCluster`] for tests. The kernel never sees this crate; the server's engine
 //! calls it and passes typed facts to the kernel.
 
+pub mod anchor;
 mod convert;
 pub mod fake;
 pub mod kube_cluster;
@@ -103,6 +104,15 @@ pub trait Anchor: Send + Sync {
     /// Move the anchor forward to `head` (never backwards), under [`ANCHOR_TIMEOUT`]. A write with no
     /// definite answer is followed by a read-back before it counts as failed.
     async fn write(&self, head: &AnchorHead) -> Result<(), ClusterError>;
+    /// `guard audit accept-loss` only: replace the head `expected` (what the anchor held when recovery
+    /// began; `None` for empty) by `head`, also when `head` is lower: the one write that may move the
+    /// anchor back. Fails, changing nothing, if the anchor no longer holds `expected`. The same timeout
+    /// and read-back as [`Anchor::write`].
+    async fn reset(
+        &self,
+        expected: Option<&AnchorHead>,
+        head: &AnchorHead,
+    ) -> Result<(), ClusterError>;
 }
 
 /// `audit.anchor: none`: every record counts as confirmed once fsynced.
@@ -117,6 +127,13 @@ impl Anchor for NoAnchor {
         Ok(None)
     }
     async fn write(&self, _head: &AnchorHead) -> Result<(), ClusterError> {
+        Ok(())
+    }
+    async fn reset(
+        &self,
+        _expected: Option<&AnchorHead>,
+        _head: &AnchorHead,
+    ) -> Result<(), ClusterError> {
         Ok(())
     }
 }

@@ -134,6 +134,9 @@ fn status_now(m: &MockApi) -> GuardStatus {
     GuardStatus {
         ready: m.not_ready.lock().unwrap().is_none(),
         recovery_mode: m.recovery.lock().unwrap().clone(),
+        recovery_detail: None,
+        not_ready: None,
+        anchored: None,
         stop: false,
         stop_configmap: None,
         freeze_until: None,

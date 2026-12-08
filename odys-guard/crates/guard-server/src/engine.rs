@@ -41,6 +41,8 @@ use std::sync::{Arc, RwLock, Weak};
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
+mod recovery;
+
 /// How long a repeat of an idempotency key waits for the first request with that key to be answered.
 const REPLAY_WAIT: Duration = Duration::from_secs(60);
 
@@ -80,6 +82,9 @@ pub struct EngineOptions {
     pub max_file_bytes: u64,
     /// How often the audit head is published outside the log (DESIGN.md section 7); `None` never.
     pub publish_every: Option<Duration>,
+    /// How long one anchor operation may take, its read-back included (DESIGN.md section 7: five
+    /// seconds).
+    pub anchor_timeout: Duration,
 }
 
 impl EngineOptions {
@@ -95,6 +100,7 @@ impl EngineOptions {
             policy_source: "builtin".into(),
             max_file_bytes: guard_audit::writer::DEFAULT_MAX_FILE_BYTES,
             publish_every: Some(Duration::from_secs(300)),
+            anchor_timeout: guard_kube::ANCHOR_TIMEOUT,
         }
     }
 }
@@ -151,6 +157,72 @@ struct Shell {
     operator_done: tokio::sync::Notify,
     /// When the head was last published, and the seq of the `anchor` record that noted it.
     published: std::sync::Mutex<Option<(tokio::time::Instant, u64)>>,
+    /// Set while Guard is in recovery mode (DESIGN.md section 7): what start-up found.
+    recovery: RwLock<Option<Recovery>>,
+    /// The policy Guard was started with: loaded again when start-up runs once more (after
+    /// `accept-loss`, or when the genesis record could not be anchored).
+    start_policy: std::sync::Mutex<Option<Policy>>,
+    /// One `accept-loss` or start-up retry at a time.
+    reopening: Mutex<()>,
+    /// The head the anchor was last seen to hold (read at start-up, or written).
+    anchored: std::sync::Mutex<Option<AnchorHead>>,
+    /// The newest record of an anchored type in the log: what a repeated anchor write names.
+    newest_anchored: std::sync::Mutex<Option<AnchorHead>>,
+    ticker_started: std::sync::atomic::AtomicBool,
+    /// The genesis retry task is running: start-up spawns it only when it is not.
+    genesis_retry: std::sync::atomic::AtomicBool,
+}
+
+/// The not-ready reason while start-up runs (at start, after `accept-loss`, in a genesis retry): Guard is
+/// not ready until start-up has written its records or reached a finding.
+const STARTING: &str = "start-up is running";
+
+/// What put Guard in recovery mode (DESIGN.md section 7), with the anchor as read when it began.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recovery {
+    pub finding: Finding,
+    /// What the anchor named when recovery began (`None`: empty, or unreadable).
+    pub anchor: Option<AnchorHead>,
+    pub detail: String,
+}
+
+/// The start-up findings: the five of DESIGN.md section 7 and a log that verifies but cannot be replayed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Finding {
+    /// The chain does not verify; the first bad sequence number where one is known.
+    ChainBroken {
+        first_bad_seq: Option<u64>,
+    },
+    AnchorUnreadable,
+    /// The anchor names a record the log does not contain, or is empty beside a log longer than its
+    /// genesis record: a state rollback.
+    AnchorMissing,
+    /// A `state_reset` sits after the anchored sequence number.
+    StateResetUnconfirmed {
+        seq: u64,
+    },
+    /// The record `first_bad_seq` is dated more than `evidence.clock_skew` ahead of the wall clock.
+    ClockAhead {
+        first_bad_seq: u64,
+    },
+    /// The log verifies (and matches the anchor), but the kernel refuses the record `first_bad_seq`:
+    /// written by something other than Guard, or by a Guard that disagrees with this one.
+    ReplayFailed {
+        first_bad_seq: u64,
+    },
+}
+
+impl Finding {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Finding::ChainBroken { .. } => "chain_broken",
+            Finding::AnchorUnreadable => "anchor_unreadable",
+            Finding::AnchorMissing => "anchor_missing",
+            Finding::StateResetUnconfirmed { .. } => "state_reset_unconfirmed",
+            Finding::ClockAhead { .. } => "clock_ahead",
+            Finding::ReplayFailed { .. } => "replay_failed",
+        }
+    }
 }
 
 /// The engine. Cheap to clone; every clone drives the same Guard. Background work (the ticker, outcome
@@ -200,6 +272,13 @@ impl Engine {
             operator_waiting: AtomicU64::new(0),
             operator_done: tokio::sync::Notify::new(),
             published: std::sync::Mutex::new(None),
+            recovery: RwLock::new(None),
+            start_policy: std::sync::Mutex::new(None),
+            reopening: Mutex::new(()),
+            anchored: std::sync::Mutex::new(None),
+            newest_anchored: std::sync::Mutex::new(None),
+            ticker_started: std::sync::atomic::AtomicBool::new(false),
+            genesis_retry: std::sync::atomic::AtomicBool::new(false),
         });
         let engine = Engine { shell };
         engine.open(policy).await?;
@@ -214,22 +293,117 @@ impl Engine {
         weak.upgrade().map(|shell| Engine { shell })
     }
 
+    /// Not ready for `why`. The first reason stays, except [`STARTING`], which any other replaces.
     fn set_not_ready(&self, why: impl Into<String>) {
         let why = why.into();
         tracing::error!(reason = %why, "guard is not ready");
         if let Ok(mut g) = self.shell.not_ready.write()
-            && g.is_none()
+            && g.as_deref().is_none_or(|w| w == STARTING)
         {
             *g = Some(why);
         }
     }
 
+    /// Start-up begins: not ready, whatever the reason was before.
+    fn mark_starting(&self) {
+        if let Ok(mut g) = self.shell.not_ready.write() {
+            *g = Some(STARTING.into());
+        }
+    }
+
+    /// Start-up is over: ready, unless something else made Guard not ready meanwhile.
+    fn clear_starting(&self) {
+        if let Ok(mut g) = self.shell.not_ready.write()
+            && g.as_deref() == Some(STARTING)
+        {
+            *g = None;
+        }
+    }
+
+    /// Why Guard cannot make safe decisions now: recovery mode first, then anything else.
     fn not_ready(&self) -> Option<String> {
+        if let Some(r) = self.recovery() {
+            return Some(format!(
+                "recovery mode ({}): {}",
+                r.finding.code(),
+                r.detail
+            ));
+        }
+        self.plain_not_ready()
+    }
+
+    /// Not ready for a reason other than recovery mode.
+    fn plain_not_ready(&self) -> Option<String> {
         self.shell
             .not_ready
             .read()
             .map(|g| g.clone())
             .unwrap_or_else(|_| Some("internal lock poisoned".into()))
+    }
+
+    fn recovery(&self) -> Option<Recovery> {
+        self.shell.recovery.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Enter recovery mode: nothing is appended (the writer stays closed) until an operator takes the
+    /// exit for the finding.
+    fn enter_recovery(&self, finding: Finding, anchor: Option<AnchorHead>, detail: String) {
+        tracing::error!(finding = finding.code(), %detail, "recovery mode");
+        if let Ok(mut g) = self.shell.recovery.write() {
+            *g = Some(Recovery {
+                finding,
+                anchor,
+                detail,
+            });
+        }
+        // Recovery mode is the reason now; start-up is over.
+        self.clear_starting();
+        self.shell.notify.notify(NotificationEvent::about_guard(
+            EventKind::RecoveryModeEntered,
+            self.now(),
+        ));
+    }
+
+    fn note_anchored(&self, head: Option<AnchorHead>) {
+        if let Ok(mut g) = self.shell.anchored.lock() {
+            *g = head;
+        }
+    }
+
+    /// Run one anchor operation, its read-back included, under the anchor timeout (DESIGN.md section 7).
+    async fn anchor_budget<T>(
+        &self,
+        op: impl std::future::Future<Output = Result<T, guard_kube::ClusterError>>,
+    ) -> Result<T, guard_kube::ClusterError> {
+        tokio::time::timeout(self.shell.opts.anchor_timeout, op)
+            .await
+            .unwrap_or(Err(guard_kube::ClusterError::Timeout))
+    }
+
+    /// Read the anchor, under the anchor timeout.
+    async fn anchor_read(&self) -> Result<Option<AnchorHead>, guard_kube::ClusterError> {
+        self.anchor_budget(self.shell.anchor.read()).await
+    }
+
+    /// Write `head` to the anchor. A write without a definite answer counts only if a read-back then
+    /// finds the anchor naming `head` (DESIGN.md section 7). Write and read-back share one timeout.
+    async fn anchor_write(&self, head: &AnchorHead) -> Result<(), guard_kube::ClusterError> {
+        let anchor = &self.shell.anchor;
+        let wrote = self
+            .anchor_budget(async {
+                match anchor.write(head).await {
+                    Ok(()) => Ok(()),
+                    Err(e) => match anchor.read().await {
+                        Ok(Some(h)) if h == *head => Ok(()),
+                        _ => Err(e),
+                    },
+                }
+            })
+            .await;
+        if wrote.is_ok() {
+            self.note_anchored(Some(head.clone()));
+        }
+        wrote
     }
 
     fn ready_check(&self) -> Result<(), ApiError> {
@@ -257,50 +431,118 @@ impl Engine {
     // Start-up
     // ---------------------------------------------------------------------------------------------
 
+    /// Start-up (DESIGN.md sections 7 and 11). Guard is not ready while it runs; if it fails before it
+    /// reaches a finding, Guard stays not ready with the error as the reason.
     async fn open(&self, policy: Policy) -> Result<(), EngineError> {
+        self.mark_starting();
+        let r = self.open_steps(policy).await;
+        if let Err(e) = &r {
+            self.set_not_ready(format!("start-up failed: {e}"));
+        }
+        r
+    }
+
+    /// The recovery-mode checks, then replay, the genesis anchor on a fresh install, `startup`,
+    /// `policy_loaded` and recovery. The writer lock is held from the moment the writer is installed
+    /// until these records are written, so nothing else is appended before them.
+    async fn open_steps(&self, policy: Policy) -> Result<(), EngineError> {
+        if let Ok(mut g) = self.shell.start_policy.lock() {
+            *g = Some(policy.clone());
+        }
         let dir = self.shell.opts.state_dir.clone();
         std::fs::create_dir_all(&dir)
             .map_err(|e| EngineError::Other(format!("state directory {}: {e}", dir.display())))?;
         let contents = match guard_audit::reader::read_log(&dir) {
             Ok(c) => c,
             Err(e) => {
-                self.set_not_ready(format!("recovery mode: the audit log does not verify: {e}"));
+                let first_bad_seq = e.first_bad_seq();
+                self.enter_recovery(
+                    Finding::ChainBroken { first_bad_seq },
+                    None,
+                    format!("the audit log does not verify: {e}"),
+                );
                 return Ok(());
             }
         };
         if let Err(e) = guard_audit::reader::verify_records(&contents.records) {
-            self.set_not_ready(format!("recovery mode: the audit log does not verify: {e}"));
+            let first_bad_seq = e.first_bad_seq();
+            self.enter_recovery(
+                Finding::ChainBroken { first_bad_seq },
+                None,
+                format!("the audit log does not verify: {e}"),
+            );
             return Ok(());
         }
-        let anchored = match self.shell.anchor.read().await {
+        let mut anchored = match self.anchor_read().await {
             Ok(h) => h,
             Err(e) => {
-                self.set_not_ready(format!("recovery mode: the anchor cannot be read: {e}"));
+                self.enter_recovery(
+                    Finding::AnchorUnreadable,
+                    None,
+                    format!("the anchor cannot be read: {e}"),
+                );
                 return Ok(());
             }
         };
-        if let Some(head) = &anchored {
-            let found = contents
-                .records
-                .iter()
-                .any(|r| r.seq == head.seq && r.hash == head.hash);
-            if !found {
-                self.set_not_ready(format!(
-                    "recovery mode: the anchor names seq {} which the log does not contain (state rollback?)",
-                    head.seq
-                ));
-                return Ok(());
+        self.note_anchored(anchored.clone());
+        // With `audit.anchor: none` there is no anchor to check and every record counts as confirmed.
+        let enforced = self.shell.anchor.kind() != "none";
+        if enforced {
+            let records = &contents.records;
+            match &anchored {
+                Some(head) if !guard_audit::reader::contains_head(records, head) => {
+                    self.enter_recovery(
+                        Finding::AnchorMissing,
+                        anchored.clone(),
+                        format!(
+                            "the anchor names {head}, which the log does not contain: its tail was cut off or an older copy restored (state rollback)"
+                        ),
+                    );
+                    return Ok(());
+                }
+                Some(head) => {
+                    if let Some(r) = records
+                        .iter()
+                        .find(|r| r.seq > head.seq && r.ty == RecordType::StateReset)
+                    {
+                        self.enter_recovery(
+                            Finding::StateResetUnconfirmed { seq: r.seq },
+                            anchored.clone(),
+                            format!(
+                                "the state_reset at seq {} is after the anchored seq {}: unconfirmed",
+                                r.seq, head.seq
+                            ),
+                        );
+                        return Ok(());
+                    }
+                }
+                None if records.len() > 1 => {
+                    self.enter_recovery(
+                        Finding::AnchorMissing,
+                        None,
+                        format!(
+                            "the anchor is empty beside a log of {} records (state rollback, or the anchor was reset)",
+                            records.len()
+                        ),
+                    );
+                    return Ok(());
+                }
+                None => {}
             }
         }
         let now = self.now();
-        let skew = policy.evidence.clock_skew;
-        if let Some(newest) = guard_audit::reader::newest_ts(&contents.records)
-            && newest.0 > now.saturating_add(skew).0
-        {
-            self.set_not_ready(format!(
-                    "recovery mode: the newest record ({}) is ahead of the wall clock ({}) by more than evidence.clock_skew",
-                    newest, now
-                ));
+        let limit = now.saturating_add(policy.evidence.clock_skew);
+        if let Some(r) = contents.records.iter().find(|r| r.ts.0 > limit.0) {
+            self.enter_recovery(
+                Finding::ClockAhead {
+                    first_bad_seq: r.seq,
+                },
+                anchored.clone(),
+                format!(
+                    "record seq {} ({}) is ahead of the wall clock ({now}) by more than evidence.clock_skew",
+                    r.seq, r.ts
+                ),
+            );
             return Ok(());
         }
         // Records written at start-up never go back in time: a newest record ahead of the wall clock
@@ -314,17 +556,30 @@ impl Engine {
         let kernel = match replayed {
             Ok(k) => k,
             Err(e) => {
-                self.set_not_ready(format!("recovery mode: replay failed: {e}"));
+                self.enter_recovery(
+                    Finding::ReplayFailed {
+                        first_bad_seq: e.seq(),
+                    },
+                    anchored.clone(),
+                    format!("the audit log verifies but cannot be replayed: {e}"),
+                );
                 return Ok(());
             }
         };
         let fresh = contents.records.is_empty();
         let writer = LogWriter::open(&dir, &contents, self.shell.opts.max_file_bytes)?;
         let torn = writer.torn_moved_to().map(|p| p.display().to_string());
-        *self.shell.kernel.write().map_err(poisoned)? = kernel;
-        *self.shell.writer.lock().await = Some(writer);
-
+        if let Ok(mut g) = self.shell.newest_anchored.lock() {
+            *g = contents
+                .records
+                .iter()
+                .rev()
+                .find(|r| r.ty.is_anchored())
+                .map(Record::head);
+        }
         let mut w = self.shell.writer.lock().await;
+        *self.shell.kernel.write().map_err(poisoned)? = kernel;
+        *w = Some(writer);
         if fresh {
             let uid = self
                 .shell
@@ -335,6 +590,26 @@ impl Engine {
             let chain_id = format!("chain_{}", ulid::Ulid::generate());
             self.write_locked(&mut w, vec![Kernel::genesis(&chain_id, &uid, now)])
                 .await?;
+        }
+        // A fresh install (a log that holds only genesis counts as fresh): the genesis record is
+        // anchored before anything else is appended or served (DESIGN.md section 7).
+        if enforced && anchored.is_none() {
+            let genesis = w.as_ref().and_then(|wr| wr.last().map(Record::head));
+            let Some(genesis) = genesis else {
+                return Err(EngineError::Other(
+                    "no genesis record after creating the log".into(),
+                ));
+            };
+            if let Err(e) = self.anchor_write(&genesis).await {
+                *w = None;
+                drop(w);
+                self.set_not_ready(format!(
+                    "the genesis record could not be anchored ({e}); Guard tries again"
+                ));
+                self.spawn_genesis_retry();
+                return Ok(());
+            }
+            anchored = Some(genesis);
         }
         let startup = RecordBody::new(
             RecordType::Startup,
@@ -404,6 +679,8 @@ impl Engine {
             self.alert(AlertKind::ExecutionIndeterminate, Some(id));
             self.spawn_watch(id.clone());
         }
+        // Ready before the background work starts: a recovery commit checks readiness.
+        self.clear_starting();
         for id in &plan.resume_watch {
             self.spawn_watch(id.clone());
         }
@@ -460,7 +737,10 @@ impl Engine {
                     seq: rec.seq,
                     hash: rec.hash.clone(),
                 };
-                let wrote = self.shell.anchor.write(&head).await;
+                if let Ok(mut g) = self.shell.newest_anchored.lock() {
+                    *g = Some(head.clone());
+                }
+                let wrote = self.anchor_write(&head).await;
                 if wrote.is_ok() {
                     self.anchor_reached(rec.seq);
                 }
@@ -508,16 +788,26 @@ impl Engine {
         }
     }
 
-    /// Repeat the anchor write of a `stop_set` whose write failed, outside the action lock.
+    /// Repeat the anchor write of a `stop_set` whose write failed, outside the action lock. The
+    /// repeated write names the newest record of an anchored type at that moment (DESIGN.md section 7).
     async fn repeat_anchor(&self) {
         let behind = self.shell.anchor_behind.lock().ok().and_then(|g| g.clone());
-        let Some(head) = behind else {
+        if behind.is_none() {
             return;
-        };
+        }
         // Under the writer lock, so no newer anchored record is written meanwhile; the anchor only
         // moves forward, so a newer head written since then is never undone.
         let _w = self.shell.writer.lock().await;
-        match self.shell.anchor.write(&head).await {
+        let newest = self
+            .shell
+            .newest_anchored
+            .lock()
+            .ok()
+            .and_then(|g| g.clone());
+        let Some(head) = newest.or(behind) else {
+            return;
+        };
+        match self.anchor_write(&head).await {
             Ok(()) => self.anchor_reached(head.seq),
             Err(e) => {
                 tracing::warn!(seq = head.seq, error = %e, "anchor write for stop_set still failing");
@@ -531,9 +821,11 @@ impl Engine {
         body: RecordBody,
     ) -> Result<Record, EngineError> {
         let Some(writer) = w.as_mut() else {
-            return Err(EngineError::Other(
-                "recovery mode: nothing is appended".into(),
-            ));
+            return Err(EngineError::Other(format!(
+                "nothing is appended: {}",
+                self.not_ready()
+                    .unwrap_or_else(|| "the audit log is closed".into())
+            )));
         };
         let rec = match writer.append(body) {
             Ok(r) => r,
@@ -1185,6 +1477,9 @@ impl Engine {
 
     /// The ticker holds the engine only during a tick: it ends when the last handle is dropped.
     fn spawn_ticker(&self) {
+        if self.shell.ticker_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let weak = Arc::downgrade(&self.shell);
         let period = self.shell.opts.tick_interval;
         tokio::spawn(async move {
@@ -1426,6 +1721,9 @@ impl Engine {
                 GuardStatus {
                     ready: true,
                     recovery_mode: None,
+                    recovery_detail: None,
+                    not_ready: None,
+                    anchored: None,
                     stop: s.stop.is_some(),
                     stop_configmap: k.stop_configmap().map(str::to_owned),
                     freeze_until: s
@@ -1457,7 +1755,10 @@ impl Engine {
             })
             .unwrap_or_else(|_| GuardStatus {
                 ready: false,
-                recovery_mode: Some("internal lock poisoned".into()),
+                recovery_mode: None,
+                recovery_detail: None,
+                not_ready: Some("internal lock poisoned".into()),
+                anchored: None,
                 stop: true,
                 stop_configmap: None,
                 freeze_until: None,
@@ -1469,11 +1770,34 @@ impl Engine {
                 pending: 0,
                 policy_sha256: String::new(),
             });
-        if let Some(why) = self.not_ready() {
+        if self.shell.anchor.kind() != "none" {
+            st.anchored = self.shell.anchored.lock().ok().and_then(|g| g.clone());
+        }
+        if self.state_unknown() {
+            // Nothing was replayed: STOP reads as set (nothing runs), and no freeze or pending
+            // approval is claimed.
+            st.stop = true;
+            st.freeze_until = None;
+            st.pending = 0;
+        }
+        if let Some(r) = self.recovery() {
             st.ready = false;
-            st.recovery_mode = Some(why);
+            st.recovery_mode = Some(r.finding.code().to_string());
+            st.recovery_detail = Some(r.detail);
+        } else if let Some(why) = self.plain_not_ready() {
+            st.ready = false;
+            st.not_ready = Some(why);
         }
         st
+    }
+
+    /// The kernel does not hold the log's state: recovery mode, or start-up has not replayed the log.
+    fn state_unknown(&self) -> bool {
+        self.recovery().is_some()
+            || (self.plain_not_ready().is_some()
+                && self
+                    .with_kernel(|k| k.state().head.is_none())
+                    .unwrap_or(true))
     }
 
     fn operator_only(p: &Principal) -> Result<(), ApiError> {
@@ -1807,11 +2131,7 @@ impl GuardApi for Engine {
 
     async fn accept_loss(&self, operator: &Principal) -> Result<GuardStatus, ApiError> {
         Self::operator_only(operator)?;
-        // Phase 1 runs with `audit.anchor: none`; accept-loss belongs to the anchor protocol (lane A).
-        Err(ApiError::Refused {
-            code: "not_supported".into(),
-            message: "accept-loss needs the in-cluster anchor (audit.anchor: configmap)".into(),
-        })
+        self.accept_loss_inner(operator).await
     }
 
     fn ready(&self) -> Result<(), String> {
@@ -1825,11 +2145,16 @@ impl GuardApi for Engine {
         let c = &self.shell.counters;
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         let ready = u8::from(self.not_ready().is_none());
-        let stop = self
-            .with_kernel(|k| u8::from(k.state().stop.is_some()))
-            .unwrap_or(1);
+        let recovery = u8::from(self.recovery().is_some());
+        let stop = if self.state_unknown() {
+            1
+        } else {
+            self.with_kernel(|k| u8::from(k.state().stop.is_some()))
+                .unwrap_or(1)
+        };
         format!(
             "# TYPE guard_ready gauge\nguard_ready {ready}\n\
+             # TYPE guard_recovery_mode gauge\nguard_recovery_mode {recovery}\n\
              # TYPE guard_stop gauge\nguard_stop {stop}\n\
              # TYPE guard_actions_submitted_total counter\nguard_actions_submitted_total {}\n\
              # TYPE guard_actions_total counter\n\

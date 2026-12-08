@@ -1060,11 +1060,62 @@ impl Cluster for FakeCluster {
     }
 }
 
-/// An anchor in memory, with a switch to make writes fail (for anchor tests).
+/// An anchor in memory with switches for anchor tests. It moves forward only, like the ConfigMap anchor:
+/// a write of a lower sequence number, or of the same one with another hash, fails. Set `head` directly
+/// to model an anchor restored to some value.
 #[derive(Debug, Default)]
 pub struct FakeAnchor {
     pub head: Mutex<Option<AnchorHead>>,
+    /// Writes fail with a timeout and change nothing.
     pub fail_writes: Mutex<bool>,
+    /// Reads fail (the ConfigMap is missing or Guard lost `get`).
+    pub fail_reads: Mutex<bool>,
+    /// Writes land but answer with a timeout (no definite answer).
+    pub lands_but_times_out: Mutex<bool>,
+    /// Every head that was written, in order.
+    pub written: Mutex<Vec<AnchorHead>>,
+    /// Every forward write Guard attempted, whatever its fate: the head the anchor held at the time, and
+    /// the head Guard asked for. Lets a test see a backward attempt that the anchor itself refused.
+    pub attempts: Mutex<Vec<(Option<AnchorHead>, AnchorHead)>>,
+    /// Reads and writes never answer (an API server that stalls): only a caller's timeout ends them.
+    pub hangs: Mutex<bool>,
+}
+
+impl FakeAnchor {
+    /// How many forward writes Guard attempted.
+    pub fn attempt_count(&self) -> usize {
+        self.attempts.lock().map(|a| a.len()).unwrap_or(0)
+    }
+
+    /// The attempted writes that named a lower sequence number than the anchor held, or the same one
+    /// with another hash.
+    pub fn backward_attempts(&self) -> Vec<(Option<AnchorHead>, AnchorHead)> {
+        self.attempts
+            .lock()
+            .map(|a| {
+                a.iter()
+                    .filter(|(held, head)| {
+                        held.as_ref()
+                            .is_some_and(|h| h.seq > head.seq || (h.seq == head.seq && h != head))
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    async fn maybe_hang(&self) -> Result<(), ClusterError> {
+        if flag(&self.hangs)? {
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+        Ok(())
+    }
+}
+
+fn flag(m: &Mutex<bool>) -> Result<bool, ClusterError> {
+    m.lock()
+        .map(|g| *g)
+        .map_err(|_| ClusterError::Api("poisoned".into()))
 }
 
 #[async_trait]
@@ -1073,6 +1124,12 @@ impl Anchor for FakeAnchor {
         "configmap"
     }
     async fn read(&self) -> Result<Option<AnchorHead>, ClusterError> {
+        self.maybe_hang().await?;
+        if flag(&self.fail_reads)? {
+            return Err(ClusterError::Api(
+                "configmaps \"guard-anchor\" not found".into(),
+            ));
+        }
         Ok(self
             .head
             .lock()
@@ -1080,19 +1137,62 @@ impl Anchor for FakeAnchor {
             .clone())
     }
     async fn write(&self, head: &AnchorHead) -> Result<(), ClusterError> {
-        if *self
-            .fail_writes
-            .lock()
-            .map_err(|_| ClusterError::Api("poisoned".into()))?
-        {
+        if let (Ok(held), Ok(mut a)) = (self.head.lock(), self.attempts.lock()) {
+            a.push((held.clone(), head.clone()));
+        }
+        self.maybe_hang().await?;
+        if flag(&self.fail_writes)? {
             return Err(ClusterError::Timeout);
         }
         let mut h = self
             .head
             .lock()
             .map_err(|_| ClusterError::Api("poisoned".into()))?;
-        if h.as_ref().is_none_or(|cur| cur.seq <= head.seq) {
+        match h.as_ref() {
+            Some(cur) if cur == head => {}
+            Some(cur) if cur.seq >= head.seq => {
+                return Err(ClusterError::Api(format!(
+                    "the anchor holds {cur}; it never moves back to {head}"
+                )));
+            }
+            _ => {
+                *h = Some(head.clone());
+                if let Ok(mut w) = self.written.lock() {
+                    w.push(head.clone());
+                }
+            }
+        }
+        if flag(&self.lands_but_times_out)? {
+            return Err(ClusterError::Timeout);
+        }
+        Ok(())
+    }
+    async fn reset(
+        &self,
+        expected: Option<&AnchorHead>,
+        head: &AnchorHead,
+    ) -> Result<(), ClusterError> {
+        self.maybe_hang().await?;
+        if flag(&self.fail_writes)? {
+            return Err(ClusterError::Timeout);
+        }
+        let mut h = self
+            .head
+            .lock()
+            .map_err(|_| ClusterError::Api("poisoned".into()))?;
+        if h.as_ref() != Some(head) {
+            if h.as_ref() != expected {
+                return Err(ClusterError::Api(
+                    "the anchor changed since recovery began".into(),
+                ));
+            }
             *h = Some(head.clone());
+            if let Ok(mut w) = self.written.lock() {
+                w.push(head.clone());
+            }
+        }
+        if flag(&self.lands_but_times_out)? {
+            return Err(ClusterError::Timeout);
         }
         Ok(())
     }
