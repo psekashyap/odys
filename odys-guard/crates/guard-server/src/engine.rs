@@ -1313,8 +1313,16 @@ impl GuardApi for Engine {
         wait: Option<Duration>,
     ) -> Result<ActionResource, ApiError> {
         let r = self.resource_or_404(id)?;
-        // The caller's own actions only; an operator may read any.
-        if r.requester.id != principal.to_string() && !principal.is_operator() {
+        // The caller's own actions, and the compensations of its actions (API.md section 4); an
+        // operator may read any.
+        let me = principal.to_string();
+        let owner = match &r.compensates {
+            Some(orig) => self
+                .with_kernel(|k| k.resource(orig))?
+                .map(|o| o.requester.id),
+            None => Some(r.requester.id.clone()),
+        };
+        if owner.as_deref() != Some(me.as_str()) && !principal.is_operator() {
             return Err(ApiError::NotFound);
         }
         match wait {
