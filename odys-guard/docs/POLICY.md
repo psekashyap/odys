@@ -228,7 +228,8 @@ actions:                        # section 17
 
   uncordon:
     tier: auto
-    only_guard_cordoned: true   # a node cordoned by someone else needs approval
+    only_guard_cordoned: true   # a node cordoned by someone else needs approval (Guard's annotation
+                                # counts only while Guard's field manager owns spec.unschedulable)
     cooldown: 0s
     budget: { capacity: 2, refill_every: 30m }
 

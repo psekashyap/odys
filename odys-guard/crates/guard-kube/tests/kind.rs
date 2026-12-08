@@ -1223,6 +1223,22 @@ async fn node_patch_steps(c: &KubeCluster, w: &str) {
     let back = node_facts(c, w).await;
     assert!(!back.unschedulable);
     assert_eq!(back.cordoned_by_guard, None);
+
+    // `kubectl uncordon` then `kubectl cordon` over Guard's cordon: the annotation stays, but
+    // `spec.unschedulable` is kubectl's now (managedFields), so the cordon is not Guard's.
+    let r = c
+        .execute(&set_unschedulable(&back, true, NODE_ACTION), &ctx())
+        .await;
+    assert_eq!(r, ExecResult::Ok { attempts: 1 });
+    assert_eq!(
+        node_facts(c, w).await.cordoned_by_guard.as_deref(),
+        Some(NODE_ACTION)
+    );
+    k(&["uncordon", w]);
+    k(&["cordon", w]);
+    let human = node_facts(c, w).await;
+    assert!(human.unschedulable);
+    assert_eq!(human.cordoned_by_guard, None, "{human:?}");
 }
 
 /// The node patch on a real API server: a merge patch pinned by UID and resourceVersion; a stale

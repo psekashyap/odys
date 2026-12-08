@@ -1062,7 +1062,8 @@ submits the compensation to the kernel:
   namespace is still on the allow-list and the compensating action is not `tier: deny` under the
   current policy; a complete snapshot (`precondition_unknown` otherwise); the pins on what Guard left
   behind (replicas still equal to what Guard set; the current revision still the one the rollback
-  created; the node still carrying Guard's cordon annotation; `target_changed` otherwise); the anchor;
+  created; the node still cordoned by Guard: Guard's cordon annotation with the original action's id
+  while Guard's field manager alone owns `spec.unschedulable`; `target_changed` otherwise); the anchor;
 - not checked: the requester listing, evidence, tier and approval, `actions.scale.decrease`, cooldowns,
   budgets, freezes, the one-open-action rule against its own original, rollout suppression, HPA, GitOps
   ownership, PodDisruptionBudget headroom, blast radius. Its start debits no bucket, begins no cooldown

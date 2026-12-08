@@ -3,7 +3,7 @@
 //! annotation, the re-check before a write answered 409 is sent again, and what an interrupted patch
 //! left behind. Shared by the real cluster and the fake.
 
-use guard_core::mutation::{CORDON_ANNOTATION, Mutation};
+use guard_core::mutation::{CORDON_ANNOTATION, FIELD_MANAGER, Mutation};
 use guard_core::snapshot::NodeFacts;
 use k8s_openapi::api::core::v1::Node;
 use serde_json::{Value, json};
@@ -33,7 +33,8 @@ pub struct NodeObs {
     /// A pressure condition is `True`.
     pub pressure: bool,
     pub control_plane: bool,
-    /// Guard's cordon annotation reduced to an action id; any other value is `None`.
+    /// Guard's cordon ([`guard_cordon`]): the annotation's action id while Guard's field manager alone
+    /// owns `spec.unschedulable`; `None` otherwise.
     pub cordoned_by: Option<String>,
 }
 
@@ -47,6 +48,33 @@ pub fn guard_cordon_id(raw: Option<&str>) -> Option<String> {
                 || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
         });
     ok.then(|| s.to_string())
+}
+
+/// Guard's cordon of a node: the action id in Guard's annotation, counted only while Guard's field
+/// manager (`odys-guard`) is the only owner of `spec.unschedulable`. `kubectl cordon` and
+/// `kubectl uncordon` change the field, and with it its owner, but leave the annotation; so the
+/// annotation alone does not say that the cordon now in place is Guard's.
+pub fn guard_cordon(annotation: Option<&str>, unschedulable_managers: &[String]) -> Option<String> {
+    let guards = !unschedulable_managers.is_empty()
+        && unschedulable_managers.iter().all(|m| m == FIELD_MANAGER);
+    guard_cordon_id(annotation).filter(|_| guards)
+}
+
+/// The field managers that own `spec.unschedulable`: the `managedFields` entries of the node itself
+/// (not of a subresource) whose `fieldsV1` holds `f:spec` / `f:unschedulable`.
+pub fn unschedulable_managers(n: &Node) -> Vec<String> {
+    n.metadata
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|e| e.subresource.as_deref().is_none_or(str::is_empty))
+        .filter(|e| {
+            e.fields_v1
+                .as_ref()
+                .is_some_and(|f| f.0.pointer("/f:spec/f:unschedulable").is_some())
+        })
+        .map(|e| e.manager.clone().unwrap_or_default())
+        .collect()
 }
 
 pub fn from_api(n: &Node) -> Result<NodeObs, String> {
@@ -85,12 +113,13 @@ pub fn from_api(n: &Node) -> Result<NodeObs, String> {
         ready: is_true("Ready"),
         pressure: PRESSURE.iter().any(|p| is_true(p)),
         control_plane: CONTROL_PLANE_LABELS.iter().any(|l| labels.contains_key(*l)),
-        cordoned_by: guard_cordon_id(
+        cordoned_by: guard_cordon(
             n.metadata
                 .annotations
                 .as_ref()
                 .and_then(|a| a.get(CORDON_ANNOTATION))
                 .map(String::as_str),
+            &unschedulable_managers(n),
         ),
         name,
     })
@@ -210,7 +239,9 @@ pub fn describe(m: &Mutation, now: Result<Option<&NodeObs>, String>) -> Value {
 mod tests {
     use super::*;
     use k8s_openapi::api::core::v1::{NodeCondition, NodeSpec, NodeStatus};
-    use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+    use k8s_openapi::apimachinery::pkg::apis::meta::v1::{
+        FieldsV1, ManagedFieldsEntry, ObjectMeta,
+    };
     use std::collections::BTreeMap;
 
     const ID: &str = "act_01JABCDEFGHJKMNPQRSTVWXYZ0";
@@ -248,6 +279,25 @@ mod tests {
         }
     }
 
+    /// `node` with one `managedFields` entry per `(manager, subresource)`, each owning
+    /// `spec.unschedulable`.
+    fn managed_by(mut node: Node, managers: &[(&str, Option<&str>)]) -> Node {
+        node.metadata.managed_fields = Some(
+            managers
+                .iter()
+                .map(|(m, sub)| ManagedFieldsEntry {
+                    manager: Some(m.to_string()),
+                    operation: Some("Update".into()),
+                    subresource: sub.map(str::to_string),
+                    fields_type: Some("FieldsV1".into()),
+                    fields_v1: Some(FieldsV1(json!({"f:spec": {"f:unschedulable": {}}}))),
+                    ..ManagedFieldsEntry::default()
+                })
+                .collect(),
+        );
+        node
+    }
+
     fn obs(name: &str) -> NodeObs {
         NodeObs {
             name: name.into(),
@@ -274,7 +324,11 @@ mod tests {
 
     #[test]
     fn a_node_is_reduced_to_what_guard_needs() {
-        let n = from_api(&api_node("w1", &[], Some(ID))).expect("node");
+        let n = from_api(&managed_by(
+            api_node("w1", &[], Some(ID)),
+            &[(FIELD_MANAGER, None)],
+        ))
+        .expect("node");
         assert_eq!(
             n,
             NodeObs {
@@ -316,6 +370,30 @@ mod tests {
             assert_eq!(guard_cordon_id(Some(other)), None, "{other}");
         }
         assert_eq!(guard_cordon_id(None), None);
+    }
+
+    #[test]
+    fn a_cordon_is_guards_only_while_guard_alone_owns_the_field() {
+        let read = |managers: &[(&str, Option<&str>)]| {
+            from_api(&managed_by(api_node("w1", &[], Some(ID)), managers))
+                .expect("node")
+                .cordoned_by
+        };
+        assert_eq!(read(&[(FIELD_MANAGER, None)]), Some(ID.into()));
+        // `kubectl uncordon` then `kubectl cordon`: the field is kubectl's, the old id stays.
+        assert_eq!(read(&[("kubectl-cordon", None)]), None);
+        assert_eq!(read(&[]), None, "nobody owns the field");
+        assert_eq!(
+            read(&[(FIELD_MANAGER, None), ("kubectl-edit", None)]),
+            None,
+            "owned together with someone else"
+        );
+        // An entry of a subresource does not own the node's spec.
+        assert_eq!(
+            read(&[(FIELD_MANAGER, None), ("kubelet", Some("status"))]),
+            Some(ID.into())
+        );
+        assert_eq!(guard_cordon(Some("kubectl"), &[FIELD_MANAGER.into()]), None);
     }
 
     #[test]

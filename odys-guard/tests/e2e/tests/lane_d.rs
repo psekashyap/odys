@@ -233,3 +233,48 @@ async fn d05_an_approval_does_not_cover_a_node_changed_meanwhile() -> Result<()>
     })
     .await
 }
+
+/// `kubectl uncordon` and then `kubectl cordon` on a node Guard once cordoned leave Guard's old
+/// annotation in place, but the cordon is a human's now (`spec.unschedulable` belongs to kubectl):
+/// its uncordon waits for an operator.
+#[tokio::test]
+async fn d06_a_human_cordon_under_an_old_guard_annotation_needs_approval() -> Result<()> {
+    let Some(e) = start("d06").await? else {
+        return Ok(());
+    };
+    with_clean_nodes(&e, |e| async move {
+        let (workers, _) = e.node_names().await?;
+        let node = workers.first().context("no worker node")?.clone();
+        let done = cordon_approved(e, &node).await?;
+        let cid = id(&done)?;
+        e.wait_outcome(Who::Agent, &cid, 2 * MIN).await?;
+        for verb in ["uncordon", "cordon"] {
+            let out = e.h.kubectl(&[verb, &node]).await?;
+            ensure!(out.ok(), "kubectl {verb}: {}", out.stderr);
+        }
+        let (unschedulable, by) = e.node_state(&node).await?;
+        ensure!(
+            unschedulable && by.as_deref() == Some(cid.as_str()),
+            "after kubectl: unschedulable={unschedulable} annotation={by:?}"
+        );
+
+        let body = e.node_body(Who::Agent, "uncordon", &node);
+        let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
+        ensure!(
+            status(&a.body) == "pending_approval",
+            "uncordon of a node a human re-cordoned: {}",
+            show(&a)
+        );
+        ensure!(e.node_state(&node).await?.0, "{node} was uncordoned");
+        let id = id(&a.body)?;
+        let out = e
+            .approve(Who::Operator, &id, &action_hash(&a.body)?)
+            .await?;
+        ensure!(out.ok(), "approve {id}: {}", out.stderr);
+        let done = e.wait_closed(Who::Agent, &id, MIN).await?;
+        ensure!(status(&done) == "executed", "uncordon: {done}");
+        e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
+        Ok(())
+    })
+    .await
+}

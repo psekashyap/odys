@@ -392,6 +392,10 @@ only while `experimental.statefulset_daemonset` is on (POLICY.md section 21); ot
 control-plane node (unless the policy sets `nodes.allow_control_plane`), is not already cordoned, and
 cordoning it keeps the cluster inside the node blast radius (maximum cordoned nodes, minimum schedulable
 nodes). Guard annotates nodes it cordons; uncordon of a node someone else cordoned needs approval.
+A node counts as cordoned by Guard only while it carries Guard's annotation and Guard's field manager
+(`odys-guard`) alone owns `spec.unschedulable` in `managedFields`: `kubectl cordon` and
+`kubectl uncordon` take the field over and leave the annotation, so an old annotation under a human's
+cordon does not count.
 Uncordon of a node Guard cordoned is automatic by default and, like a scale up, has no health
 precondition. Both act only while `experimental.cordon` is on (POLICY.md section 21); otherwise the
 request is `denied` with `action_not_permitted` and `detail.reason: not_implemented`.

@@ -20,7 +20,9 @@ use guard_audit::AnchorHead;
 use guard_core::UnixMillis;
 use guard_core::action::{Target, TargetKind};
 use guard_core::health::HealthSnapshot;
-use guard_core::mutation::{CORDON_ANNOTATION, DryRunAnswer, ExecResult, Mutation, RESTARTED_AT};
+use guard_core::mutation::{
+    CORDON_ANNOTATION, DryRunAnswer, ExecResult, FIELD_MANAGER, Mutation, RESTARTED_AT,
+};
 use guard_core::snapshot::{
     GitopsDetect, NamespaceState, PodProblems, Snapshot, SnapshotRequest, SnapshotResult, StopRead,
     TargetState,
@@ -99,6 +101,8 @@ pub struct FakeNode {
     pub pressure: bool,
     pub labels: BTreeMap<String, String>,
     pub annotations: BTreeMap<String, String>,
+    /// The field managers that own `spec.unschedulable` (the API server's `managedFields`).
+    pub unschedulable_managers: Vec<String>,
 }
 
 impl FakeNode {
@@ -114,8 +118,9 @@ impl FakeNode {
             control_plane: crate::nodes::CONTROL_PLANE_LABELS
                 .iter()
                 .any(|l| self.labels.contains_key(*l)),
-            cordoned_by: crate::nodes::guard_cordon_id(
+            cordoned_by: crate::nodes::guard_cordon(
                 self.annotations.get(CORDON_ANNOTATION).map(String::as_str),
+                &self.unschedulable_managers,
             ),
         }
     }
@@ -231,6 +236,7 @@ impl FakeState {
             pressure: false,
             labels,
             annotations: BTreeMap::new(),
+            unschedulable_managers: Vec::new(),
         });
         uid
     }
@@ -257,10 +263,45 @@ impl FakeState {
         self.touch_on_patch.insert(name.to_string(), n);
     }
 
-    /// Cordon or uncordon by someone else (`kubectl cordon`), with Guard's annotation set to
-    /// `annotation` or removed.
+    /// Cordon or uncordon by someone else, who also sets Guard's annotation to `annotation` or removes
+    /// it. `spec.unschedulable` becomes that someone's (field manager `kubectl-cordon` or
+    /// `kubectl-uncordon`).
     pub fn set_unschedulable(&mut self, name: &str, unschedulable: bool, annotation: Option<&str>) {
+        let manager = if unschedulable {
+            "kubectl-cordon"
+        } else {
+            "kubectl-uncordon"
+        };
+        self.write_unschedulable(name, unschedulable, annotation, manager);
+    }
+
+    /// `kubectl cordon` (`true`) or `kubectl uncordon` (`false`): the field and its owner change, the
+    /// annotations stay as they are.
+    pub fn kubectl_set_unschedulable(&mut self, name: &str, unschedulable: bool) {
+        let annotation = self
+            .node(name)
+            .and_then(|n| n.annotations.get(CORDON_ANNOTATION).cloned());
+        self.set_unschedulable(name, unschedulable, annotation.as_deref());
+    }
+
+    /// What Guard's node patch leaves: the field (owned by Guard's field manager) and, for a cordon,
+    /// the annotation with the action id (removed for an uncordon).
+    pub fn guard_set_unschedulable(&mut self, name: &str, unschedulable: bool, action_id: &str) {
+        let annotation = unschedulable.then_some(action_id);
+        self.write_unschedulable(name, unschedulable, annotation, FIELD_MANAGER);
+    }
+
+    fn write_unschedulable(
+        &mut self,
+        name: &str,
+        unschedulable: bool,
+        annotation: Option<&str>,
+        manager: &str,
+    ) {
         if let Some(n) = self.node_mut(name) {
+            if n.unschedulable != unschedulable || n.unschedulable_managers.is_empty() {
+                n.unschedulable_managers = vec![manager.to_string()];
+            }
             n.unschedulable = unschedulable;
             match annotation {
                 Some(a) => {
@@ -281,6 +322,7 @@ impl FakeState {
             n.uid = uid.clone();
             n.unschedulable = false;
             n.annotations.clear();
+            n.unschedulable_managers.clear();
         }
         uid
     }
@@ -338,8 +380,7 @@ impl FakeState {
                 return (Answer::Status(409, "Conflict", vec![]), attempt);
             }
             if apply {
-                let annotation = unschedulable.then_some(action_id.as_str());
-                self.set_unschedulable(node, *unschedulable, annotation);
+                self.guard_set_unschedulable(node, *unschedulable, action_id);
             }
             return (Answer::Ok(200), attempt);
         }

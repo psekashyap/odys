@@ -315,7 +315,7 @@ async fn an_interrupted_cordon_is_observed_not_retried() {
             (n.uid.clone(), n.resource_version)
         };
         let mut st = landed.st();
-        st.set_unschedulable("w1", true, Some(&r.id));
+        st.guard_set_unschedulable("w1", true, &r.id);
         let n = st.node_mut("w1").unwrap();
         n.uid = uid;
         n.resource_version = rv + 1;
@@ -356,4 +356,73 @@ async fn a_restart_during_the_window_never_cordons_again() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(h.executed(), 1, "one cordon, across the restart");
     h.verify().await;
+}
+
+/// `kubectl uncordon` then `kubectl cordon` on a node Guard once cordoned: the old annotation stays,
+/// but the cordon now in place is a human's. Its uncordon needs an approval, and it does not count
+/// against `nodes.max_cordoned` (a cordon of another worker is not blocked by it).
+#[tokio::test]
+async fn a_human_cordon_under_an_old_guard_annotation_is_not_guards() {
+    let h = H::on(cluster(), &on()).await;
+    let c = cordon_w1(&h).await;
+    let c = finish(&h, &c.id, "w1", 2).await;
+    assert_eq!(verdict(&c), Some(VerdictView::NoChange), "{c:?}");
+    {
+        let mut st = h.cluster.st();
+        st.kubectl_set_unschedulable("w1", false);
+        st.kubectl_set_unschedulable("w1", true);
+    }
+    assert_eq!(annotation(&h, "w1").as_deref(), Some(c.id.as_str()));
+
+    let r = submit(&h, "uncordon", "w1").await;
+    assert_status(&r, Status::PendingApproval);
+    assert!(
+        r.reasons
+            .iter()
+            .any(|x| x.detail.as_ref().and_then(|d| d.get("why"))
+                == Some(&json!("only_guard_cordoned"))),
+        "{:?}",
+        r.reasons
+    );
+    assert!(unschedulable(&h, "w1"));
+    let r = submit(&h, "cordon", "w2").await;
+    assert_status(&r, Status::PendingApproval);
+    assert!(!has(&r, ReasonCode::BlastRadiusExceeded), "{:?}", codes(&r));
+    assert_eq!(h.executed(), 1);
+}
+
+/// The same hand-over inside a worsened cordon's window: the uncordon compensation does not lift the
+/// human's cordon; it is blocked with `target_changed` and the alert fires.
+#[tokio::test]
+async fn a_worsened_cordon_a_human_re_cordoned_is_not_uncordoned() {
+    let h = H::on(cluster(), &on()).await;
+    h.cluster
+        .st()
+        .after_node_samples("w1", 1, HealthChange::NodeNotReady);
+    let c = cordon_w1(&h).await;
+    let n = node_samples(&h, "w1");
+    h.until("a sample", Duration::from_secs(3), |h| {
+        node_samples(h, "w1") > n
+    })
+    .await;
+    {
+        let mut st = h.cluster.st();
+        st.kubectl_set_unschedulable("w1", false);
+        st.kubectl_set_unschedulable("w1", true);
+    }
+    let c = finish(&h, &c.id, "w1", 2).await;
+    assert_eq!(verdict(&c), Some(VerdictView::Worsened), "{c:?}");
+    h.until("the alert", Duration::from_secs(3), |h| {
+        h.notes
+            .kinds()
+            .contains(&"alert:compensation_blocked".to_string())
+    })
+    .await;
+    let o = h.get(&c.id).await;
+    let comp = o.outcome.as_ref().unwrap().compensation.clone();
+    assert_eq!(comp.state, CompensationState::Blocked);
+    let u = h.get(comp.action_id.as_deref().unwrap()).await;
+    assert!(has(&u, ReasonCode::TargetChanged), "{:?}", codes(&u));
+    assert_eq!(h.executed(), 1);
+    assert!(unschedulable(&h, "w1"));
 }
