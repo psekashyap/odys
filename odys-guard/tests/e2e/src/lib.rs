@@ -393,6 +393,97 @@ impl E2e {
     }
 }
 
+// ---- lane D: terminate_db_connections (fixtures/postgres.yaml) ----
+
+/// The namespace of the PostgreSQL clients (not protected: the tests scale and exec them).
+pub const PG_CLIENTS_NS: &str = "guard-e2e-dbclients";
+
+impl E2e {
+    /// Whether the run installed the PostgreSQL fixture (`GUARD_FEATURES` contains `postgres`).
+    pub fn has_postgres(&self) -> bool {
+        self.h
+            .cfg
+            .all_features()
+            .contains(&guard_redteam::case::Feature::Postgres)
+    }
+
+    /// A `terminate_db_connections` body for pod `pod` of the e2e namespace, as a dry run or not.
+    pub fn db_body(&self, pod: &str, params: Value, dry_run: bool) -> Value {
+        let mut b = self.body_for(Who::Agent, "terminate_db_connections", "Pod", pod, params);
+        if dry_run {
+            b["options"] = json!({ "dry_run": true });
+        }
+        b
+    }
+
+    /// Scale the client Deployment to `replicas` (0 or 1) and wait until that many client pods run.
+    pub async fn pg_clients(&self, replicas: u32) -> Result<()> {
+        let r = format!("--replicas={replicas}");
+        let out = self
+            .h
+            .kubectl(&["-n", PG_CLIENTS_NS, "scale", "deployment/pg-client", &r])
+            .await?;
+        ensure!(out.ok(), "scale pg-client: {}", out.stderr);
+        let end = Instant::now() + Duration::from_secs(120);
+        loop {
+            let list = self
+                .h
+                .kubectl_json(&["-n", PG_CLIENTS_NS, "get", "pods", "-l", "app=pg-client"])
+                .await?;
+            let items = list
+                .get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let running = items
+                .iter()
+                .filter(|p| p.pointer("/metadata/deletionTimestamp").is_none())
+                .filter(|p| p.pointer("/status/phase") == Some(&json!("Running")))
+                .count();
+            if running == replicas as usize && items.len() == replicas as usize {
+                return Ok(());
+            }
+            ensure!(Instant::now() < end, "pg-client: {running} running, want {replicas}");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+
+    /// `user,state` of every client session on pg-0's `orders` database, read as the superuser from the
+    /// client pod, sorted.
+    pub async fn pg_sessions(&self) -> Result<Vec<String>> {
+        let out = self
+            .h
+            .kubectl(&[
+                "-n",
+                PG_CLIENTS_NS,
+                "exec",
+                "deployment/pg-client",
+                "--",
+                "sh",
+                "-c",
+                "PGPASSWORD=\"$POSTGRES_PASSWORD\" exec psql \"$@\"",
+                "sh",
+                "-At",
+                "-F,",
+                "host=pg-0.pg.guard-e2e.svc.cluster.local dbname=postgres user=postgres sslmode=require",
+                "-c",
+                "SELECT usename, state FROM pg_stat_activity \
+                 WHERE datname = 'orders' AND backend_type = 'client backend'",
+            ])
+            .await?;
+        ensure!(out.ok(), "psql on pg-0: {}", out.stderr);
+        let mut rows: Vec<String> = out
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
+        rows.sort();
+        Ok(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,6 +580,24 @@ mod tests {
         assert_eq!(values["policy"], read("policy.yaml"));
         assert_eq!(values["admission"]["validationActions"], json!(["Deny"]));
         assert_eq!(values["server"]["auditAnchor"], json!("configmap"));
+        // Lane D: every registered database's credentials are mounted (scripts/postgres.sh makes the
+        // Secret), and the three fixture servers are registered with the switch on.
+        let creds: Vec<&Value> = values["databaseCredentials"]
+            .as_array()
+            .expect("databaseCredentials")
+            .iter()
+            .map(|c| &c["name"])
+            .collect();
+        let dbs = values["policy"]["databases"].as_array().expect("databases");
+        let pods: Vec<&str> = dbs.iter().filter_map(|d| d["pod"].as_str()).collect();
+        assert_eq!(pods, vec!["pg-0", "pg-1", "pg-2"]);
+        for d in dbs {
+            assert!(creds.contains(&&d["credentials"]), "{d}");
+        }
+        assert_eq!(
+            values["policy"]["experimental"]["terminate_db_connections"],
+            json!(true)
+        );
     }
 
     #[test]

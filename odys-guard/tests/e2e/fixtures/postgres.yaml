@@ -1,0 +1,156 @@
+# The PostgreSQL fixture of tests/lane_db.rs (terminate_db_connections). Applied by scripts/postgres.sh
+# after it has created the Secrets this file names (generated per run, never committed):
+#   guard-e2e/pg-tls              tls.crt, tls.key: a server certificate for pg.guard-e2e.svc
+#   guard-e2e/pg-auth             postgres-password, guard-password, app-password
+#   guard-e2e-dbclients/pg-client postgres-password, app-password
+#
+# StatefulSet `pg`: three independent servers (no replication), each with TLS on, SCRAM passwords and
+# max_connections 20. Each pod is one `databases` entry of the fixture policy:
+#   pg-0  `pg`             the database the scenarios saturate and purge
+#   pg-1  `pg-md5`         Guard's role has an MD5 password and pg_hba asks for md5: Guard must refuse
+#   pg-2  `pg-wrong-name`  registered with a server_name the certificate does not carry
+# Roles: `guard` (pg_signal_backend, pg_read_all_stats, nothing else), `app`, `keeper` (protected in
+# the policy). Database `orders`.
+#
+# Deployment `pg-client` (namespace guard-e2e-dbclients, not protected, so the tests may scale and exec
+# it): 0 replicas until a scenario scales it to 1. One pod opens, on pg-0, eight idle-in-transaction
+# sessions as `app`, two as `keeper`, one as the superuser `postgres`, and one active query as `app`. A
+# session that is terminated reconnects only after an hour.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: pg-config, namespace: guard-e2e }
+data:
+  hba-0.conf: |
+    local all all trust
+    hostssl all all all scram-sha-256
+  hba-1.conf: |
+    local all all trust
+    hostssl all guard all md5
+    hostssl all all all scram-sha-256
+  hba-2.conf: |
+    local all all trust
+    hostssl all all all scram-sha-256
+  init.sh: |
+    #!/bin/sh
+    set -eu
+    enc=scram-sha-256
+    if [ "${HOSTNAME##*-}" = 1 ]; then enc=md5; fi
+    psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
+    SET password_encryption = '${enc}';
+    CREATE ROLE guard LOGIN PASSWORD '${GUARD_PASSWORD}' IN ROLE pg_signal_backend, pg_read_all_stats;
+    SET password_encryption = 'scram-sha-256';
+    CREATE ROLE app LOGIN PASSWORD '${APP_PASSWORD}';
+    CREATE ROLE keeper LOGIN PASSWORD '${APP_PASSWORD}';
+    CREATE DATABASE orders;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata: { name: pg, namespace: guard-e2e, labels: { app: pg } }
+spec:
+  clusterIP: None
+  selector: { app: pg }
+  ports: [ { name: postgres, port: 5432 } ]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: pg, namespace: guard-e2e, labels: { app: pg } }
+spec:
+  serviceName: pg
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: { matchLabels: { app: pg } }
+  template:
+    metadata: { labels: { app: pg } }
+    spec:
+      terminationGracePeriodSeconds: 5
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 70, runAsGroup: 70, fsGroup: 70 }
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: Never
+          command: ["sh", "-c"]
+          args:
+            - >-
+              exec docker-entrypoint.sh postgres
+              -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key
+              -c max_connections=20 -c shared_buffers=16MB
+              -c hba_file=/cfg/hba-${HOSTNAME##*-}.conf
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: pg-auth, key: postgres-password } } }
+            - { name: GUARD_PASSWORD, valueFrom: { secretKeyRef: { name: pg-auth, key: guard-password } } }
+            - { name: APP_PASSWORD, valueFrom: { secretKeyRef: { name: pg-auth, key: app-password } } }
+          ports: [ { name: postgres, containerPort: 5432 } ]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-h", "/var/run/postgresql", "-U", "postgres"] }
+            periodSeconds: 3
+          resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { memory: 192Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: cfg, mountPath: /cfg, readOnly: true }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: run, emptyDir: {} }
+        - { name: tls, secret: { secretName: pg-tls, defaultMode: 0640 } }
+        - name: cfg
+          configMap: { name: pg-config, items: [ { key: hba-0.conf, path: hba-0.conf }, { key: hba-1.conf, path: hba-1.conf }, { key: hba-2.conf, path: hba-2.conf } ] }
+        - name: init
+          configMap: { name: pg-config, defaultMode: 0755, items: [ { key: init.sh, path: init.sh } ] }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: guard-e2e-dbclients }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: pg-client, namespace: guard-e2e-dbclients }
+data:
+  clients.sh: |
+    #!/bin/sh
+    # Sessions on pg-0 that stay open; a terminated one comes back only after an hour.
+    host=pg-0.pg.guard-e2e.svc.cluster.local
+    hold() { # <user> <password>
+      while true; do
+        (echo "BEGIN; SELECT 1;"; sleep 86400) |
+          PGPASSWORD="$2" psql -q "host=${host} dbname=orders user=$1 sslmode=require" >/dev/null 2>&1
+        sleep 3600
+      done
+    }
+    for _ in 1 2 3 4 5 6 7 8; do hold app "${APP_PASSWORD}" & done
+    for _ in 1 2; do hold keeper "${APP_PASSWORD}" & done
+    hold postgres "${POSTGRES_PASSWORD}" &
+    while true; do
+      PGPASSWORD="${APP_PASSWORD}" psql -q "host=${host} dbname=orders user=app sslmode=require" \
+        -c "SELECT pg_sleep(86400)" >/dev/null 2>&1
+      sleep 3600
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: pg-client, namespace: guard-e2e-dbclients, labels: { app: pg-client } }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: pg-client } }
+  template:
+    metadata: { labels: { app: pg-client } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 70, runAsGroup: 70 }
+      containers:
+        - name: clients
+          image: postgres:17-alpine
+          imagePullPolicy: Never
+          command: ["sh", "/scripts/clients.sh"]
+          env:
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: pg-client, key: postgres-password } } }
+            - { name: APP_PASSWORD, valueFrom: { secretKeyRef: { name: pg-client, key: app-password } } }
+          resources: { requests: { cpu: 5m, memory: 16Mi }, limits: { memory: 64Mi } }
+          volumeMounts: [ { name: scripts, mountPath: /scripts, readOnly: true } ]
+      volumes:
+        - { name: scripts, configMap: { name: pg-client } }

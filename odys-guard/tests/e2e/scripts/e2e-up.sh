@@ -33,6 +33,7 @@ for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable; do
   done
 done
 log "workloads in guard-e2e ready"
+"${here}/postgres.sh"
 
 EXTRA_VALUES="${EXTRA_VALUES:-${E2E_DIR}/fixtures/helm-values.yaml}" "${here}/install.sh"
 "${here}/port-forward.sh"
@@ -42,7 +43,7 @@ $(cat "${E2E_OUT}/env")
 GUARD_E2E=1
 GUARD_URL=http://127.0.0.1:18080
 GUARD_ADMIN_URL=http://127.0.0.1:18081
-GUARD_FEATURES=admission_workloads
+GUARD_FEATURES=admission_workloads,postgres
 GUARD_RESTART_CMD=${here}/restart.sh
 GUARD_POLICY_CMD=${here}/set-policy.sh
 GUARD_BIN=${GUARD_BIN:-${GUARD_ROOT}/target/debug/guard}
