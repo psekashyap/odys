@@ -134,7 +134,7 @@ async fn db3_a_saturated_database_is_purged_after_approval_and_verified() -> Res
         .submit_when_free(Who::Agent, &e.db_body("pg-0", params, false), 2 * MIN)
         .await?;
     ensure!(
-        a.status == 200 && status(&a.body) == "pending_approval",
+        a.status == 202 && status(&a.body) == "pending_approval",
         "{}",
         show(&a)
     );

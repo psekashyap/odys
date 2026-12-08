@@ -285,6 +285,17 @@ async fn a_failure_at_execution_fails_the_action_with_its_reason() {
 }
 
 #[tokio::test]
+async fn a_calm_database_is_blocked_at_submit_without_an_approval() {
+    let c = cluster();
+    c.st().database_mut(NS, POD).unwrap().backends.truncate(3);
+    let h = H::on(c, &on()).await;
+    let r = submit(&h, three()).await;
+    assert_status(&r, Status::Blocked);
+    assert!(has(&r, ReasonCode::TargetHealthy), "{:?}", codes(&r));
+    assert_eq!(h.executed(), 0);
+}
+
+#[tokio::test]
 async fn a_measurement_that_cannot_connect_blocks_before_any_approval() {
     let c = cluster();
     c.st().database_mut(NS, POD).unwrap().refuse = Some(DbFailure::TlsRefused);
