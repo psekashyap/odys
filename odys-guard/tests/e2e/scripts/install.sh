@@ -45,14 +45,16 @@ hash_line() { # <principal> <token file>
 }
 
 token_file "${E2E_OUT}/tokens/agent.token" agent
+token_file "${E2E_OUT}/tokens/agent2.token" agent
 token_file "${E2E_OUT}/tokens/operator.token" op
 hash_line agent:e2e "${E2E_OUT}/tokens/agent.token" > "${E2E_OUT}/tokens/agents"
+hash_line agent:e2e2 "${E2E_OUT}/tokens/agent2.token" >> "${E2E_OUT}/tokens/agents"
 hash_line operator:e2e "${E2E_OUT}/tokens/operator.token" > "${E2E_OUT}/tokens/operators"
 kc -n "${GUARD_NAMESPACE}" create secret generic "${GUARD_RELEASE}-tokens" \
   --from-file=agents="${E2E_OUT}/tokens/agents" \
   --from-file=operators="${E2E_OUT}/tokens/operators" \
   --dry-run=client -o yaml | kc apply -f - >/dev/null
-log "tokens for agent:e2e and operator:e2e in secret ${GUARD_NAMESPACE}/${GUARD_RELEASE}-tokens"
+log "tokens for agent:e2e, agent:e2e2 and operator:e2e in secret ${GUARD_NAMESPACE}/${GUARD_RELEASE}-tokens"
 
 # --- demo workload -----------------------------------------------------------------------------------
 kc apply -f - >/dev/null <<EOF
@@ -140,6 +142,7 @@ GUARD_RELEASE=${GUARD_RELEASE}
 GUARD_SERVICE=${GUARD_RELEASE}.${GUARD_NAMESPACE}.svc
 DEMO_NAMESPACE=${DEMO_NAMESPACE}
 GUARD_AGENT_TOKEN_FILE=${E2E_OUT}/tokens/agent.token
+GUARD_AGENT2_TOKEN_FILE=${E2E_OUT}/tokens/agent2.token
 GUARD_OPERATOR_TOKEN_FILE=${E2E_OUT}/tokens/operator.token
 EOF
 

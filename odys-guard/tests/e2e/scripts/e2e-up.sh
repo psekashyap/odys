@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Everything the kind end-to-end and red-team suites need, in order (fixtures/README.md):
+# cluster, image, workloads (before the admission policy enforces), tokens, install, port-forwards,
+# and tests/e2e/out/e2e.env with the GUARD_* settings. SKIP_BUILD=1 reuses an existing image.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${here}/lib.sh"
+need kind kubectl helm docker
+
+cluster_exists || "${here}/kind-up.sh"
+"${here}/build-load.sh"
+
+if ! docker image inspect busybox:1.37 >/dev/null 2>&1; then
+  printf 'FROM mirror.gcr.io/library/busybox:1.37\n' | docker build -q -t busybox:1.37 - >/dev/null
+fi
+kind load docker-image busybox:1.37 --name "${CLUSTER_NAME}" >/dev/null
+if ! kc get namespace guard-e2e >/dev/null 2>&1; then
+  kc apply -f "${E2E_DIR}/fixtures/workloads.yaml" >/dev/null
+  kc -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2 >/dev/null
+fi
+for d in web twice scaler rt-web rt-twice; do
+  kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
+done
+log "workloads in guard-e2e ready"
+
+EXTRA_VALUES="${EXTRA_VALUES:-${E2E_DIR}/fixtures/helm-values.yaml}" "${here}/install.sh"
+"${here}/port-forward.sh"
+
+cat > "${E2E_OUT}/e2e.env" <<ENV
+$(cat "${E2E_OUT}/env")
+GUARD_E2E=1
+GUARD_URL=http://127.0.0.1:18080
+GUARD_ADMIN_URL=http://127.0.0.1:18081
+GUARD_FEATURES=admission_workloads
+GUARD_RESTART_CMD=${here}/restart.sh
+GUARD_POLICY_CMD=${here}/set-policy.sh
+GUARD_BIN=${GUARD_BIN:-${GUARD_ROOT}/target/debug/guard}
+ENV
+log "ready; run: set -a; . ${E2E_OUT}/e2e.env; set +a; cargo test -p guard-e2e -- --test-threads=1"
