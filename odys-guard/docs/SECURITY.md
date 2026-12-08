@@ -330,7 +330,7 @@ start-up put Guard in it; it does not exit. They are: the chain does not verify,
 cannot be read, the anchor names a record the log does not contain, a `state_reset` record is
 unconfirmed, the newest record's timestamp is ahead of the wall clock by more than
 `evidence.clock_skew` (default 30s), or the kernel refuses a record of a log that passes these checks
-(`replay_failed`). The last is the clock check: Guard's time is never earlier than its
+(`replay_failed`). The fifth is the clock check: Guard's time is never earlier than its
 log, so a forged or mistaken future timestamp would otherwise pull the kernel's clock forward, and with
 it refill buckets and end cooldowns. In recovery mode `/healthz` answers 200, `/readyz` 503, `/metrics`
 is served, every `/v1/*` and `/mcp` request gets 503 `not_ready`, no action is evaluated or executed,
@@ -541,9 +541,9 @@ impersonator's. It runs for `dryRun=All` requests too, so a non-exempt caller's 
 the real request, and Guard's own dry runs pass through policy 4. And by our reading of the API server
 code, nothing in the policy plugin exempts the group `system:masters`: a cluster administrator's write to
 a matched resource is rejected like anyone else's. The kind tests confirm it with a client certificate
-in that group (kubeadm's `super-admin.conf`) against policies 2 and 3; policy 1 is exercised with the
-user of the kubeconfig kind exports, `kubernetes-admin`, which is in `kubeadm:cluster-admins` and is
-refused as well (red-team `bypass-admin-patch-deployment`).
+in that group (kubeadm's `super-admin.conf`) and with the user of the kubeconfig kind exports,
+`kubernetes-admin` (in `kubeadm:cluster-admins`), against policies 1, 2 and 3 (`tests/e2e/tests/lane_b.rs`;
+also red-team `bypass-admin-patch-deployment`).
 
 Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, under which policies 1
 to 3 reject nothing. Label one namespace. Over a soak period, read the API server audit log for the annotation

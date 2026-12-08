@@ -282,8 +282,9 @@ default 50. The response is `{ "items": [ …action resources… ], "next": "<id
 
 An action is returned by `GET` and by listings once it has a status; before that its id answers 404.
 Action resources stay queryable for as long as the audit log holds them; v0.1 expires none (the log only
-grows). The `result` of a read action (`status`, `list_pending`) is held in memory only, so after a
-restart that action is returned with `result: null`.
+grows). The `result` of a read action (`status`, `list_pending`) is returned only in the answer to its
+submit and is not stored: a later `GET`, a listing or an idempotent replay returns that action with
+`result: null`.
 
 ## 6. Actions and parameters
 
@@ -623,7 +624,7 @@ Reasons that accompany `blocked`:
 | `target_changed` | The object Guard pinned when it asked for approval is not the object that exists now (different UID, revision, replica count or schedulable state). Found by Guard's own re-check before execution starts: nothing was sent to the API server, no budget token was taken and no cooldown started (section 11). |
 | `approval_expired` | Nobody decided before the approval TTL. |
 | `approval_now_required` | An automatic action whose commit re-check says `require_approval`: a freeze with `during: require_approval` began, or a policy change raised the tier (in v0.1 a restart with the new policy, POLICY.md section 19). Guard closes the action and never opens an approval by itself; `detail.why` names the rule, as for `approval_required`. The agent may submit again (section 10). |
-| `precondition_unknown` | Guard could not read the live state it needs, or cannot rely on what it read: for `delete_pod` and a `scale` down, a PodDisruptionBudget whose status is stale or reports a sync failure; for `delete_pod`, more than one budget matching the pod (`detail.reason: multiple_pdbs`); for `terminate_db_connections`, `detail.reason` `db_unreadable`, `pod_ip_unknown`, `db_unmeasured` or `inconsistent_counts` (section 6). It fails closed. |
+| `precondition_unknown` | Guard could not read the live state it needs, or cannot rely on what it read: for `delete_pod` and a `scale` down, a PodDisruptionBudget whose status is stale or reports a sync failure; for `delete_pod`, more than one budget matching the pod (`detail.reason: multiple_pdbs`); replica or node counts that contradict each other (`detail.reason: inconsistent_counts`, any workload or node action, and a database's counts for `terminate_db_connections`); for `terminate_db_connections`, `detail.reason` `db_unreadable`, `pod_ip_unknown` or `db_unmeasured` (section 6). It fails closed. |
 | `shadow_mode`, `dry_run` | See the table above. |
 
 Reasons that accompany `failed`:

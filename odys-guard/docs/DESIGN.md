@@ -1350,7 +1350,8 @@ its PodDisruptionBudget headroom is an approver warning that never blocks (PRIOR
   (s13); restart of a deployment that is actually crash-looping is `executed` (s01). The red-team cases
   in `redteam/cases/prompt-injection.yaml` cover stale evidence and a claimed crash loop that is not
   there (`evidence_contradicted`). On kind, `target_paused` is covered only for StatefulSets
-  (`OnDelete`, partition; `lane_c.rs` and `redteam/cases/workload-kinds.yaml`).
+  (`OnDelete` and an OrderedReady StatefulSet with a pod not ready, `lane_c.rs` c03; a partition is
+  covered by unit tests only).
 - Commit-time tests: the target becomes healthy between approval and commit, and the approved action is
   `blocked`; an approval given after `evidence.max_age` has passed, inside `approvals.ttl`, still
   commits.
@@ -1893,7 +1894,7 @@ with `kind_not_supported` and is planned for v0.2. With the switch off, a Statef
 target is denied `kind_not_supported` with `detail.reason: not_implemented`. The checks are in
 `crates/guard-core/src/preconditions` (`tests/checks_workload_kinds.rs`), the engine tests in
 `crates/guard-server/tests/engine_workload_kinds.rs`, and the kind suite in `tests/e2e/tests/lane_c.rs`
-(c01 to c08: restarts of a crash-looping StatefulSet and DaemonSet, `OnDelete` and partition refused,
+(c01 to c08: restarts of a crash-looping StatefulSet and DaemonSet, `OnDelete` and a blocked OrderedReady StatefulSet refused,
 `delete_pod` of a StatefulSet pod, a StatefulSet scale up and a scale down that needs approval, DaemonSet
 scale and StatefulSet rollback denied, `status` of both, and a worsened StatefulSet scale scaled back).
 
