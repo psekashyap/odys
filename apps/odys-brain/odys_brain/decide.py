@@ -8,7 +8,7 @@ import re
 import time
 
 from . import NAME, VERSION, authority as authority_mod, candidate, explain
-from .common import Refused, contracts, iso, sha256_obj
+from .common import Refused, contracts, iso, r6, sha256_obj
 from .hypotheses import call_edges, generate
 from .investigate import DEFAULT_BUDGET, Evidence, investigate
 from .queries import LOCK_SIGNATURE, anomaly_context
@@ -208,6 +208,45 @@ def grade_of(p, sup_kinds):
     if p >= 0.35 and sup_kinds:
         return 'WEAK'
     return 'INSUFFICIENT'
+
+
+def explaining_share(lead, hyps, state, edges, det):
+    """(share, set-aside hypothesis ids): the leader's posterior among the hypotheses that can explain the symptoms of
+    its own component, used for its evidence grade.
+
+    The posterior is normalized over every hypothesis as if one cause explained the whole incident. A hypothesis on a
+    service that is not the leader's component, not one of its datastore/queue dependencies (or, for a dependency
+    leader, its owner service) and not one of its callees (transitively, on the call edges observed up to the cutoff)
+    cannot cause the leader component's own symptoms: it is a concurrent cause (a compound incident) or a propagated
+    effect (an upstream caller), so it is set aside for the grade. Only a leader localized by its own signal (a DIRECT
+    component, hypotheses.generate) is graded so: an indirectly implicated one may itself be an effect of any other
+    component, and nothing is set aside. When the leader's service has anomalous downstream
+    calls (a confirmed dn_err / dn_lat signal) but no call edge of it is observed, its callees are unknown and nothing is
+    set aside. The UNKNOWN hypothesis always competes. The posteriors themselves are unchanged."""
+    c = lead['component']
+    if lead['mechanism'] == 'UNKNOWN' or not lead.get('direct') or c[0] not in ('service', 'datastore', 'queue', 'workload'):
+        return state[lead['hypothesis_id']], []
+    svc = c[1]
+    if any(s.kind in ('dn_err', 'dn_lat') and s.service == svc for s in det['confirmed']) and not edges.get(svc):
+        return state[lead['hypothesis_id']], []
+    below, todo = {svc}, [svc]
+    while todo:
+        for b in edges.get(todo.pop(), {}):
+            if b not in below:
+                below.add(b)
+                todo.append(b)
+
+    def explains(h):
+        k = h['component']
+        if h['mechanism'] == 'UNKNOWN' or k == c:
+            return True
+        if k[0] in ('service', 'datastore', 'queue'):
+            return k[1] in below
+        return True     # a crashed non-service workload (a datastore or broker pod) may be behind any symptom
+    keep = [h['hypothesis_id'] for h in hyps if explains(h)]
+    aside = sorted(h['hypothesis_id'] for h in hyps if not explains(h))
+    z = sum(state[x] for x in keep)
+    return (r6(state[lead['hypothesis_id']] / z) if z > 0 else state[lead['hypothesis_id']]), aside
 
 
 # B2 (candidate): the leader's signals a remediation addresses, by mechanism (fixed before any run on the candidate)
@@ -489,7 +528,8 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
     lead = order[0]
     lid = lead['hypothesis_id']
     p = state[lid]
-    grade = grade_of(p, {kinds[e] for e in sup.get(lid, [])})
+    p_grade, rivals_set_aside = explaining_share(lead, hyps, state, edges, det)
+    grade = grade_of(p_grade, {kinds[e] for e in sup.get(lid, [])})
     if lead['mechanism'] == 'UNKNOWN' and grade != 'INSUFFICIENT':
         grade = 'WEAK' if p >= 0.35 else 'INSUFFICIENT'
     has_sup = bool(sup.get(lid))
@@ -524,7 +564,10 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
     ma = explain.model_assessment(scores, ev, svc, auth)
     conf = explain.fused_confidence(p, ma)
     unobserved = [x for x in ('kubernetes', 'logs', 'traces') if not view.stream_covered(x, t)] if candidate.ON else []
-    risk = explain.deploy_risk(view, t, det['onset'], wl, ev, unobserved='kubernetes' in unobserved)
+    # the rollout gate times a rollout against the onset of the leading workload's OWN regression (its earliest confirmed
+    # signal), not the incident's: in a compound incident another component's fault may have opened it earlier
+    own = [s.onset_time for s in det['confirmed'] if wl and s.service == wl]
+    risk = explain.deploy_risk(view, t, min(own) if own else det['onset'], wl, ev, unobserved='kubernetes' in unobserved)
     rgate = explain.rollout_gate(next((a for a, intent, _ in plan if intent == 'SELECT'), None), risk)
     if rgate['result'] == 'FAIL':
         plan = _downgrade_rollback(plan, rgate, lead)
@@ -593,6 +636,15 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
                             mode, pods_assumed, res_eid, unobserved, conf)
     if redate_claim is not None:
         expl['claims'].insert(1, redate_claim)
+    if rivals_set_aside:
+        expl['claims'].append({'claim': 'evidence grade %s rests on %s\'s share %.3f of the posterior among the hypotheses '
+                                        'that can explain the symptoms of %s (posterior %.3f over all); set aside as unable '
+                                        'to cause them (upstream callers or unrelated components: concurrent causes or '
+                                        'propagated effects): %s' % (
+                                            grade, lid, p_grade, lead['suspected_component'], p,
+                                            ', '.join(rivals_set_aside[:8]) + (' and %d more' % (len(rivals_set_aside) - 8)
+                                                                               if len(rivals_set_aside) > 8 else '')),
+                               'evidence_ids': list(sup.get(lid, []))[:4] or list(trigger)})
     sel_act = next((a for a in actions if a['status'] == 'SELECTED'), None)
     kinds = HOLD_KINDS.get(lead['mechanism'])
     addressed = sorted((x for x in det['signals'].values() if x.confirmed and x.service == svc

@@ -43,8 +43,9 @@ OBSERVATION_TIME_RULE = (
 RESOLUTION_APPLICATION = (
     'signals = every derived metric signal with a baseline (view.Signal with mu set) at the cutoff, plus the '
     'detector crash/kill event trigger (view.CRASH_REASONS on world workloads, rollout-related events excluded); '
-    'outside its band = Signal.is_anomalous (unchanged detector band) for the signal point in the latest complete '
-    'bucket at the cutoff (OBSERVATION_TIME_RULE); a signal with no point in that bucket is not outside; the event '
+    'outside its band = the signal point in the latest complete bucket at the cutoff (OBSERVATION_TIME_RULE) is '
+    'anomalous for the detector (Signal.assess: outside the detector band, or a moderate latency exceedance within a '
+    'sustained run that confirms); a signal with no point in that bucket is not outside; the event '
     'trigger is outside when such an event is observed within that bucket\'s interval; the detection cutoff never '
     'counts as a reassessment cutoff')
 # Candidate B1/B2 (odys_brain.candidate, default OFF; RETROSPECTIVE: written after seeing two live SHADOW episodes).
@@ -135,7 +136,7 @@ def outside_band(view, t):
     b = latest_complete_bucket(view, t)
     lo, hi = view.t0 + BUCKET_S * (b - 0.5), view.t0 + BUCKET_S * (b + 0.5)
     monitored = [s for s in sig.values() if s.mu is not None]
-    out = [s for s in monitored if b in s.points and b not in s.stale and s.is_anomalous(s.points[b])]
+    out = [s for s in monitored if b in s.anomalous]     # Signal.assess: the detector band (not stale, point present)
     events = [x for x in crash_events(view, t, lo - 1e-9, CRASH_REASONS) if x[1] < hi]
     desc = sorted(s.describe() for s in out) + ['%s event for %s at %s' % (e['reason'], w, e['at'])
                                                 for _, _, e, w in events]
