@@ -1983,6 +1983,14 @@ class LocalFactory(LocalFactoryBase):
         with self.assertRaisesRegex(factory_cli.FactoryRefused, 'writ'):
             factory_cli.tool_paths(k, m)
         os.chmod(k, 0o755)
+        with mock.patch.dict(os.environ, {factory_cli.MODCACHE_ENV: m}):
+            self.assertEqual(factory_cli.tool_paths(k), (k, m), 'ODYS_GOMOD names the cache when --modcache is not given')
+            self.assertEqual(factory_cli._modcache({}), m)
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'directory'):
+                factory_cli.tool_paths(k, m + '-missing')
+        with mock.patch.dict(os.environ, {factory_cli.MODCACHE_ENV: m + '-missing'}):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'directory'):
+                factory_cli.tool_paths(k)
         os.chmod(m, 0o777)
         with self.assertRaisesRegex(factory_cli.FactoryRefused, 'writ'):
             factory_cli.tool_paths(k, m)

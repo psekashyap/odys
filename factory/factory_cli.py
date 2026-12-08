@@ -58,6 +58,7 @@ MODE_ENV = 'ODYS_REMEDIATION_MODE'
 # C2: the kubectl and the Go module cache of the Factory host, configurable (--kubectl, --modcache) and verified (tool_paths)
 KUBECTL_DEFAULT = '/usr/local/bin/kubectl'
 MODCACHE_DEFAULT = '~/factory-work/gomod-build'
+MODCACHE_ENV = 'ODYS_GOMOD'               # as build_manifest.ENV_GOMOD: the module cache when the default is not where it lives
 
 
 class FactoryRefused(RuntimeError):
@@ -87,9 +88,9 @@ def ensure_docker(argv):
 # ---------------------------------------------------------------- the lab context
 def tool_paths(kubectl=None, modcache=None):
     """(kubectl, modcache), verified: kubectl an absolute path to an executable regular file, the module cache an absolute
-    directory, neither writable by anyone but its owner (root or this user). Defaults: KUBECTL_DEFAULT, MODCACHE_DEFAULT."""
+    directory, neither writable by anyone but its owner (root or this user). Defaults: KUBECTL_DEFAULT, $ODYS_GOMOD else MODCACHE_DEFAULT."""
     k = kubectl or KUBECTL_DEFAULT
-    m = os.path.expanduser(modcache or MODCACHE_DEFAULT)
+    m = os.path.expanduser(modcache or os.environ.get(MODCACHE_ENV) or MODCACHE_DEFAULT)
     why = []
     for path, what, want in ((k, 'kubectl', 'file'), (m, 'the module cache', 'dir')):
         if not os.path.isabs(path):
@@ -116,7 +117,7 @@ def _kubectl(lab):
 
 
 def _modcache(lab):
-    return lab.get('modcache') or os.path.expanduser(MODCACHE_DEFAULT)
+    return lab.get('modcache') or os.path.expanduser(os.environ.get(MODCACHE_ENV) or MODCACHE_DEFAULT)
 
 
 def build_and_policy(build_home=None, policy_path=None):
