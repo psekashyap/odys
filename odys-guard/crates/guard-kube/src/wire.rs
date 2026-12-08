@@ -181,6 +181,27 @@ pub fn json_patch_request(
         .map_err(|e| e.to_string())
 }
 
+/// A JSON merge patch (RFC 7386): used for nodes, whose `spec.unschedulable` may be absent and so
+/// cannot be pinned with a JSON Patch `test`; the body pins `metadata.uid` and `resourceVersion`.
+pub fn merge_patch_request(
+    path: &str,
+    field_manager: &str,
+    dry_run: bool,
+    body: &Value,
+) -> Result<http::Request<Vec<u8>>, String> {
+    let mut uri = format!("{path}?fieldManager={field_manager}");
+    if dry_run {
+        uri.push_str("&dryRun=All");
+    }
+    http::Request::builder()
+        .method(http::Method::PATCH)
+        .uri(uri)
+        .header(http::header::CONTENT_TYPE, "application/merge-patch+json")
+        .header(http::header::ACCEPT, "application/json")
+        .body(serde_json::to_vec(body).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
 pub fn json_request(
     method: http::Method,
     uri: &str,

@@ -52,6 +52,18 @@ pub fn from_status(
     }
 }
 
+/// The result with its attempt count set (a write re-sent after a 409).
+pub fn with_attempts(mut r: ExecResult, n: u32) -> ExecResult {
+    match &mut r {
+        ExecResult::Ok { attempts }
+        | ExecResult::Error { attempts, .. }
+        | ExecResult::Forbidden { attempts, .. }
+        | ExecResult::Timeout { attempts }
+        | ExecResult::Indeterminate { attempts, .. } => *attempts = n,
+    }
+    r
+}
+
 pub fn unreachable() -> ExecResult {
     error("unreachable", None, None, &[])
 }

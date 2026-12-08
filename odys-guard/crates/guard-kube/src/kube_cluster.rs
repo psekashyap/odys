@@ -2,7 +2,8 @@
 //!
 //! Every request is built here from validated names and typed fields and carries Guard's User-Agent.
 //! Reads that fail make the snapshot incomplete; writes are pinned by JSON Patch `test` operations or
-//! `preconditions.uid` and are sent once (DESIGN.md section 8).
+//! `preconditions.uid` and are sent once, except a node patch: a merge patch pinned by `metadata.uid`
+//! and `resourceVersion`, sent again after a 409 while the node is still as read (DESIGN.md section 8).
 
 use crate::model::{self, ResolvedOwner, Surroundings};
 use crate::observe::{self, ObserveTarget, SNAPSHOT_TIMED_OUT};
@@ -24,7 +25,7 @@ use guard_core::snapshot::{
 };
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
-use k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod};
+use k8s_openapi::api::core::v1::{ConfigMap, Namespace, Node, Pod};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use kube::core::ObjectList;
 use serde::de::DeserializeOwned;
@@ -253,8 +254,53 @@ impl KubeCluster {
         })
     }
 
+    /// Every node, reduced. A node being deleted is left out (it is going away).
+    async fn read_nodes(&self) -> Result<Vec<crate::nodes::NodeObs>, String> {
+        let all = self
+            .list::<Node>(&wire::collection("v1", None, "nodes"), None)
+            .await
+            .map_err(|f| format!("list nodes: {}", f.describe()))?;
+        all.iter()
+            .filter(|n| n.metadata.deletion_timestamp.is_none())
+            .map(crate::nodes::from_api)
+            .collect()
+    }
+
+    /// One node (`Ok(None)` when it is not there or is being deleted).
+    async fn read_node(&self, name: &str) -> Result<Option<crate::nodes::NodeObs>, String> {
+        if !wire::valid_name(name) {
+            return Err("invalid target name".to_string());
+        }
+        let path = format!("{}/{name}", wire::collection("v1", None, "nodes"));
+        match self.get::<Node>(&path, "nodes").await {
+            Ok(None) => Ok(None),
+            Ok(Some(n)) if n.metadata.deletion_timestamp.is_some() => Ok(None),
+            Ok(Some(n)) => crate::nodes::from_api(&n).map(Some),
+            Err(f) => Err(format!("get node {name}: {}", f.describe())),
+        }
+    }
+
     async fn read_snapshot(&self, req: &SnapshotRequest) -> Result<Snapshot, String> {
         let t = &req.target;
+        if t.kind == TargetKind::Node {
+            if t.namespace.is_some() {
+                return Err("a node target has no namespace".to_string());
+            }
+            if !wire::valid_name(&t.name) {
+                return Err("invalid target name".to_string());
+            }
+            // One list: the target and the cluster-wide counts come from the same read.
+            let all = self.read_nodes().await?;
+            let target = match all.iter().find(|n| n.name == t.name) {
+                Some(n) => TargetState::Node(Box::new(crate::nodes::facts(n, &all))),
+                None => TargetState::Missing,
+            };
+            return Ok(Snapshot {
+                read_at: now(),
+                namespace: None,
+                target,
+            });
+        }
         if !matches!(
             t.kind,
             TargetKind::Deployment
@@ -574,8 +620,76 @@ impl KubeCluster {
                     tested_patch: false,
                 })
             }
-            Mutation::SetUnschedulable { .. } | Mutation::TerminateDb { .. } => {
-                Err(results::unsupported())
+            Mutation::SetUnschedulable {
+                node,
+                resource_version,
+                ..
+            } => self.node_write(m, node, resource_version, dry_run),
+            Mutation::TerminateDb { .. } => Err(results::unsupported()),
+        }
+    }
+
+    /// The pinned merge patch of a node, with the resourceVersion to pin.
+    fn node_write(
+        &self,
+        m: &Mutation,
+        node: &str,
+        resource_version: &str,
+        dry_run: bool,
+    ) -> Result<Write, ExecResult> {
+        let invalid = || results::error("rejected", None, Some("InvalidTarget"), &[]);
+        if !wire::valid_name(node) {
+            return Err(invalid());
+        }
+        let body = crate::nodes::patch_body(m, resource_version).ok_or_else(invalid)?;
+        let path = format!("{}/{node}", wire::collection("v1", None, "nodes"));
+        let request = wire::merge_patch_request(&path, FIELD_MANAGER, dry_run, &body)
+            .map_err(|_| invalid())?;
+        Ok(Write {
+            request,
+            tested_patch: false,
+        })
+    }
+
+    /// A node patch: sent with the resourceVersion read at commit; after a 409, the node is read again
+    /// and, while it is still as read (same UID, not yet in the target state, Guard's annotation
+    /// unchanged), sent again with the new resourceVersion. At most [`crate::nodes::MAX_ATTEMPTS`]
+    /// writes, all within the executor deadline.
+    async fn run_node(&self, m: &Mutation, ctx: &ExecCtx, deadline: Instant) -> ExecResult {
+        let Mutation::SetUnschedulable {
+            node,
+            resource_version,
+            ..
+        } = m
+        else {
+            return results::unsupported();
+        };
+        let mut rv = resource_version.clone();
+        let mut attempt = 1;
+        loop {
+            let write = match self.node_write(m, node, &rv, false) {
+                Ok(w) => w,
+                Err(r) => return r,
+            };
+            let r = self.send_write(write, m, ctx, deadline).await;
+            let conflict = matches!(
+                &r,
+                ExecResult::Error {
+                    http_status: Some(409),
+                    ..
+                }
+            );
+            if !conflict || attempt >= crate::nodes::MAX_ATTEMPTS {
+                return results::with_attempts(r, attempt);
+            }
+            let reread = tokio::time::timeout_at(deadline, self.read_node(node)).await;
+            match reread {
+                Ok(Ok(Some(now))) if crate::nodes::still_as_read(m, &now) => {
+                    rv = now.resource_version;
+                    attempt += 1;
+                }
+                // Changed by someone else, gone, unreadable or out of time: the 409 stands.
+                _ => return results::with_attempts(r, attempt),
             }
         }
     }
@@ -638,10 +752,24 @@ impl KubeCluster {
     }
 
     async fn run(&self, m: &Mutation, ctx: &ExecCtx, deadline: Instant) -> ExecResult {
+        if let Mutation::SetUnschedulable { .. } = m {
+            return self.run_node(m, ctx, deadline).await;
+        }
         let write = match self.build_write(m, false) {
             Ok(w) => w,
             Err(r) => return r,
         };
+        self.send_write(write, m, ctx, deadline).await
+    }
+
+    /// Send one write and map the answer (DESIGN.md section 8, "Results").
+    async fn send_write(
+        &self,
+        write: Write,
+        m: &Mutation,
+        ctx: &ExecCtx,
+        deadline: Instant,
+    ) -> ExecResult {
         let sent = tokio::time::timeout_at(
             deadline,
             wire::send(&self.client, write.request, &self.ua(Some(ctx))),
@@ -947,6 +1075,17 @@ impl Cluster for KubeCluster {
             ObserveTarget::Workload(t) => Some(self.observe_workload(mutation, t).await),
             ObserveTarget::Pod { namespace, name } => {
                 Some(self.observe_pod(mutation, &namespace, &name).await)
+            }
+            ObserveTarget::Node { name } => {
+                let read = tokio::time::timeout(SNAPSHOT_TIMEOUT, self.read_node(&name)).await;
+                let node = match read {
+                    Err(_) => Err("timed out".to_string()),
+                    Ok(r) => r,
+                };
+                Some(crate::nodes::describe(
+                    mutation,
+                    node.as_ref().map(Option::as_ref).map_err(Clone::clone),
+                ))
             }
         }
     }

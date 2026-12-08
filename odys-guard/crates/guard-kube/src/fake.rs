@@ -20,7 +20,7 @@ use guard_audit::AnchorHead;
 use guard_core::UnixMillis;
 use guard_core::action::{Target, TargetKind};
 use guard_core::health::HealthSnapshot;
-use guard_core::mutation::{DryRunAnswer, ExecResult, Mutation, RESTARTED_AT};
+use guard_core::mutation::{CORDON_ANNOTATION, DryRunAnswer, ExecResult, Mutation, RESTARTED_AT};
 use guard_core::snapshot::{
     GitopsDetect, NamespaceState, PodProblems, Snapshot, SnapshotRequest, SnapshotResult, StopRead,
     TargetState,
@@ -82,6 +82,43 @@ pub enum HealthChange {
     /// `ProgressDeadlineExceeded` (Deployment); for a StatefulSet or DaemonSet, an update left pending
     /// with every pod crash-looping.
     Stalled,
+    /// A node's `Ready` condition turns false (nodes only; see [`FakeState::after_node_samples`]).
+    NodeNotReady,
+    /// A node's `Ready` condition turns true again.
+    NodeReady,
+}
+
+/// A node as the fake API server holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FakeNode {
+    pub name: String,
+    pub uid: String,
+    pub resource_version: u64,
+    pub unschedulable: bool,
+    pub ready: bool,
+    pub pressure: bool,
+    pub labels: BTreeMap<String, String>,
+    pub annotations: BTreeMap<String, String>,
+}
+
+impl FakeNode {
+    /// The node as the real reader reduces it.
+    pub fn obs(&self) -> crate::nodes::NodeObs {
+        crate::nodes::NodeObs {
+            name: self.name.clone(),
+            uid: self.uid.clone(),
+            resource_version: self.resource_version.to_string(),
+            unschedulable: self.unschedulable,
+            ready: self.ready,
+            pressure: self.pressure,
+            control_plane: crate::nodes::CONTROL_PLANE_LABELS
+                .iter()
+                .any(|l| self.labels.contains_key(*l)),
+            cordoned_by: crate::nodes::guard_cordon_id(
+                self.annotations.get(CORDON_ANNOTATION).map(String::as_str),
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +163,14 @@ pub struct FakeState {
     pub dry_runs: Vec<(Mutation, DryRunAnswer)>,
     pub events: Vec<FakeEvent>,
     pub self_check: SelfCheckReport,
+    /// Nodes (cluster-scoped).
+    pub nodes: Vec<FakeNode>,
+    /// Per node: how many of the next node patches find the resourceVersion moved just before they
+    /// land (a status update racing each attempt).
+    pub touch_on_patch: BTreeMap<String, u32>,
     next_uid: u64,
+    /// The fake's etcd revision: the resourceVersion of the next node write.
+    next_rv: u64,
 }
 
 impl Default for FakeState {
@@ -150,7 +194,151 @@ impl Default for FakeState {
             dry_runs: Vec::new(),
             events: Vec::new(),
             self_check: SelfCheckReport::default(),
+            nodes: Vec::new(),
+            touch_on_patch: BTreeMap::new(),
             next_uid: 0,
+            next_rv: 1000,
+        }
+    }
+}
+
+// ---- nodes ----
+
+impl FakeState {
+    fn bump_rv(&mut self) -> u64 {
+        self.next_rv += 1;
+        self.next_rv
+    }
+
+    /// A ready, schedulable node (a control-plane node when `control_plane`). Returns its UID.
+    pub fn add_node(&mut self, name: &str, control_plane: bool) -> String {
+        let uid = self.new_uid();
+        let rv = self.bump_rv();
+        let mut labels = BTreeMap::new();
+        labels.insert("kubernetes.io/hostname".to_string(), name.to_string());
+        if control_plane {
+            labels.insert(
+                crate::nodes::CONTROL_PLANE_LABELS[0].to_string(),
+                String::new(),
+            );
+        }
+        self.nodes.push(FakeNode {
+            name: name.to_string(),
+            uid: uid.clone(),
+            resource_version: rv,
+            unschedulable: false,
+            ready: true,
+            pressure: false,
+            labels,
+            annotations: BTreeMap::new(),
+        });
+        uid
+    }
+
+    pub fn node(&self, name: &str) -> Option<&FakeNode> {
+        self.nodes.iter().find(|n| n.name == name)
+    }
+
+    /// The node, for a change; every change through here moves its resourceVersion.
+    pub fn node_mut(&mut self, name: &str) -> Option<&mut FakeNode> {
+        let rv = self.bump_rv();
+        let n = self.nodes.iter_mut().find(|n| n.name == name)?;
+        n.resource_version = rv;
+        Some(n)
+    }
+
+    /// A status update: only the resourceVersion moves.
+    pub fn touch_node(&mut self, name: &str) {
+        let _ = self.node_mut(name);
+    }
+
+    /// The next `n` patches of the node each find its resourceVersion moved just before they land.
+    pub fn touch_on_patch(&mut self, name: &str, n: u32) {
+        self.touch_on_patch.insert(name.to_string(), n);
+    }
+
+    /// Cordon or uncordon by someone else (`kubectl cordon`), with Guard's annotation set to
+    /// `annotation` or removed.
+    pub fn set_unschedulable(&mut self, name: &str, unschedulable: bool, annotation: Option<&str>) {
+        if let Some(n) = self.node_mut(name) {
+            n.unschedulable = unschedulable;
+            match annotation {
+                Some(a) => {
+                    n.annotations
+                        .insert(CORDON_ANNOTATION.to_string(), a.to_string());
+                }
+                None => {
+                    n.annotations.remove(CORDON_ANNOTATION);
+                }
+            }
+        }
+    }
+
+    /// Delete and re-create the node under the same name: a new UID. Returns it.
+    pub fn recreate_node(&mut self, name: &str) -> String {
+        let uid = self.new_uid();
+        if let Some(n) = self.node_mut(name) {
+            n.uid = uid.clone();
+            n.unschedulable = false;
+            n.annotations.clear();
+        }
+        uid
+    }
+
+    /// Apply `change` (`NodeNotReady` or `NodeReady`) to the node before its sample number `n + 1`.
+    pub fn after_node_samples(&mut self, name: &str, n: u32, change: HealthChange) {
+        self.after_samples("", name, n, change);
+    }
+
+    fn node_facts(&self, name: &str) -> Option<guard_core::snapshot::NodeFacts> {
+        let all: Vec<crate::nodes::NodeObs> = self.nodes.iter().map(FakeNode::obs).collect();
+        let target = all.iter().find(|n| n.name == name)?;
+        Some(crate::nodes::facts(target, &all))
+    }
+
+    /// The node patch as the real executor sends it: pinned by UID and resourceVersion, and after a
+    /// 409 sent again (at most three attempts in all) while the node is still as Guard read it.
+    fn patch_node(&mut self, m: &Mutation, apply: bool) -> (Answer, u32) {
+        let Mutation::SetUnschedulable {
+            node,
+            resource_version,
+            unschedulable,
+            action_id,
+            uid,
+            ..
+        } = m
+        else {
+            return (Answer::Unsupported, 1);
+        };
+        let mut rv = resource_version.clone();
+        let mut attempt = 1;
+        loop {
+            if apply && let Some(left) = self.touch_on_patch.get_mut(node.as_str()) {
+                if *left > 0 {
+                    *left -= 1;
+                    self.touch_node(node);
+                }
+            }
+            let Some(n) = self.node(node).cloned() else {
+                return (Answer::Status(404, "NotFound", vec![]), attempt);
+            };
+            if n.uid != *uid {
+                return (Answer::Status(409, "Conflict", vec![]), attempt);
+            }
+            if n.resource_version.to_string() != rv {
+                let obs = n.obs();
+                if attempt < crate::nodes::MAX_ATTEMPTS && crate::nodes::still_as_read(m, &obs) {
+                    attempt += 1;
+                    rv = obs.resource_version;
+                    continue;
+                }
+                return (Answer::Status(409, "Conflict", vec![]), attempt);
+            }
+            if apply {
+                let annotation = unschedulable.then_some(action_id.as_str());
+                self.set_unschedulable(node, *unschedulable, annotation);
+            }
+            return (Answer::Ok(200), attempt);
         }
     }
 }
@@ -487,6 +675,7 @@ impl FakeState {
             HealthChange::Healthy => (true, true, PodProblems::default()),
             HealthChange::CrashLooping => (false, true, crash),
             HealthChange::Stalled => (false, false, crash),
+            HealthChange::NodeNotReady | HealthChange::NodeReady => return,
         };
         let some = |n: i64| if all_updated { n } else { n.min(1) };
         let updated = if let Some(st) = self.statefulset_mut(namespace, name) {
@@ -658,6 +847,12 @@ impl FakeState {
 
     /// Apply a health change to a Deployment and its pods.
     pub fn apply_health(&mut self, namespace: &str, name: &str, change: HealthChange) {
+        if let HealthChange::NodeNotReady | HealthChange::NodeReady = change {
+            if let Some(n) = self.node_mut(name) {
+                n.ready = change == HealthChange::NodeReady;
+            }
+            return;
+        }
         let now = self.now;
         let Some(d) = self.deployment_mut(namespace, name) else {
             self.apply_template_health(namespace, name, change);
@@ -709,6 +904,7 @@ impl FakeState {
                     last_update: Some(now),
                 });
             }
+            HealthChange::NodeNotReady | HealthChange::NodeReady => {}
         }
     }
 
@@ -744,6 +940,18 @@ impl FakeState {
     /// The snapshot the real reader would produce for this state.
     pub fn build_snapshot(&self, req: &SnapshotRequest) -> SnapshotResult {
         let t = &req.target;
+        if t.kind == TargetKind::Node && t.namespace.is_none() {
+            return SnapshotResult::Complete {
+                snapshot: Snapshot {
+                    read_at: self.now,
+                    namespace: None,
+                    target: match self.node_facts(&t.name) {
+                        Some(n) => TargetState::Node(Box::new(n)),
+                        None => TargetState::Missing,
+                    },
+                },
+            };
+        }
         let Some(ns) = t.namespace.as_deref() else {
             return SnapshotResult::Incomplete {
                 what: format!("{} targets are not supported yet", t.kind),
@@ -1040,7 +1248,11 @@ impl FakeState {
                 }
                 Answer::Ok(201)
             }
-            Mutation::SetUnschedulable { .. } | Mutation::TerminateDb { .. } => Answer::Unsupported,
+            Mutation::SetUnschedulable { .. } => match self.patch_node(m, apply) {
+                (answer, 1) => answer,
+                (answer, attempts) => Answer::After(Box::new(answer), attempts),
+            },
+            Mutation::TerminateDb { .. } => Answer::Unsupported,
         }
     }
 
@@ -1064,6 +1276,10 @@ impl FakeState {
                     Ok(pod.map(|p| p.uid.as_str())),
                 ))
             }
+            crate::observe::ObserveTarget::Node { name } => {
+                let node = self.node(&name).map(FakeNode::obs);
+                Some(crate::nodes::describe(m, Ok(node.as_ref())))
+            }
         }
     }
 }
@@ -1075,6 +1291,8 @@ enum Answer {
     TestFailed,
     Status(u16, &'static str, Vec<&'static str>),
     Unsupported,
+    /// The answer to the last of this many attempts (a node patch re-sent after a 409).
+    After(Box<Answer>, u32),
 }
 
 impl Answer {
@@ -1088,6 +1306,7 @@ impl Answer {
                 crate::results::from_status(code, Some(reason), &causes, false)
             }
             Answer::Unsupported => crate::results::unsupported(),
+            Answer::After(answer, n) => crate::results::with_attempts(answer.exec_result(), n),
         }
     }
     fn dry_run(self) -> DryRunAnswer {
@@ -1116,6 +1335,7 @@ impl Answer {
                 causes: vec![],
                 would_select: None,
             },
+            Answer::After(answer, _) => answer.dry_run(),
         }
     }
 }
@@ -1358,8 +1578,8 @@ impl Cluster for FakeCluster {
             .iter()
             .filter(|t| {
                 n > t.after_samples
-                    && target.kind.is_workload()
-                    && target.namespace.as_deref() == Some(t.namespace.as_str())
+                    && (target.kind.is_workload() || target.kind == TargetKind::Node)
+                    && target.namespace.as_deref().unwrap_or("") == t.namespace.as_str()
                     && target.name == t.name
             })
             .cloned()

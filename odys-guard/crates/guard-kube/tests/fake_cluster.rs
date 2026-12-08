@@ -132,13 +132,23 @@ async fn unsupported_kinds_are_incomplete() {
             TargetState::Missing
         );
     }
+    // Nodes are read (lane D): a missing one is missing. A node target with a namespace is not.
     let node = Target {
         namespace: None,
         kind: TargetKind::Node,
         name: "n1".into(),
     };
+    assert_eq!(
+        complete(&c, req(node, false)).await.target,
+        TargetState::Missing
+    );
+    let namespaced = Target {
+        namespace: Some("shop".into()),
+        kind: TargetKind::Node,
+        name: "n1".into(),
+    };
     assert!(matches!(
-        c.snapshot(&req(node, false)).await,
+        c.snapshot(&req(namespaced, false)).await,
         SnapshotResult::Incomplete { .. }
     ));
 }
@@ -420,7 +430,7 @@ async fn multiple_budgets_make_eviction_indeterminate() {
 }
 
 #[tokio::test]
-async fn phase_two_mutations_are_rejected() {
+async fn a_patch_of_a_missing_node_is_rejected() {
     let c = FakeCluster::new();
     let m = Mutation::SetUnschedulable {
         node: "n1".into(),
