@@ -935,3 +935,44 @@ pub struct ConfigMapAnchor {
     pub namespace: String,
     pub name: String,
 }
+
+/// The answer of a TokenReview: whether the token is valid, for whom, and for which audiences.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TokenReviewAnswer {
+    pub authenticated: bool,
+    pub username: Option<String>,
+    pub audiences: Vec<String>,
+}
+
+impl KubeCluster {
+    /// Validate an agent's ServiceAccount token with a TokenReview for `audience` (API.md section 2).
+    /// Any failure is an error: the caller answers 401.
+    pub async fn token_review(
+        &self,
+        token: &str,
+        audience: &str,
+    ) -> Result<TokenReviewAnswer, ClusterError> {
+        use k8s_openapi::api::authentication::v1::{TokenReview, TokenReviewSpec};
+        let review = TokenReview {
+            spec: TokenReviewSpec {
+                token: token.to_string(),
+                audiences: Some(vec![audience.to_string()]),
+            },
+            ..Default::default()
+        };
+        let api: kube::Api<TokenReview> = kube::Api::all(self.client.clone());
+        let answer = tokio::time::timeout(
+            crate::SNAPSHOT_TIMEOUT,
+            api.create(&kube::api::PostParams::default(), &review),
+        )
+        .await
+        .map_err(|_| ClusterError::Timeout)?
+        .map_err(|e| ClusterError::Api(format!("tokenreview: {e}")))?;
+        let status = answer.status.unwrap_or_default();
+        Ok(TokenReviewAnswer {
+            authenticated: status.authenticated.unwrap_or(false),
+            username: status.user.and_then(|u| u.username),
+            audiences: status.audiences.unwrap_or_default(),
+        })
+    }
+}

@@ -348,7 +348,6 @@ pub fn run() -> ExitCode {
 
 /// The flags of `guard serve` that are not configuration file settings (DESIGN.md section 14). Read by
 /// the engine wiring of `run_serve`.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ServeFlags {
     pub kubeconfig: Option<PathBuf>,
@@ -359,8 +358,18 @@ pub struct ServeFlags {
 
 /// Run the Guard server with a validated configuration. Wired to the engine by the engine lane.
 pub fn run_serve(config: ServerConfig, flags: ServeFlags) -> anyhow::Result<()> {
-    let _ = (config, flags);
-    anyhow::bail!("guard serve is not wired to the engine yet")
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(guard_server::serve::run(
+        config,
+        guard_server::serve::ServeOptions {
+            kubeconfig: flags.kubeconfig,
+            strict_rbac: flags.strict_rbac,
+            mode: flags.mode,
+        },
+    ))
+    .map_err(anyhow::Error::msg)
 }
 
 // --- agent clients ----------------------------------------------------------------------------

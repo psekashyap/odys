@@ -14,3 +14,4 @@ pub mod http_api;
 pub mod mcp;
 pub mod notifier;
 pub mod page;
+pub mod serve;
