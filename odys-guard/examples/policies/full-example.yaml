@@ -1,0 +1,64 @@
+# Every optional entry of POLICY.md section 3 written out: requesters, freezes, GitOps markers and
+# databases. Keys left out take their defaults. Check it with `guard policy validate`.
+apiVersion: guard.odys.dev/v1alpha1
+kind: Policy
+metadata:
+  name: shop-production
+
+mode: enforce
+
+namespaces:
+  allow: [shop, payments]
+
+requesters:
+  - id: "agent:claude-code"
+    actions: ["*"]
+    namespaces: ["*"]
+  - id: "agent:new-agent"
+    actions: [restart, delete_pod, status, list_pending]
+    namespaces: [shop]
+    always_require_approval: true
+    budget: { capacity: 2, refill_every: 30m }
+  - id: "sa:ops:remediator"
+    actions: [restart, scale, status]
+    namespaces: [payments]
+
+gitops:
+  detect: [argocd, flux]
+  extra_markers:
+    - label: app.kubernetes.io/instance
+    - annotation: example.com/managed-by
+
+freezes:
+  - name: weekend
+    weekly: { days: [sat, sun], from: "00:00", to: "24:00", timezone: "Europe/Paris" }
+    namespaces: ["*"]
+    actions: ["*"]
+    during: block
+  - name: peak-sale
+    from: "2026-11-27T00:00:00Z"
+    to:   "2026-11-30T00:00:00Z"
+    namespaces: [shop]
+    actions: [restart, scale, rollback]
+    during: require_approval
+
+databases:
+  - name: orders
+    namespace: shop
+    pod: orders-postgres-0
+    port: 5432
+    credentials: orders
+    tls: require
+    server_name: orders-postgres.shop.svc
+    saturation_percent: 80
+    max_terminate: 20
+    protected_users: [replicator]
+
+actions:
+  scale:
+    bounds: { max_replicas: 12 }
+    decrease: require_approval
+  rollback:
+    outcome: { compensate: off }
+  delete_pod:
+    max_percent_of_owner: 25
