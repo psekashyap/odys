@@ -1,0 +1,119 @@
+# StatefulSets and DaemonSets for the lane C kind suite (tests/lane_c.rs), applied with workloads.yaml
+# (same namespace, same rule: before the admission policy enforces). No PersistentVolumeClaims, so kind
+# needs no storage. Every pod carries app=<workload name>.
+apiVersion: v1
+kind: Service
+metadata: { name: sts, namespace: guard-e2e }
+spec:
+  clusterIP: None               # the headless Service the StatefulSets name
+  selector: { tier: sts }
+  ports: [ { port: 80 } ]
+---
+# Healthy, 2 replicas, Parallel: healthy restart refused, scale up runs, scale down needs approval.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db-web, namespace: guard-e2e, labels: { app: db-web } }
+spec:
+  serviceName: sts
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector: { matchLabels: { app: db-web } }
+  template:
+    metadata: { labels: { app: db-web, tier: sts } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping, 2 replicas, Parallel: restart runs.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db-broken, namespace: guard-e2e, labels: { app: db-broken } }
+spec:
+  serviceName: sts
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector: { matchLabels: { app: db-broken } }
+  template:
+    metadata: { labels: { app: db-broken, tier: sts } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping, 1 replica, OrderedReady (the default): a restart would roll nothing (refused); its pod
+# is replaced with delete_pod (same name, new UID).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db-ordered, namespace: guard-e2e, labels: { app: db-ordered } }
+spec:
+  serviceName: sts
+  replicas: 1
+  selector: { matchLabels: { app: db-ordered } }
+  template:
+    metadata: { labels: { app: db-ordered, tier: sts } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping, OnDelete: a restart would roll nothing (refused).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db-ondelete, namespace: guard-e2e, labels: { app: db-ondelete } }
+spec:
+  serviceName: sts
+  replicas: 1
+  podManagementPolicy: Parallel
+  updateStrategy: { type: OnDelete }
+  selector: { matchLabels: { app: db-ondelete } }
+  template:
+    metadata: { labels: { app: db-ondelete, tier: sts } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy, one pod per worker node: healthy restart refused, status, scale refused.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: agent, namespace: guard-e2e, labels: { app: agent } }
+spec:
+  selector: { matchLabels: { app: agent } }
+  template:
+    metadata: { labels: { app: agent } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Crash-looping on every worker node: restart runs.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: agent-broken, namespace: guard-e2e, labels: { app: agent-broken } }
+spec:
+  selector: { matchLabels: { app: agent-broken } }
+  template:
+    metadata: { labels: { app: agent-broken } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

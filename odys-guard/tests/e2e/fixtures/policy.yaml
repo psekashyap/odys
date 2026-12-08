@@ -77,3 +77,6 @@ actions:
     when_healthy: block
     cooldown: 45s
     budget: { capacity: 100, refill_every: 10s }
+
+experimental:
+  statefulset_daemonset: true   # lane C: StatefulSets and DaemonSets (POLICY.md section 21)

@@ -16,10 +16,21 @@ fi
 kind load docker-image busybox:1.37 --name "${CLUSTER_NAME}" >/dev/null
 if ! kc get namespace guard-e2e >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads.yaml" >/dev/null
+  kc apply -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
   kc -n guard-e2e set env deployment/twice deployment/rt-twice REVISION=2 >/dev/null
 fi
 for d in web twice scaler rt-web rt-twice; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
+done
+for w in statefulset/db-web daemonset/agent; do
+  kc -n guard-e2e rollout status "${w}" --timeout=180s >/dev/null
+done
+# The crash-looping StatefulSets and DaemonSet: wait until each has its pods.
+for app in db-broken db-ordered db-ondelete agent-broken; do
+  for _ in $(seq 1 90); do
+    [ -n "$(kc -n guard-e2e get pods -l "app=${app}" -o name 2>/dev/null)" ] && break
+    sleep 2
+  done
 done
 log "workloads in guard-e2e ready"
 
