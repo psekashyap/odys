@@ -529,7 +529,7 @@ async fn a5_an_unreadable_anchor_holds_until_it_reads_again() -> Result<()> {
         );
         let a = e.accept_loss().await?;
         ensure!(
-            a.status == 409 && a.body["code"] == json!("anchor_unreadable"),
+            a.status == 409 && a.body["error"]["code"] == json!("anchor_unreadable"),
             "accept-loss with an unreadable anchor: {}",
             show(&a)
         );
