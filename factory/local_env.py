@@ -896,6 +896,13 @@ EXECUTOR_KUBECONFIG = 'executor-kubeconfig.json'
 EXECUTOR_TOKEN_TTL_S = 8 * 3600      # at most; never beyond the session (connector_init's not_after)
 EXECUTOR_TOKEN_MIN_S = 600           # the API server's minimum token lifetime
 EXECUTOR_TOKEN_RENEW_S = 3600        # a token with less left than this is replaced by `odys local up` / `odys local rbac`
+# Before `odys run` starts an episode's live loop (execute -> executor_credentials_for_episode) a token with less than this
+# left is replaced, so the loop binds the connector config of a token that outlives the whole Factory child: planning and
+# preflight, the episode (wall clock at most 3599 s), its cleanup, with margin. Inside an episode the token is never renewed
+# (the run path's world_rbac: renew=False): a renewal rewrites connector/config.json (its executor kubeconfig sha256), and
+# governance then refuses every decision of the loop that bound the earlier config (F06 ep-82baef0951ddfa52c1b3: the loop
+# bound at 18:05:49, the episode's RBAC step re-minted at 18:08:40, LIVE_AUTHORITY refused every decision).
+EXECUTOR_TOKEN_EPISODE_HORIZON_S = 3 * 3600
 
 
 def executor_kubeconfig_path(home):
@@ -921,14 +928,17 @@ def _ensure_sa_namespace(lab):
         lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
 
 
-def ensure_executor_credentials(home, lab, now, not_after=None):
+def ensure_executor_credentials(home, lab, now, not_after=None, renew_within_s=EXECUTOR_TOKEN_RENEW_S, renew=True):
     """The executor kubeconfig of the verified local cluster (the caller holds the writer lock and has classified it MANAGED):
     {kubeconfig, identity, expires_at, issued_now}. Kept while it names this cluster's API server and CA, its token has more than
-    EXECUTOR_TOKEN_RENEW_S left and the API server authenticates it as the executor ServiceAccount; else the namespace and the
-    ServiceAccount are created when absent and a new token is minted for EXECUTOR_TOKEN_TTL_S, never past `not_after` (the
-    session's expiry). Written 0600 as JSON: one cluster (server, CA data), one user (the token only), one context. The token
-    never reaches the ledger or an argv. LocalRefused when the cluster's server or CA cannot be read, or the minted token is not
-    a bounded token of the ServiceAccount."""
+    `renew_within_s` (default EXECUTOR_TOKEN_RENEW_S) left and the API server authenticates it as the executor ServiceAccount;
+    else the namespace and the ServiceAccount are created when absent and a new token is minted for EXECUTOR_TOKEN_TTL_S, never
+    past `not_after` (the session's expiry). Written 0600 as JSON: one cluster (server, CA data), one user (the token only), one
+    context. The token never reaches the ledger or an argv. LocalRefused when the cluster's server or CA cannot be read, or the
+    minted token is not a bounded token of the ServiceAccount.
+    renew=False (inside an episode, whose live loop has bound the connector config): nothing is minted or rewritten. A token
+    that still authenticates as the ServiceAccount is kept however little time it has left; one that does not (absent, another
+    cluster, expired, another subject) is LocalRefused: fail closed, the loop's binding is never silently invalidated."""
     from .connector import executor as ex, schemas
     path = executor_kubeconfig_path(home)
     rc, out, _ = lab._k('config', 'view', '--raw', '--minify', '--flatten', '-o', 'json', timeout_s=30)
@@ -946,8 +956,13 @@ def ensure_executor_credentials(home, lab, now, not_after=None):
     if raw and not ex.kubeconfig_identity_problems(raw, now) and not ex.kubeconfig_external_refs(raw) \
             and cur == [{'name': 'odys-local', 'cluster': {'server': server, 'certificate-authority-data': ca}}]:
         token = json.loads(raw)['users'][0]['user']['token']
-        if ex.token_claims(token)['exp'] - now <= EXECUTOR_TOKEN_RENEW_S or executor_whoami(lab, path) != EXECUTOR_SUBJECT:
+        left = ex.token_claims(token)['exp'] - now
+        if left <= 0 or (renew and left <= renew_within_s) or executor_whoami(lab, path) != EXECUTOR_SUBJECT:
             token = None
+    if token is None and not renew:
+        raise LocalRefused('the executor kubeconfig %s does not authenticate as %s on this cluster, and it is never renewed inside '
+                           'an episode (a renewal would invalidate the live loop\'s connector binding): renew it outside an '
+                           'episode (`odys up`)' % (path, EXECUTOR_SUBJECT))
     issued = token is None
     if issued:
         _ensure_sa_namespace(lab)
@@ -1006,7 +1021,8 @@ def live_lane_inputs(home):
     return {'brain_live_dir': live_lane_root(home), 'intervention_audit_dir': intervention_audit_dir(home)}
 
 
-def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None, name=DEFAULT_NAME, store=None):
+def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None, name=DEFAULT_NAME, store=None,
+                   renew_within_s=EXECUTOR_TOKEN_RENEW_S, renew=True):
     """The connector configuration and state directory of the local cluster, for `odys doctor connector` and `odys govern`:
     the executor runs as its own ServiceAccount through the dedicated executor kubeconfig (ensure_executor_credentials, issued
     when `lab` is the verified local cluster; never the admin kubeconfig), with kubectl and that kubeconfig pinned by the sha256
@@ -1016,7 +1032,8 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
     switch: connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac).
     factory_store: cluster_store(store, name), store by default factory_store_base(env): the store whose STOP, WRITER.lock,
     WRITER-HOLDER.json and ACTION.lock the Engine reads. intervention_audit_dir: <home>/connector/interventions (0700). Both
-    are derived on every call (up, world_rbac, a token renewal), never kept from an earlier one."""
+    are derived on every call (up, world_rbac, a token renewal), never kept from an earlier one.
+    renew_within_s, renew: ensure_executor_credentials's (renew=False inside an episode: the token is never re-minted)."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     p = home_paths(home)
@@ -1033,7 +1050,7 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
         cred_problems = ['the local cluster is not verified: the executor credentials were not issued']
     else:
         try:
-            cred = ensure_executor_credentials(home, lab, now, not_after)
+            cred = ensure_executor_credentials(home, lab, now, not_after, renew_within_s=renew_within_s, renew=renew)
         except (LocalRefused, lab_env.LabRefused) as e:
             cred_problems = [str(e)]
     kubectl = which('kubectl')
@@ -1110,7 +1127,7 @@ def _json_or_none(rc, out, key):
 
 
 def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
-               env=None, which=shutil.which, several_postgres='refuse', writer=None):
+               env=None, which=shutil.which, several_postgres='refuse', writer=None, renew=True):
     """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
     policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
     `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
@@ -1122,7 +1139,9 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
     Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world
     (the run path does, WorldRbac). Several running PostgreSQL pods and no `postgres`: refused, or with several_postgres=
     'no_exec' (the run path) the world gets the policy's other actions and no pods/exec at all. `writer`: the local writer
-    lock a parent `odys run` holds for this process (inherited_writer); without it the lock is taken here."""
+    lock a parent `odys run` holds for this process (inherited_writer); without it the lock is taken here. renew=False (the run
+    path, inside an episode: rbac_after_world_created): the executor token is never renewed here (ensure_executor_credentials);
+    `odys run` renewed it before the episode's live loop bound the connector config (executor_credentials_for_episode)."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     _local_name(name)
@@ -1175,7 +1194,7 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
             with os.fdopen(fd, 'w') as f:
                 f.write(manifest)
-        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']), name=name)
+        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']), name=name, renew=renew)
         if con['executor_credentials_problems']:
             raise LocalRefused('the executor credentials could not be issued: %s' % '; '.join(con['executor_credentials_problems']))
         psha = pol.sha256(doc)
@@ -1269,8 +1288,10 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
 
 def rbac_after_world_created(namespace, env=None, home=None, **kw):
     """The run path's call once a world namespace exists on the local cluster (WorldRbac.poll): world_rbac in `home`, by
-    default the default local home (ODYS_LOCAL_HOME, else the per-user state directory)."""
+    default the default local home (ODYS_LOCAL_HOME, else the per-user state directory). It runs inside the episode, after
+    the episode's live loop bound the connector config: the executor token is never renewed here (renew=False)."""
     env = os.environ if env is None else env
+    kw.setdefault('renew', False)
     return world_rbac(home or default_home(env), namespace, env=env, **kw)
 
 
@@ -1278,6 +1299,32 @@ def rbac_after_world_destroyed(namespace, env=None, home=None, **kw):
     """The run path's call when a world is torn down (WorldRbac.teardown): world_rbac_cleanup in `home` (default as above)."""
     env = os.environ if env is None else env
     return world_rbac_cleanup(home or default_home(env), namespace, **kw)
+
+
+def executor_credentials_for_episode(home, name=DEFAULT_NAME, now=None, sh=None, lab_cls=LocalLab, env=None, which=shutil.which):
+    """`odys run`'s step right before it starts an episode's live loop (execute; the caller holds this cluster's writer lock):
+    the executor token is renewed when it has EXECUTOR_TOKEN_EPISODE_HORIZON_S or less left (never past the session), and the
+    connector config is written for it (connector_init), BEFORE the loop binds that config. The episode itself never renews
+    (rbac_after_world_created: renew=False), so the config the loop binds is the one in force for the whole episode. The
+    connector_init result; LocalRefused when the cluster is not MANAGED under a valid session or the credentials cannot be
+    issued (nothing of the wave is launched)."""
+    now = time.time() if now is None else now
+    p = home_paths(home)
+    srec, _ = latest_session(home, name)
+    if not srec:
+        raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
+    why = session_problems(srec, name, now)
+    if why:
+        raise LocalRefused('the local session is not valid: %s' % '; '.join(why))
+    lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
+    state, reason = lab.classify(lab.observe())
+    if state != 'MANAGED':
+        raise LocalRefused('the executor credentials are renewed only on the MANAGED cluster (%s): %s' % (state, reason))
+    con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']), name=name,
+                         renew_within_s=EXECUTOR_TOKEN_EPISODE_HORIZON_S)
+    if con['executor_credentials_problems']:
+        raise LocalRefused('the executor credentials could not be issued: %s' % '; '.join(con['executor_credentials_problems']))
+    return con
 
 
 class WorldRbac:
@@ -2535,7 +2582,8 @@ def balloon_at_launch():
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
             clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
-            science_fn=episode_science, balloon=balloon_at_launch, live_loop=None, agreement_run=_authority_tool):
+            science_fn=episode_science, balloon=balloon_at_launch, live_loop=None, agreement_run=_authority_tool,
+            executor_renew=None):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2586,7 +2634,13 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     (<post-seal root>/<campaign id>/live). Once the children exited, however the wave ended (normally, an interruption, a
     child that could not start, a termination or any exception), the loops are asked to stop (STOP-LOOP), waited for (up
     to LIVE_LOOP_STOP_WAIT_S, then SIGTERM, then SIGKILL) and each episode's entry records live_loop {pid, exit,
-    stopped_by, live_loop_json_sha256}."""
+    stopped_by, live_loop_json_sha256}.
+
+    Executor credentials (not for a plan): right before each wave launches, after its admission and before its live loops
+    start, every cluster of the wave renews its executor token when it would not outlive the episode (executor_renew,
+    default executor_credentials_for_episode for the production runner; a test runner gets the one it is given, none by
+    default), so the connector config each loop binds stays in force through its episode, which never renews. A refusal
+    launches nothing of the wave (REFUSED)."""
     from . import factory_cli, planner, store as store_mod, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
@@ -2657,6 +2711,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         camp.update(status='RUNNING', reason='', clusters=[{'name': sl['name'], 'store': sl['store'], 'prom_port': int(sl['prom_port'])}
                                                          for sl in slots], not_launched=[])
         loops_by = live_loop if live_loop is not None else (LiveLoops() if runner is _launch else None)
+        renew_by = executor_renew if executor_renew is not None else (
+            (lambda sl, t: executor_credentials_for_episode(sl['home'], sl['name'], t, env=sl['env'])) if runner is _launch else None)
         live_out = live_out_dir(camp.get('post_seal_root'), cid, slots[0]['home'])
         if loops_by is not None and not plan_only:
             camp['live_dir'] = live_out
@@ -2762,6 +2818,18 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                         continue
                     t = clock()
                     status, reason = refusal(t)              # right before the launch: admitted again, or nothing of the wave
+                    if not status and renew_by is not None and not plan_only:
+                        # before the wave's live loops bind the connector config: a token renewal never happens inside
+                        # an episode (EXECUTOR_TOKEN_EPISODE_HORIZON_S)
+                        for sl in {id(p[0]): p[0] for p in picks}.values():
+                            try:
+                                renew_by(sl, t)
+                            except (LocalRefused, lab_env.LabRefused) as x:
+                                status = 'REFUSED'
+                                reason = 'executor credentials before the episode: %s' % x if len(slots) == 1 else \
+                                    'cluster %s: executor credentials before the episode: %s' % (sl['name'], x)
+                                sl['ledger'].event('RUN_EXECUTOR_CREDENTIALS_REFUSED', reason=str(x)[:500])
+                                break
                     if status:
                         queue[:0] = [s for _, s in picks]
                         break
