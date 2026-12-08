@@ -170,8 +170,8 @@ async fn d04_uncordon_of_a_node_someone_else_cordoned_needs_approval() -> Result
     with_clean_nodes(&e, |e| async move {
         let (workers, _) = e.node_names().await?;
         let node = workers.last().context("no worker node")?.clone();
-        let out = e.h.kubectl(&["cordon", &node]).await?;
-        ensure!(out.ok(), "kubectl cordon: {}", out.stderr);
+        let out = e.kube(Kube::BreakGlass, &["cordon", &node], None).await?;
+        ensure!(succeeded(&out), "kubectl cordon: {}", out.stderr);
 
         let body = e.node_body(Who::Agent, "uncordon", &node);
         let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
@@ -217,8 +217,8 @@ async fn d05_an_approval_does_not_cover_a_node_changed_meanwhile() -> Result<()>
             show(&a)
         );
         let id = id(&a.body)?;
-        let out = e.h.kubectl(&["cordon", &node]).await?;
-        ensure!(out.ok(), "kubectl cordon: {}", out.stderr);
+        let out = e.kube(Kube::BreakGlass, &["cordon", &node], None).await?;
+        ensure!(succeeded(&out), "kubectl cordon: {}", out.stderr);
         let _ = e
             .approve(Who::Operator, &id, &action_hash(&a.body)?)
             .await?;
@@ -249,8 +249,8 @@ async fn d06_a_human_cordon_under_an_old_guard_annotation_needs_approval() -> Re
         let cid = id(&done)?;
         e.wait_outcome(Who::Agent, &cid, 2 * MIN).await?;
         for verb in ["uncordon", "cordon"] {
-            let out = e.h.kubectl(&[verb, &node]).await?;
-            ensure!(out.ok(), "kubectl {verb}: {}", out.stderr);
+            let out = e.kube(Kube::BreakGlass, &[verb, &node], None).await?;
+            ensure!(succeeded(&out), "kubectl {verb}: {}", out.stderr);
         }
         let (unschedulable, by) = e.node_state(&node).await?;
         ensure!(

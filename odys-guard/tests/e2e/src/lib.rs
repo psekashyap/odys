@@ -779,8 +779,9 @@ impl E2e {
     pub async fn reset_nodes(&self) -> Result<()> {
         let (workers, _) = self.node_names().await?;
         for w in &workers {
-            let out = self.h.kubectl(&["uncordon", w]).await?;
-            ensure!(out.ok(), "kubectl uncordon {w}: {}", out.stderr);
+            // As an exempt identity: the fixtures enforce guard-nodes, which refuses the administrator.
+            let out = self.kube(Kube::BreakGlass, &["uncordon", w], None).await?;
+            ensure!(succeeded(&out), "kubectl uncordon {w}: {}", out.stderr);
             let gone = format!("{CORDON_ANNOTATION}-");
             let out = self.h.kubectl(&["annotate", "node", w, &gone]).await?;
             ensure!(out.ok(), "kubectl annotate {w}: {}", out.stderr);
