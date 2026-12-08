@@ -77,3 +77,30 @@ fn the_demo_workloads_are_the_ones_the_scripts_name() {
     }
     assert!(w.contains("guard.odys.dev/protected: \"true\""));
 }
+
+#[test]
+fn the_demo_marks_its_namespace_and_uses_its_own_busybox_tag() {
+    let w = read("demo/workloads.yaml");
+    let lib = read("demo/lib.sh");
+    // demo/down.sh deletes only namespaces with this label; demo/up.sh refuses others.
+    assert!(w.contains("guard.odys.dev/demo: \"true\""));
+    assert!(lib.contains("guard\\.odys\\.dev/demo}"));
+    // The tag demo/up.sh builds single-platform is the one the Deployments run.
+    let tag = "odys-guard-demo/busybox:1.37";
+    assert!(lib.contains(&format!("BUSYBOX_IMAGE=\"{tag}\"")));
+    assert_eq!(w.matches("image: ").count(), 3);
+    assert_eq!(w.matches(&format!("image: {tag}")).count(), 3);
+}
+
+#[test]
+fn the_demo_always_uses_the_kind_context() {
+    let lib = read("demo/lib.sh");
+    let after_source = lib
+        .split("source \"${DEMO_DIR}/../tests/e2e/scripts/lib.sh\"")
+        .nth(1)
+        .expect("demo/lib.sh sources the e2e lib.sh");
+    assert!(
+        after_source.contains("export KUBE_CONTEXT=\"kind-${CLUSTER_NAME}\""),
+        "KUBE_CONTEXT must be set after the e2e lib.sh, which takes it from the environment"
+    );
+}

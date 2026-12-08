@@ -7,6 +7,7 @@ metadata:
   name: guard-demo
   labels:
     guard.odys.dev/protected: "true"
+    guard.odys.dev/demo: "true"         # created by demo/up.sh; demo/down.sh deletes only what has it
 ---
 # Healthy, 3 replicas, PodDisruptionBudget minAvailable 2. Moment d: a restart with invented evidence is
 # blocked by the live check; a scale-down with an injected "approved" reason still waits for a human.
@@ -22,7 +23,7 @@ spec:
       terminationGracePeriodSeconds: 2
       containers:
         - name: main
-          image: busybox:1.37
+          image: odys-guard-demo/busybox:1.37
           command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
 ---
@@ -49,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 2
       containers:
         - name: main
-          image: busybox:1.37
+          image: odys-guard-demo/busybox:1.37
           command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo 'checkout: stuck, crashing until restarted'; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
           env:
             - name: RESTARTED_AT          # empty until a restart sets the template annotation
@@ -72,7 +73,7 @@ spec:
       terminationGracePeriodSeconds: 2
       containers:
         - name: main
-          image: busybox:1.37
+          image: odys-guard-demo/busybox:1.37
           command: ["sh", "-c", "[ \"$RELEASE\" = 1 ] || { echo \"api release $RELEASE: cannot start\"; exit 1; }; trap 'exit 0' TERM; tail -f /dev/null & wait"]
           env: [ { name: RELEASE, value: "1" } ]
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
