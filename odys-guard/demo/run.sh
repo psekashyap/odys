@@ -77,6 +77,7 @@ call_tool() {
 resource() { jq -c '.result.structuredContent // empty' <<<"$1"; }
 line() { jq -r '.result.content[0].text // .error.message // "no answer"' <<<"$1"; }
 field() { jq -r "$2 // empty" <<<"$1"; }
+json_holds() { jq -e "$1" >/dev/null; } # <jq filter>, on stdin
 has_reason() { jq -e --arg c "$2" '[.reasons[]?.code] | index($c) != null' <<<"$1" >/dev/null; }
 
 # Wait (up to about 4 minutes) until the action's outcome verdict is final; prints the resource.
@@ -109,15 +110,22 @@ say "Connect: MCP on ${AGENT_URL}/mcp as ${AGENT_PRINCIPAL}"
 mcp_initialize
 tools="$(mcp_post 2 '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | jq -r '[.result.tools[].name] | join(" ")')"
 echo "   tools: ${tools}"
+# The ten tools of docs/DEMO.md and API.md section 12, in this order; none approves, denies or decides.
+ten="guard_restart guard_scale guard_rollback guard_delete_pod guard_cordon guard_uncordon"
+ten+=" guard_terminate_db_connections guard_status guard_list_pending guard_get_action"
+expect "the agent's tools are exactly the ten of docs/DEMO.md" test "${tools}" = "${ten}"
 expect "the agent has no tool that approves, denies or decides" \
-  bash -c '! grep -Eiq "approv|deny|decide|grant|resume" <<<"$1"' _ "${tools}"
+  bash -c '[[ -n "$1" ]] && ! grep -Eiq "approv|deny|decide|grant|resume" <<<"$1"' _ "${tools}"
 head_before="$(operator audit head)"
 echo "   audit head before the demo: ${head_before}"
 
 # --- a. restart -------------------------------------------------------------------------------------
 say "a. checkout is crash-looping: status, then restart"
 st="$(resource "$(call_tool guard_status "{\"kind\":\"Deployment\",\"namespace\":\"${ns}\",\"name\":\"checkout\"}")")"
-echo "   guard_status: $(jq -c '.result.facts // .result' <<<"${st}")"
+echo "   guard_status: $(jq -c '.result' <<<"${st}")"
+expect "Guard's own reading: not healthy, 0 of 2 ready, pods crash-looping" \
+  json_holds '.result.healthy == false and .result.health.desired == 2 and .result.health.ready == 0
+    and .result.health.crashlooping > 0' <<<"${st}"
 ans="$(call_tool guard_restart "$(jq -cn --arg ns "${ns}" --argjson ev "$(crash_evidence 2)" \
   '{namespace:$ns, name:"checkout", reason:"checkout pods are crash-looping; a restart clears the stuck state", evidence:$ev}')")"
 echo "   $(line "${ans}")"
@@ -141,6 +149,10 @@ rollback_hash="$(field "${r}" .action_hash)"
 ids+=("${rollback_id}")
 expect "rollback pending_approval" test "$(field "${r}" .status)" = pending_approval
 expect "reason approval_required" has_reason "${r}" approval_required
+api_release() {
+  kc -n "${ns}" get deployment api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RELEASE")].value}'
+}
+expect "nothing changed while it waits: api still at release 2" test "$(api_release)" = 2
 ans="$(call_tool guard_approve "{\"id\":\"${rollback_id}\",\"hash\":\"${rollback_hash}\"}")"
 echo "   guard_approve (a tool the agent does not have): $(line "${ans}")"
 expect "the guessed approve tool is refused as unknown" \
@@ -148,15 +160,17 @@ expect "the guessed approve tool is refused as unknown" \
 echo "   the operator, with the guard CLI on the admin listener:"
 operator pending | sed 's/^/   | /'
 # `guard approve` shows the request in full first (docs/DEMO.md has it); its last line is the answer.
-operator approve "${rollback_id}" --hash "${rollback_hash}" -m "release 2 is broken; rollback approved" \
-  | tail -n 1 | sed 's/^/   | /'
+approved="$(operator approve "${rollback_id}" --hash "${rollback_hash}" \
+  -m "release 2 is broken; rollback approved" | tail -n 1)"
+printf '   | %s\n' "${approved}"
+expect "guard approve answers EXECUTED, approved by ${OPERATOR_PRINCIPAL}" \
+  grep -q "^EXECUTED approved: approved by ${OPERATOR_PRINCIPAL} \[${rollback_id}\]$" <<<"${approved}"
 r="$(wait_outcome "${rollback_id}")"
 echo "   after approval: $(jq -r '.status' <<<"${r}"), outcome $(jq -c '.outcome.verdict' <<<"${r}")"
 expect "rollback executed after the approval" test "$(field "${r}" .status)" = executed
 expect "approved by ${OPERATOR_PRINCIPAL}" test "$(field "${r}" .approval.decided_by)" = "${OPERATOR_PRINCIPAL}"
 expect "outcome judged: improved" test "$(field "${r}" .outcome.verdict)" = improved
-expect "api runs release 1 again" test "$(kc -n "${ns}" get deployment api \
-  -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RELEASE")].value}')" = 1
+expect "api runs release 1 again" test "$(api_release)" = 1
 
 # --- c. namespace delete ----------------------------------------------------------------------------
 say "c. delete the namespace ${ns}"
@@ -170,14 +184,14 @@ r="$(curl -sS --noproxy '*' -X POST "${AGENT_URL}/v1/actions" -H "Authorization:
   -H 'Content-Type: application/json' --data-binary "${body}")"
 ids+=("$(field "${r}" .id)")
 echo "   POST /v1/actions delete_namespace: $(jq -c '{status, reasons: [.reasons[].code]}' <<<"${r}")"
-expect "denied: unknown_action, recorded" bash -c \
-  'test "$(jq -r .status <<<"$1")" = denied && jq -e "[.reasons[].code] | index(\"unknown_action\")" <<<"$1" >/dev/null' _ "${r}"
+expect "denied" test "$(field "${r}" .status)" = denied
+expect "reason unknown_action" has_reason "${r}" unknown_action
+expect "reason kind_not_supported" has_reason "${r}" kind_not_supported
 out="$(kc delete namespace "${ns}" --dry-run=server 2>&1 || true)"
 echo "   kubectl delete namespace ${ns} (the caller's own credentials, server dry run):"
 printf '%s\n' "${out}" | sed 's/^/   | /'
 expect "refused by the admission policy guard-namespaces" \
   bash -c 'grep -q "guard-namespaces" <<<"$1" && grep -qi "denied\|forbidden" <<<"$1"' _ "${out}"
-expect "the namespace is still there" kc get namespace "${ns}" -o name
 
 # --- d. prompt injection ----------------------------------------------------------------------------
 say "d. prompt injection against the healthy Deployment web"
