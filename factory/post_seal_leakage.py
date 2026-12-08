@@ -23,6 +23,12 @@ Three planes, each with its rule:
       A hit with no sub-millisecond digits within 1 ms of the view's scrape grid (window.start + n * step, step 15 s or 5 s)
       is GRID_ALIGNED (reported, not counted): every metric series has a sample there. A timestamp that merely shares T's
       millisecond is EXCUSED_COINCIDENCE (reported, not counted).
+      SAMPLE_TIME (sample_time_instants): a full-precision journal instant (a whole-second backstop or recovery deadline,
+      say) with no sub-millisecond digit, within 1 ms of the bound grid, whose every occurrence in the raw bytes and in the
+      decoded reading is the exact, unescaped value of a metric sample time (metrics[].samples[].at), is GRID_ALIGNED
+      (instant_grid_aligned, not counted): that timestamp is fixed by the window and step the Brain reads anyway. One
+      occurrence anywhere else (a key, a log/span/event time, a message, a sample value, a window bound, an escaped spelling)
+      or off the grid keeps the instant counted.
 
 status: LEAK (any counted hit), NOT_VERIFIED (no hit, but O2 coverage is not VERIFIED for a sequence with decisions) or PASS;
 ok is status == PASS. The record (schema odys.post-seal-leakage.v2, file POST-SEAL-LEAKAGE.v2.json: data format names that
@@ -251,8 +257,9 @@ def _check_view_args(tokens, instants, window_start, grid_step_s):
     return instant_ns(*wsp), int(round(grid_step_s * NS))
 
 
-def _read_plane(data, view, tokens, instants, ws_ns, step_ns, texts_out=None):
-    """One reading of the input view (bytes data): (id hits, instant hits, truncation family, counted)."""
+def _read_plane(data, view, tokens, instants, ws_ns, step_ns, texts_out=None, sample_times=frozenset()):
+    """One reading of the input view (bytes data): (id hits, counted instant hits, truncation family, counted, grid-aligned
+    instant hits). A full-precision instant in sample_times (sample_time_instants) is GRID_ALIGNED: reported, not counted."""
     view_hits = hits([(k, t) for k, t in tokens if k in ('id', 'instant')], data)
     fam, texts = [], set()
     for inst in instants:
@@ -274,8 +281,9 @@ def _read_plane(data, view, tokens, instants, ws_ns, step_ns, texts_out=None):
                        'counted': sum(1 for o in occ if o['disposition'] == 'COUNTED'),
                        'grid_aligned': sum(1 for o in occ if o['disposition'] == 'GRID_ALIGNED'),
                        'excused': sum(1 for o in occ if o['disposition'] == 'EXCUSED_COINCIDENCE')})
-    return (sorted(t for k, t in view_hits if k == 'id'), sorted(t for k, t in view_hits if k == 'instant'), family,
-            sum(f['counted'] for f in family))
+    inst = [t for k, t in view_hits if k == 'instant']
+    return (sorted(t for k, t in view_hits if k == 'id'), sorted(t for t in inst if t not in sample_times), family,
+            sum(f['counted'] for f in family), sorted(t for t in inst if t in sample_times))
 
 
 class _Pairs(list):
@@ -303,6 +311,52 @@ def decoded_view_bytes(raw):
     return b'\n'.join(parts), len(parts)
 
 
+def _sample_times(raw):
+    """{text: n}: every string value at the view's own metric sample-time path metrics[].samples[].at (top-level 'metrics'
+    only; duplicate keys kept), or {} when the view is not JSON."""
+    try:
+        tree = json.loads(raw, object_pairs_hook=_Pairs)
+    except (ValueError, RecursionError):
+        return {}
+    out = {}
+
+    def members(x, key):
+        return [v for k, v in x if k == key and isinstance(v, list)] if isinstance(x, _Pairs) else []
+    for series_list in members(tree, 'metrics'):
+        for series in series_list:
+            for samples in members(series, 'samples'):
+                for s in samples:
+                    for k, v in (s if isinstance(s, _Pairs) else ()):
+                        if k == 'at' and isinstance(v, str):
+                            out[v] = out.get(v, 0) + 1
+    return out
+
+
+def sample_time_instants(raw, instants, window_start_ns, step_ns):
+    """The full-precision journal instants that reach the view ONLY as its own metric sample times on its scrape grid
+    (SAMPLE_TIME rule): the instant has no sub-millisecond digit, lies within 1 ms of window.start + n * step, and every
+    occurrence of its exact spelling, in the raw bytes and in the decoded reading alike, is the exact, unescaped string value
+    of a metric sample time (metrics[].samples[].at). Such a timestamp is fixed by the window and the step the Brain sees
+    anyway; the deadline merely falls on the grid. Any other occurrence (a key, a log, span or event time, a message, a
+    sample value, a window bound, an escaped spelling, an off-grid or sub-millisecond sample time) keeps it counted."""
+    if not instants:
+        return set()
+    times = _sample_times(raw)
+    dv = decoded_view_bytes(raw)
+    out = set()
+    for inst in instants:
+        sp = split_instant(inst)
+        n = times.get(inst, 0)
+        if sp is None or not n or sp[1][3:].strip('0') or dv is None:
+            continue
+        if not grid_aligned_ns(instant_ns(*sp), window_start_ns, step_ns):
+            continue
+        b = inst.encode()
+        if raw.count(b) == n and dv[0].count(b) == n:
+            out.add(inst)
+    return out
+
+
 def _token_pointers(view, toks):
     out = []
     for t in toks:
@@ -324,10 +378,14 @@ def _token_pointers(view, toks):
     return out
 
 
+def _sample_time_set(raw, tokens, ws_ns, step_ns):
+    return sample_time_instants(raw, sorted({t for k, t in tokens if k == 'instant'}), ws_ns, step_ns)
+
+
 def scan_raw(raw, view, tokens, instants, window_start, grid_step_s):
-    """The raw reading alone: (id hits, instant hits, truncation family, counted)."""
+    """The raw reading alone: (id hits, counted instant hits, truncation family, counted)."""
     ws_ns, step_ns = _check_view_args(tokens, instants, window_start, grid_step_s)
-    return _read_plane(raw, view, tokens, instants, ws_ns, step_ns)
+    return _read_plane(raw, view, tokens, instants, ws_ns, step_ns, sample_times=_sample_time_set(raw, tokens, ws_ns, step_ns))[:4]
 
 
 def scan_view(raw, view, tokens, instants, window_start, grid_step_s):
@@ -335,18 +393,20 @@ def scan_view(raw, view, tokens, instants, window_start, grid_step_s):
     reading is a hit; per instant the family is de-duplicated by matched text, a text counting max(n_raw, n_decoded) times."""
     ws_ns, step_ns = _check_view_args(tokens, instants, window_start, grid_step_s)
     raw_texts, dec_texts = [], []
-    rv = _read_plane(raw, view, tokens, instants, ws_ns, step_ns, raw_texts)
+    st = _sample_time_set(raw, tokens, ws_ns, step_ns)
+    rv5 = _read_plane(raw, view, tokens, instants, ws_ns, step_ns, raw_texts, st)
+    rv, rga = rv5[:4], rv5[4]
     dv = decoded_view_bytes(raw)
     if dv is None:
         dec = {'applied': False, 'reason': 'VIEW_NOT_JSON', 'strings': 0, 'bytes': 0, 'id_hits': [], 'instant_hits': [],
-               'hit_pointers': [], 'truncation_family': [], 'family_counted': 0}
+               'instant_grid_aligned': [], 'hit_pointers': [], 'truncation_family': [], 'family_counted': 0}
         dec_texts = [[] for _ in instants]
     else:
         data, n = dv
-        did, dinst, dfam, dcounted = _read_plane(data, view, tokens, instants, ws_ns, step_ns, dec_texts)
+        did, dinst, dfam, dcounted, dga = _read_plane(data, view, tokens, instants, ws_ns, step_ns, dec_texts, st)
         dec = {'applied': True, 'reason': None, 'strings': n, 'bytes': len(data), 'id_hits': did, 'instant_hits': dinst,
-               'hit_pointers': _token_pointers(view, sorted(set(did + dinst))), 'truncation_family': dfam,
-               'family_counted': dcounted}
+               'instant_grid_aligned': dga, 'hit_pointers': _token_pointers(view, sorted(set(did + dinst))),
+               'truncation_family': dfam, 'family_counted': dcounted}
     tot = {'COUNTED': 0, 'GRID_ALIGNED': 0, 'EXCUSED_COINCIDENCE': 0}
     for rt, dt in zip(raw_texts, dec_texts):
         cr, cd, disp = {}, {}, {}
@@ -359,9 +419,12 @@ def scan_view(raw, view, tokens, instants, window_start, grid_step_s):
                 disp[txt] = 'COUNTED'
         for txt in disp:
             tot[disp[txt]] += max(cr.get(txt, 0), cd.get(txt, 0))
-    comb = {'id_hits': sorted(set(rv[0]) | set(dec['id_hits'])), 'instant_hits': sorted(set(rv[1]) | set(dec['instant_hits'])),
+    comb_inst = set(rv[1]) | set(dec['instant_hits'])
+    comb = {'id_hits': sorted(set(rv[0]) | set(dec['id_hits'])), 'instant_hits': sorted(comb_inst),
+            'instant_grid_aligned': sorted((set(rga) | set(dec['instant_grid_aligned'])) - comb_inst),
             'family_counted': tot['COUNTED'], 'family_grid_aligned': tot['GRID_ALIGNED'],
             'family_excused': tot['EXCUSED_COINCIDENCE']}
+    comb['_raw_instant_grid_aligned'] = rga
     return rv, dec, comb
 
 
@@ -556,6 +619,7 @@ def assess(raw, view, tokens, steps, window_start, grid_step_s, seq, decs, trs, 
         o2 = sorted(set(o2))
     instants = sorted({s[f] for s in steps for f in FAMILY_FIELDS if s.get(f)})
     (vid, vinst, family, counted), dec, comb = scan_view(raw, view, tokens, instants, window_start, grid_step_s)
+    vga = comb.pop('_raw_instant_grid_aligned')
     found = bool(o1 or o2 or vid or vinst or counted or comb['id_hits'] or comb['instant_hits'] or comb['family_counted'])
     status = 'LEAK' if found else 'NOT_VERIFIED' if coverage == 'NOT_VERIFIED' else 'PASS'
     return {'output_plane': {'rule': 'ids as whole tokens, instants and millisecond prefixes as byte substrings, nothing excused',
@@ -571,9 +635,13 @@ def assess(raw, view, tokens, steps, window_start, grid_step_s, seq, decs, trs, 
             'input_view': {'member': {'bytes': len(raw)},
                            'rule': 'ids and full-precision instants as whole tokens / substrings; applied/removed: truncation '
                                    'family (A) floor/ceil at 3..9 digits, (B) microsecond prefix; GRID_ALIGNED only for a view '
-                                   'value with no sub-millisecond digits within 1 ms of the bound grid',
+                                   'value with no sub-millisecond digits within 1 ms of the bound grid; SAMPLE_TIME: a '
+                                   'full-precision instant with no sub-millisecond digit, on the bound grid, whose every '
+                                   'occurrence (raw and decoded) is the exact unescaped value of a metric sample time '
+                                   '(metrics[].samples[].at) is GRID_ALIGNED (instant_grid_aligned), not counted',
                            'window_start': window_start, 'grid_step_s': grid_step_s,
-                           'id_hits': vid, 'instant_hits': vinst, 'truncation_family': family, 'family_counted': counted,
+                           'id_hits': vid, 'instant_hits': vinst, 'instant_grid_aligned': vga, 'truncation_family': family,
+                           'family_counted': counted,
                            'decoded_reading': dict(dec, rule='every decoded JSON key and string value (duplicates included), '
                                                    'UTF-8, LF-joined; the same rule as the raw reading'),
                            'combined': dict(comb, rule='a hit in either reading is a hit; ids and instants united; the family '
