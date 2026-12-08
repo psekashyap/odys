@@ -957,8 +957,9 @@ that lowers the replica count needs a human by default
 one; a parameter outside a declared bound is `denied` with `param_out_of_bounds` (POLICY.md section 11).
 
 "Healthy now" for a workload means all of: the controller has observed the current generation; ready,
-updated and available replicas equal desired (for a DaemonSet, desired is `desiredNumberScheduled`); the
-`Available` condition is true (a Deployment; StatefulSets and DaemonSets have none); no container of its pods
+updated and available replicas equal desired (for a DaemonSet, desired is `desiredNumberScheduled`; for a
+StatefulSet with a partition, updated needs only reach desired minus the partition, since the pods below
+it stay on the old revision by design); the `Available` condition is true (a Deployment; StatefulSets and DaemonSets have none); no container of its pods
 is waiting in `CrashLoopBackOff` or was OOM-killed recently; no container restarted inside the last ten
 minutes. For a pod: ready, and no restart inside the last ten minutes.
 

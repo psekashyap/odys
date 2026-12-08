@@ -309,3 +309,24 @@ fn mutations_carry_the_kind() {
         }
     ));
 }
+
+/// A staged canary: partition 2 of 3 with an update pending leaves `updatedReplicas` at 1 by design.
+/// Every pod is ready, so the StatefulSet is healthy and a restart meets `when_healthy` like a
+/// Deployment would; `status` says healthy.
+#[test]
+fn a_healthy_partitioned_statefulset_with_an_update_pending_is_healthy() {
+    let mut w = healthy_sts();
+    w.partition = 2;
+    w.updated = 1;
+    assert!(guard_core::health::workload_healthy(&w));
+    let f = restart(&on(), w.clone());
+    assert_eq!(block_codes(&f), vec![ReasonCode::TargetHealthy], "{f:#?}");
+    // Fewer updated pods than the partition leaves: not healthy (the rollout is not done).
+    w.updated = 0;
+    assert!(!guard_core::health::workload_healthy(&w));
+    // A partition says nothing about a Deployment's updated count.
+    let mut d = healthy_deploy();
+    d.partition = 2;
+    d.updated = 1;
+    assert!(!guard_core::health::workload_healthy(&d));
+}
