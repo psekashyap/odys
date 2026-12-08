@@ -1642,6 +1642,56 @@ def _closure(rec, svc):
     return seen
 
 
+# Cause families whose actuation STOPS a consumer's consumption of its slot's queue for the whole cause interval (F07: the
+# Kafka fetch pause, partition -1 = the whole topic; F08 only delays each record, so its consumer keeps calling).
+CONSUMPTION_STOPPING_CAUSES = ('F07',)
+
+
+def _live_with_consumption_stopped(rec, consumer, queue):
+    """The services that still receive traffic while `consumer` consumes nothing from `queue`: reachable from the traffic
+    entries through runtime sync calls (incl. front-door routes) and queue producer -> consumer links, the stopped link
+    excepted. None when the record has no call graph or no entry."""
+    a = rec.get('amplification') or {}
+    entries = list(a.get('traffic_entries') or [])
+    if a.get('error') or not isinstance(a.get('calls'), list) or not entries:
+        return None
+    adj = {}
+    for c in a['calls']:
+        adj.setdefault(c['caller'], set()).add(c['target'])
+    for q in a.get('queue_links') or []:
+        if not (q['queue'] == queue and q['consumer'] == consumer):
+            adj.setdefault(q['producer'], set()).add(q['consumer'])
+    live, todo = set(), entries
+    while todo:
+        s = todo.pop()
+        if s not in live:
+            live.add(s)
+            todo.extend(adj.get(s, ()))
+    return live
+
+
+def effect_observability_problem(compound, fa, fb, rec):
+    """None when the F01 effect member of a causal chain can be observed while its cause is active, else why. The harness
+    establishes a pod crash only from a failed in-world call to the crashed service (its callers' call slots and routes) in
+    the outage of a few seconds before the replacement is Ready; a cause that stops the only traffic reaching every caller
+    of the effect makes that impossible (QW-1v2 ep-a6883ba4197e73e4e148: F07 paused svc-018's consumption of queue-001,
+    svc-018 is svc-024's only caller and is reached only through that queue; no call to svc-024 from 45 s before the crash
+    to 4 min after it -> F-POD-CRASH NOT_OBSERVED, INVALID)."""
+    c = COMPOUNDS[compound]
+    if c['relationship'] != 'causal_chain' or c['members'][-1] != 'F01' or c['members'][0] not in CONSUMPTION_STOPPING_CAUSES:
+        return None
+    a, b = fa['service'], fb['service']
+    queue = (((rec.get('amplification') or {}).get('slot_queues') or {}).get(a) or {}).get(fa.get('slot') or '')
+    live = _live_with_consumption_stopped(rec, a, queue) if queue else None
+    if live is None:
+        return 'the traffic that reaches the effect %s while the cause stops %s\'s consumption is unknown' % (b, a)
+    callers = sorted({x['caller'] for x in (rec.get('amplification') or {}).get('calls') or [] if x['target'] == b})
+    if not any(s in live for s in callers):
+        return ('with %s\'s consumption of %s stopped by the cause, no in-world caller of the effect %s (%s) receives traffic: '
+                'the crash could never be observed' % (a, queue, b, ', '.join(callers) or 'none'))
+    return None
+
+
 def relation_problem(compound, fa, fb, rec):
     """None when the two member targets satisfy the compound's contract, else why. independent (E3): distinct services, neither
     a traffic entry, and neither can reach the other through the runtime call graph or a queue (structural independence;
@@ -1682,7 +1732,7 @@ def relation_problem(compound, fa, fb, rec):
     if a != b and (a, b) not in we:
         # the executor's own E4 rule (factoryRelationProblems) reads WorldSpec.Edges: without the edge there it would refuse
         return 'effect %s is a runtime callee of %s but not a WorldSpec edge, which the executor\'s E4 check requires' % (b, a)
-    return None
+    return effect_observability_problem(compound, fa, fb, rec)
 
 
 # ---------------------------------------------------------------- DC-1 v2: the release's failure-retry bound K, mirrored

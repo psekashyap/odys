@@ -156,7 +156,7 @@ func TestWorldBinderBindsTheResolverToTheMaterializedWorld(t *testing.T) {
 
 	bind := worldBinder(r)
 	world := episodeharness.World{Slots: map[string]config.SlotGroundTruth{
-		"svc-front":  {Calls: map[string]string{"c0": "svc-orders", "c1": "queue:events"}},
+		"svc-front":  {Calls: map[string]string{"c0": "svc-orders", "c1": "queue:events"}, Routes: map[string][]string{"r0": {"svc-cart", "svc-orders"}}},
 		"svc-orders": {Calls: map[string]string{}},
 	}}
 	if err := bind("arena-ep-bind", world); err != nil {
@@ -164,6 +164,14 @@ func TestWorldBinderBindsTheResolverToTheMaterializedWorld(t *testing.T) {
 	}
 	if err := bind("arena-ep-bind", world); err != nil {
 		t.Fatalf("re-binding the same world: %v", err)
+	}
+	// the routing slots are passed through: the same world without them is another world
+	noRoutes := episodeharness.World{Slots: map[string]config.SlotGroundTruth{
+		"svc-front":  {Calls: map[string]string{"c0": "svc-orders", "c1": "queue:events"}},
+		"svc-orders": {Calls: map[string]string{}},
+	}}
+	if err := bind("arena-ep-bind", noRoutes); !errors.Is(err, live.ErrEpisodeBinding) {
+		t.Fatalf("the binder dropped the routing slots: %v", err)
 	}
 	if err := bind("arena-ep-other", world); !errors.Is(err, live.ErrEpisodeBinding) {
 		t.Fatalf("binding a second world: %v", err)

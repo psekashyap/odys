@@ -220,7 +220,7 @@ func (r *Resolver) Resolve(ctx context.Context, ref provider.Ref) (provider.Hand
 	case provider.KindKubernetes:
 		h := &kubeHandle{ref: ref, t: t, kube: r.kube, ledger: r.ledger, deps: r.deps, episodeMode: ep != nil, audit: r.recordResolution}
 		if t.Scope == ScopeEpisode {
-			h.observer = &workloadObserver{ref: ref, kube: r.kube, namespace: ep.namespace, container: t.Container, callers: ep.callersOf(t.Deployment)}
+			h.observer = &workloadObserver{ref: ref, kube: r.kube, namespace: ep.namespace, container: t.Container, callers: ep.inboundOf(t.Deployment)}
 		}
 
 		return h, nil
