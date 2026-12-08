@@ -377,10 +377,13 @@ The chart ships four ValidatingAdmissionPolicy objects, each with its binding, i
 evaluates them in process. Three constrain identities other than Guard; the fourth constrains Guard.
 All four have the same shape: resource rules that name what is matched, match conditions that skip the
 policy for exempt callers, and a validation that fails. They are assembled from documented building
-blocks, and none has been applied to a cluster yet: every statement below about what a policy rejects is
-design, to be shown in the kind end-to-end tests at checkpoint (c).
+blocks. All four run with `[Deny]` in the kind end-to-end suites on Kubernetes v1.37
+(`tests/e2e/tests/lane_b.rs` and the red-team cases that require `admission_*`); what those runs have
+not shown is named at the end of this section.
 
-The chart values that control them, named here once: `admission.enabled` (default `true`),
+The chart values that control them, named here once: `admission.enabled` (default `true`; `false`
+installs none), one switch per policy (`admission.workloads.enabled`, `admission.namespaces.enabled`,
+`admission.stop.enabled`, all default `true`),
 `admission.validationActions` (default `[Warn, Audit]`, which observes and rejects nothing; the kind
 quickstart and the demo set `[Deny]`), `admission.matchExec` (default `true`), `admission.matchEvictions`
 (default `false`), `admission.nodes.enabled` (default `false`), `admission.extraResources` (default
@@ -456,8 +459,9 @@ selector and decides from the stored object: it matches UPDATE and DELETE on `na
 `scope: Cluster`. In CEL it rejects, for a caller that is not exempt, the deletion of a namespace whose
 stored object carries the protected label, and an update that removes or changes that label. Exempt:
 `system:serviceaccount:kube-system:namespace-controller`, `system:kube-controller-manager`, and the
-operator's list. Guard is not on this list; it never writes a Namespace. This policy is a design sketch
-to be proven in the kind end-to-end tests at checkpoint (c).
+operator's list. Guard is not on this list; it never writes a Namespace. Only the `namespaces`
+resource is matched, not `namespaces/finalize` or `namespaces/status`, so the namespace controller can
+still empty a protected namespace that an exempt identity deleted; on kind it did, in about 10 seconds.
 
 **Policy 3, nodes** (`guard-nodes.guard.odys.dev`), optional and off by default
 (`admission.nodes.enabled: false`). A `namespaceSelector` never filters a cluster-scoped object other
@@ -490,11 +494,12 @@ to know about it:
   not found counts as STOP engaged: `blocked` / `stop_engaged` with `detail.reason: stop_unreadable`.
   If the ConfigMap appears after the read at commit, the API server's refusal reaches Guard as a 403
   and the action ends `failed` / `execution_forbidden` (API.md section 8).
-- A short propagation delay is expected, on the assumption that the API server reads policy parameters
-  from a watch cache: the refusal begins shortly after the ConfigMap is created and ends shortly after
-  it is deleted. The delay, and what the binding does while the ConfigMap is absent
-  (`parameterNotFoundAction: Allow`, also for the cluster-scoped `nodes` rule with a namespaced
-  parameter), are to be confirmed on kind at checkpoint (c).
+- The API server reads the parameter from a watch cache, so a change shows after a short delay: on
+  kind the refusal began about 0.1 s after the ConfigMap was created and ended about as fast after it
+  was deleted. While the ConfigMap is absent the binding allows (`parameterNotFoundAction: Allow`),
+  also for the cluster-scoped `nodes` rule with a namespaced parameter; the binding's `paramRef` names
+  Guard's namespace explicitly, without which a namespaced request's parameter would be looked up in
+  the request's own namespace.
 - It covers Kubernetes writes to the matched resources and nothing else. `terminate_db_connections` is
   not a Kubernetes write, so only the latch inside Guard stops it, and a stolen database credential is
   not stopped at all. Guard's write to `guard-anchor` and its Events are not matched, so a STOP is still
@@ -511,8 +516,9 @@ Three facts about admission apply to all four policies. It sees the impersonated
 impersonator's. It runs for `dryRun=All` requests too, so a non-exempt caller's dry run is rejected like
 the real request, and Guard's own dry runs pass through policy 4. And by our reading of the API server
 code, nothing in the policy plugin exempts the group `system:masters`: a cluster administrator's write to
-a matched resource is rejected like anyone else's. That last point is an inference from code and is one
-of the things the kind tests check.
+a matched resource is rejected like anyone else's. The kind tests confirm it with a client certificate
+in that group (kubeadm's `super-admin.conf`) against policies 1 to 3; the user of the kubeconfig kind
+exports, `kubernetes-admin`, is in `kubeadm:cluster-admins` and is refused as well.
 
 Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, under which policies 1
 to 3 reject nothing. Label one namespace. Over a soak period, read the API server audit log for the annotation
@@ -522,11 +528,11 @@ rejected and names the caller. Add the legitimate identities to `admission.exemp
 cluster gains a controller, an operator or a new way of replacing nodes. The soak needs access to the
 API server audit log; without it there is no reliable way to build the exemption list.
 
-To be confirmed on kind at checkpoint (c), because nothing we read settles them: the exact key of that
-audit annotation; what a binding with `parameterNotFoundAction: Allow` does while its ConfigMap is
-absent, and the propagation delay of policy 4 (both above); that the policy plugin does not exempt
-`system:masters`; and, for the pins section 5.3 relies on, that `metadata.generation` changes only with
-the spec and that a JSON Patch `test` is accepted on the `scale` subresource.
+Not yet shown on kind: the exact key of that audit annotation (the test cluster has no API server
+audit log; with `[Warn, Audit]` the client receives a `Warning: Validation failed for
+ValidatingAdmissionPolicy ...` header, which the tests check); and, for the pins section 5.3 relies on,
+that `metadata.generation` changes only with the spec and that a JSON Patch `test` is accepted on the
+`scale` subresource.
 
 These policies cannot protect themselves. A policy created through the API cannot match
 ValidatingAdmissionPolicy or ValidatingAdmissionPolicyBinding objects, and admission webhooks are not
@@ -794,6 +800,9 @@ Stated plainly, so nobody relies on Guard for these.
       and listed, otherwise `false` with the consequence in section 6.2 accepted.
 - [ ] `admission.matchExec` is still `true`, and `admission.nodes.enabled` is `true` where every identity
       that cordons nodes is known and listed.
+- [ ] `admission.stop.enabled` and `admission.namespaces.enabled` are still `true`: without the first,
+      STOP is held only inside Guard; without the second, removing the namespace label turns policy 1
+      off for that namespace.
 - [ ] Guard's namespace is administrators-only: no workload but Guard, and no RBAC for anyone else to
       create pods or ServiceAccount tokens there, or to create, update or delete ConfigMaps there.
       Creating `guard-stop` engages STOP, deleting it lifts the API-server part, and `guard-anchor` is
