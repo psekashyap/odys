@@ -188,6 +188,9 @@ jobs:
         run: |
           tests/e2e/scripts/down.sh
           cargo test --locked -p guard-kube --test kind -- --test-threads=4
+      - name: The chart's RBAC equals the start-up self-check's
+        if: always()
+        run: cargo test --locked -p guard-server --test chart_rbac
       - name: Upload the safety scorecard
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

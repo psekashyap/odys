@@ -145,7 +145,8 @@ pub fn namespace_rules(spec: &RbacSpec) -> Vec<Rule> {
     } else {
         rules.push(rule("", &["pods"], &["get", "list"]));
     }
-    if spec.has(ActionName::DeletePod) && spec.evict {
+    // Eviction stays granted with `evict: false`, which only adds delete (SECURITY.md section 4).
+    if spec.has(ActionName::DeletePod) {
         rules.push(rule("", &["pods/eviction"], &["create"]));
     }
     rules.push(rule("policy", &["poddisruptionbudgets"], &["list"]));
@@ -386,12 +387,24 @@ mod tests {
     }
 
     #[test]
-    fn delete_only_without_eviction() {
+    fn evict_false_adds_delete_on_pods_and_nothing_else() {
+        // SECURITY.md section 4 and the chart's Role: eviction stays granted either way.
         let mut s = spec();
+        let with_eviction = expand(&namespace_rules(&s));
+        assert!(
+            !with_eviction
+                .iter()
+                .any(|g| g.resource == "pods" && g.verb == "delete")
+        );
         s.evict = false;
         let g = expand(&namespace_rules(&s));
         assert!(g.iter().any(|g| g.resource == "pods" && g.verb == "delete"));
-        assert!(!g.iter().any(|g| g.resource == "pods/eviction"));
+        assert!(
+            g.iter()
+                .any(|g| g.resource == "pods/eviction" && g.verb == "create")
+        );
+        let extra: Vec<_> = g.iter().filter(|x| !with_eviction.contains(x)).collect();
+        assert_eq!(extra.len(), 1, "{extra:?}");
     }
 
     #[test]
