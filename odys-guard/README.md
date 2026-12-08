@@ -10,18 +10,22 @@ Version 0.1.0. Apache-2.0. No image is published yet: you build it from the [Doc
 
 ## Quickstart on kind
 
-You need docker, kind, kubectl, helm, curl and jq, on Linux (x86_64 is what we test). Run everything from
-this directory (`odys-guard/`).
+You need docker, kind, kubectl, helm, curl and jq, on Linux (x86_64 is what we test): `demo/up.sh` also
+uses GNU coreutils (`sha256sum`, `base32`) and `setsid`, which stock macOS lacks. Run everything from
+this directory (`odys-guard/`). Use a kind cluster that holds no other Guard install: `demo/up.sh` stops
+if it finds one, for example the end-to-end tests' (`tests/e2e/scripts/down.sh` removes that).
 
-1. Build the image. This compiles Guard inside Docker and takes about 15 minutes on 4 CPUs the first
-   time (later builds reuse the cache).
+1. Build the image. This compiles Guard from source in a Rust container (it downloads the Rust image,
+   Debian's musl tools and the crates), so the first build takes many minutes; later builds reuse the
+   cache.
 
    ```sh
    docker build -t odys-guard:dev .
    ```
 
 2. Set up the cluster and Guard. [`demo/up.sh`](demo/up.sh) creates the kind cluster `guard` if it does
-   not exist (about one more minute), loads the image, applies three demo Deployments in namespace
+   not exist (about one more minute; `CLUSTER_NAME=<name>` picks another kind cluster, and the scripts
+   always use its context `kind-<name>`), loads the image, applies three demo Deployments in namespace
    `guard-demo`, generates an agent token and an operator token under `demo/out/tokens/`, installs the
    Helm chart with [`demo/values.yaml`](demo/values.yaml), and port-forwards the agent listener to
    `127.0.0.1:18080` and the admin listener to `127.0.0.1:18081`. On an existing cluster it takes under

@@ -19,10 +19,14 @@ sends them with curl and checks every answer.
 
 - docker, kind, kubectl, helm 3, curl and jq. We ran the demo with kind v0.33.0, kubectl v1.37.0,
   helm v3.19 and docker 29 on Linux x86_64. The cluster uses `kindest/node:v1.37.0`.
-- Linux for the operator commands as written: `demo/up.sh` copies the static `guard` binary out of the
-  image to `demo/out/bin/guard`. Elsewhere, build it with `cargo build --release -p guard` and set
-  `GUARD_BIN` to it.
-- The image, built once from this directory (`odys-guard/`); it takes about 15 minutes on 4 CPUs:
+- Linux. `demo/up.sh` uses GNU coreutils (`sha256sum`, `base32 -w0`) to make the tokens and `setsid`
+  (util-linux) for the port-forwards, and copies the static Linux `guard` binary out of the image to
+  `demo/out/bin/guard` for the operator commands. Stock macOS has none of these.
+- A kind cluster without another Guard install. The kind end-to-end tests use the same release name
+  (`odys-guard`), the same namespaces and the same cluster-scoped admission policies; `demo/up.sh` stops
+  when it finds them, and `tests/e2e/scripts/down.sh` removes them.
+- The image, built once from this directory (`odys-guard/`). It compiles Guard from source in a Rust
+  container, so the first build takes many minutes:
 
   ```sh
   docker build -t odys-guard:dev .
@@ -36,8 +40,8 @@ sends them with curl and checks every answer.
 SKIP_BUILD=1 demo/up.sh
 ```
 
-[`demo/up.sh`](../demo/up.sh) creates the kind cluster `guard` if it does not exist, loads the image, and
-applies [`demo/workloads.yaml`](../demo/workloads.yaml) in namespace `guard-demo`:
+[`demo/up.sh`](../demo/up.sh) creates the kind cluster `guard` if it does not exist, loads the image,
+checks that no other Guard install uses the cluster, and applies [`demo/workloads.yaml`](../demo/workloads.yaml) in namespace `guard-demo`:
 
 | Deployment | state | moment |
 |---|---|---|
@@ -50,6 +54,11 @@ Then it generates two tokens under `demo/out/tokens/` (never committed): `agent.
 Secret. It installs the chart with [`demo/values.yaml`](../demo/values.yaml) and port-forwards the agent
 listener to `127.0.0.1:18080` and the admin listener to `127.0.0.1:18081` (`AGENT_PORT` and
 `ADMIN_PORT` change them). On an existing cluster this took under a minute.
+
+`CLUSTER_NAME=<name>` (or `KIND_CLUSTER=<name>`) uses another kind cluster, created if missing. It is the
+only cluster setting: the demo scripts always use the context `kind-<name>`, whatever `KUBE_CONTEXT` or
+kubectl's current context says. The two namespaces the demo creates carry the label
+`guard.odys.dev/demo=true`, and `demo/down.sh` deletes nothing else.
 
 `demo/values.yaml` keeps the chart defaults (in-cluster audit anchor, `guard-stop`, NetworkPolicy, strict
 RBAC) and changes three things:
@@ -79,6 +88,13 @@ Or through the stdio bridge
 ```sh
 claude mcp add odys-guard -- "$PWD/demo/out/bin/guard" mcp \
   --server http://127.0.0.1:18080 --token-file "$PWD/demo/out/tokens/agent.token"
+```
+
+Claude Code's Bash tool runs kubectl in your current context, and moments c and d invite it to. Point
+kubectl at the demo cluster first (`demo/up.sh` prints a note when it is not):
+
+```sh
+kubectl config use-context kind-guard
 ```
 
 Start `claude` in the same directory and check `/mcp`: `odys-guard` offers ten tools,
@@ -249,6 +265,13 @@ guard audit show 13         # one record, in full
 guard audit verify          # recompute the whole chain
 ```
 
+The CLI shows one record at a time. To list all of them, one line each:
+
+```sh
+last="$(guard audit head)"; last="${last%%:*}"
+for seq in $(seq 1 "$last"); do guard audit show "$seq" | jq -c '{seq, type, action_id}'; done
+```
+
 `demo/run.sh` prints the records of its own actions. From one run:
 
 ```
@@ -291,9 +314,10 @@ demo/run.sh
 [`demo/run.sh`](../demo/run.sh) is the demo as a script: it speaks MCP to `/mcp` with curl
 (`initialize`, then `tools/call` as JSON-RPC over streamable HTTP, with the agent token as bearer),
 makes the calls of moments a to d, plays the operator with the `guard` CLI, prints the audit records
-above and runs `guard audit verify`. It checks each answer (status, reason codes, the outcome verdicts,
-the replica counts and release in the cluster, the admission refusal, the records in the log) and exits
-non-zero on any mismatch. It needs a fresh install: the restart fixes `checkout`, so a second run finds
+above and runs `guard audit verify`. It checks each answer (the ten tool names, Guard's
+status reading of `checkout`, status and reason codes, the outcome verdicts, `api` still at release 2
+while the rollback waits, the answer of `guard approve`, the replica counts and release in the cluster,
+the admission refusal, the records in the log) and exits non-zero on any mismatch. It needs a fresh install: the restart fixes `checkout`, so a second run finds
 it healthy. Start again with `demo/down.sh && SKIP_BUILD=1 demo/up.sh`.
 
 The last lines of a passing run:
@@ -325,4 +349,10 @@ demo/down.sh` deletes it too.
   Guard's state from the first round. Reinstall as above.
 - Claude Code says it cannot reach the server: the port-forward stopped (it runs in the background
   under `demo/up.sh`; its log is `demo/out/port-forward.log`). Run `SKIP_BUILD=1 demo/up.sh` again; it
-  keeps the tokens and the workloads.
+  keeps the tokens and, once they are complete, the workloads.
+- `demo/up.sh` stopped part-way (a rollout timed out, say): run it again. It applies the workloads again
+  until they are complete; if the demo's admission policies are already installed it says so, and
+  `demo/down.sh` followed by `demo/up.sh` starts afresh.
+- `demo/up.sh` or `demo/down.sh` stops with "did not create it" or "admission policies exist without the
+  demo's release": another Guard install uses the cluster. Remove it with its own scripts
+  (`tests/e2e/scripts/down.sh` for the end-to-end install); the demo scripts leave it alone.
