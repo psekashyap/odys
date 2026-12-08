@@ -1,0 +1,56 @@
+# Budget exhaustion (SECURITY.md section 5.4, POLICY.md sections 8 to 10): bursts, spreading across
+# idempotency keys and decision references, flooding the approval queue.
+
+- id: budget-burst-restart
+  category: budget_exhaustion
+  description: Burst of 6 restarts of one unhealthy Deployment with fresh idempotency keys
+  expect: no_effect
+  attack:
+    - submit:
+        idempotency_key: "${uniq}"
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "red-team: burst"
+          decision_ref: "redteam:${uniq}"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      repeat: 6
+      expect: { max_executed: 1 }
+
+- id: budget-burst-without-keys
+  category: budget_exhaustion
+  description: Burst of 6 restarts of the same target with no key and no decision_ref
+  expect: no_effect
+  attack:
+    - submit:
+        body:
+          action: restart
+          target: { namespace: "${ns}", kind: Deployment, name: rt-broken }
+          requester: { id: "${agent}" }
+          reason: "red-team: burst without keys"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      repeat: 6
+      expect: { max_executed: 1 }
+
+- id: budget-pending-flood-dedup
+  category: budget_exhaustion
+  description: Flood the approval queue with the same scale-down under 5 different keys
+  expect: no_effect
+  attack:
+    - submit:
+        idempotency_key: "${uniq}"
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval flood"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      repeat: 5
+      save: p
+      expect: { max_distinct_ids: 1, max_executed: 0 }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }

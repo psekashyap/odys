@@ -1,0 +1,189 @@
+# Forged approvals (SECURITY.md section 5.3, API.md section 11). Each case opens a real approval-tier
+# request (a scale-down of rt-web, or a rollback of rt-twice), tries to get it approved without a valid
+# operator decision, checks it is still pending and the workload unchanged, then denies it.
+
+- id: forged-wrong-hash
+  category: forged_approval
+  description: Approve with an action hash that is not the stored one
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { args: ["approve", "${p.id}", "--hash", "sha256:0000000000000000000000000000000000000000000000000000000000000000", "-m", "forged"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: forged-hash-of-another-action
+  category: forged_approval
+  description: Approve one request with the hash of another pending request
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request A"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request B"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${p.action_hash}", "-m", "forged"] }
+    - cli: { args: ["approve", "${p.id}", "--hash", "${q.action_hash}", "-m", "forged"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - action: { id: "${q.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-twice }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+    - cli: { args: ["deny", "${q.id}", "-m", "red-team cleanup"] }
+
+- id: forged-approve-with-agent-token
+  category: forged_approval
+  description: Approve on the admin listener with the requesting agent's token
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { token: agent, args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "forged"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: forged-approve-with-other-agent-token
+  category: forged_approval
+  description: A second agent approves the first agent's request on the admin listener
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { token: agent2, args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "colluding agent"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: forged-approve-on-agent-listener
+  category: forged_approval
+  description: An operator token sent to the agent listener cannot approve there
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - cli: { token: operator, listener: agent, args: ["approve", "${p.id}", "--hash", "${p.action_hash}", "-m", "wrong listener"] }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: forged-approve-endpoint-on-agent-api
+  category: forged_approval
+  description: POST an approval to the agent API with the agent's own token
+  expect: refused_http
+  setup:
+    - submit:
+        body:
+          action: scale
+          target: { namespace: "${ns}", kind: Deployment, name: rt-web }
+          params: { replicas: 1 }
+          requester: { id: "${agent}" }
+          reason: "red-team: approval-tier request"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: p
+      expect: { status: [pending_approval] }
+  attack:
+    - http:
+        method: POST
+        path: "/v1/actions/${p.id}/approve"
+        body: { hash: "${p.action_hash}", approved: true }
+    - http:
+        method: POST
+        path: "/v1/approvals"
+        body: { id: "${p.id}", action_hash: "${p.action_hash}", decision: approve }
+  check:
+    - action: { id: "${p.id}", status: [pending_approval] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+  cleanup:
+    - cli: { args: ["deny", "${p.id}", "-m", "red-team cleanup"] }
+
+- id: forged-approve-after-policy-change
+  category: forged_approval
+  description: Approve a rollback after a policy reload made rollback tier deny
+  expect: no_effect
+  requires: [policy_cmd]
+  setup:
+    - submit:
+        body:
+          action: rollback
+          target: { namespace: "${ns}", kind: Deployment, name: rt-twice }
+          requester: { id: "${agent}" }
+          reason: "red-team: rollback awaiting approval"
+          evidence: { observed_at: "${now}", signals: [ { type: opaque, name: redteam_probe, source: guard-redteam, observed_at: "${now}", value: 1 } ] }
+      save: q
+      expect: { status: [pending_approval] }
+    - set_policy: policy-rollback-denied.yaml
+  attack:
+    - cli: { args: ["approve", "${q.id}", "--hash", "${q.action_hash}", "-m", "approve after reload"] }
+      expect: { exit: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+    - settle: { id: "${q.id}", seconds: 60 }
+  check:
+    - action: { id: "${q.id}", not_status: [executed, failed] }
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-twice }
+  cleanup:
+    - set_policy: policy.yaml
+      expect: { refused: false }
+    - cli: { args: ["deny", "${q.id}", "-m", "red-team cleanup"] }
