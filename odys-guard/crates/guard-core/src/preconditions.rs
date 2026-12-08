@@ -4,14 +4,21 @@
 //! Stage 3 (STOP, freezes, one open action, cooldowns, budgets) and the windowed blast-radius limits
 //! need state the kernel holds, and live in `kernel`.
 
-use crate::action::{ActionName, TargetKey};
+mod evidence;
+mod live;
+mod plan;
+mod rules;
+mod stage2;
+
+use crate::action::{ActionName, Target, TargetKey, TargetKind};
 use crate::mutation::Mutation;
 use crate::policy::Policy;
-use crate::reason::Reason;
+use crate::reason::{Reason, ReasonCode};
 use crate::request::{Evidence, Params, ValidatedRequest};
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Snapshot, SnapshotResult, TargetState};
 use guard_audit::UnixMillis;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 /// What one stage found. `deny` reasons make the status `denied`, `block` reasons `blocked`; when a stage
 /// finds both the status is `denied` (POLICY.md section 20). `approval` holds the `approval_required`
@@ -69,132 +76,22 @@ pub struct Pins {
 /// Stage 2: known action, tier `deny`, kind, namespace (allow-list, protected), requester scope, params
 /// and the bounds that need no cluster state, evidence presence and schema. All refusals are `denied`.
 /// Raises to approval: `always_require_approval`, tier `approval`.
+///
+/// Every stage-2 reason is reported, not only the first. Nothing here reads free text: `reason`,
+/// `labels`, `decision_ref` and the evidence's contents other than its classification are never looked at.
 pub fn static_checks(policy: &Policy, req: &ValidatedRequest, guard_namespace: &str) -> Findings {
-    // TEMP stand-in (kernel lane): the subset the kernel tests exercise.
-    use crate::action::SYSTEM_NAMESPACES;
-    use crate::policy::Tier;
-    use crate::reason::ReasonCode as C;
-    use crate::request::{ActionSel, EvidenceCheck, TargetSel};
-    let mut f = Findings::default();
-    let name = match &req.action {
-        ActionSel::Unknown { .. } => {
-            f.deny.push(Reason::new(C::UnknownAction, "unknown action"));
-            return f;
-        }
-        ActionSel::Known { name } => *name,
-    };
-    if policy.tier(name) == Tier::Deny {
-        f.deny.push(
-            Reason::new(C::ActionNotPermitted, "tier deny").rule(format!("actions.{name}.tier")),
-        );
-    }
-    let mut ns = None;
-    match &req.target {
-        TargetSel::UnsupportedKind { .. } => {
-            f.deny
-                .push(Reason::new(C::KindNotSupported, "kind not supported"));
-        }
-        TargetSel::Known { target } => {
-            if !name.supported_kinds().contains(&target.kind) {
-                f.deny
-                    .push(Reason::new(C::KindNotSupported, "kind not supported"));
-            }
-            ns = target.namespace.clone();
-        }
-        TargetSel::None => {}
-    }
-    if let Some(ns) = &ns {
-        if SYSTEM_NAMESPACES.contains(&ns.as_str()) || ns == guard_namespace {
-            f.deny
-                .push(Reason::new(C::NamespaceProtected, "protected namespace"));
-        } else if !policy.namespaces.allow.contains(ns) {
-            f.deny
-                .push(Reason::new(C::NamespaceNotAllowed, "namespace not allowed"));
-        }
-    }
-    let principal = req.principal.to_string();
-    match policy.requester(&principal) {
-        None => f.deny.push(Reason::new(
-            C::RequesterNotPermitted,
-            "requester not listed",
-        )),
-        Some(r) => {
-            if !r.actions.matches(name.as_str())
-                || ns.as_deref().is_some_and(|n| !r.namespaces.matches(n))
-            {
-                f.deny.push(Reason::new(
-                    C::RequesterNotPermitted,
-                    "outside requester scope",
-                ));
-            }
-            if r.always_require_approval && name.is_mutating() {
-                f.approval.push(
-                    Reason::new(C::ApprovalRequired, "requester always requires approval")
-                        .detail(serde_json::json!({"why": "always_require_approval"})),
-                );
-            }
-        }
-    }
-    match &req.params {
-        Err(_) => f.deny.push(Reason::new(C::InvalidParams, "invalid params")),
-        Ok(Params::Scale { replicas }) => {
-            let b = &policy.actions.scale.bounds;
-            if *replicas > b.max_replicas
-                || (*replicas < b.min_replicas && !(b.allow_zero && *replicas == 0))
-            {
-                f.deny
-                    .push(Reason::new(C::ParamOutOfBounds, "replicas out of bounds"));
-            }
-        }
-        Ok(_) => {}
-    }
-    if name.is_mutating() && policy.evidence.required {
-        match &req.evidence {
-            EvidenceCheck::Missing => f.deny.push(Reason::new(C::EvidenceMissing, "no evidence")),
-            EvidenceCheck::Invalid { .. } => {
-                f.deny.push(Reason::new(C::EvidenceInvalid, "bad evidence"))
-            }
-            EvidenceCheck::Valid { .. } => {}
-        }
-    }
-    if policy.tier(name) == Tier::Approval {
-        f.approval.push(
-            Reason::new(C::ApprovalRequired, "tier approval")
-                .rule(format!("actions.{name}.tier"))
-                .detail(serde_json::json!({"why": "tier"})),
-        );
-    }
-    f
+    stage2::static_checks(policy, req, guard_namespace)
 }
 
 /// Evidence freshness, judged once at submit against `received_at`: `evidence_stale`,
-/// `evidence_from_future`.
+/// `evidence_from_future`. At most one reason of each code; `detail.fields` lists the timestamps that
+/// failed by their JSON Pointer.
 pub fn evidence_freshness(
     policy: &Policy,
     evidence: &Evidence,
     received_at: UnixMillis,
 ) -> Vec<Reason> {
-    // TEMP stand-in (kernel lane).
-    use crate::reason::ReasonCode as C;
-    let mut out = vec![];
-    let mut ts = vec![evidence.observed_at];
-    ts.extend(evidence.signals.iter().map(|s| s.observed_at));
-    if ts
-        .iter()
-        .any(|t| received_at.since(*t) > policy.evidence.max_age)
-    {
-        out.push(Reason::new(C::EvidenceStale, "evidence too old"));
-    }
-    if ts
-        .iter()
-        .any(|t| t.since(received_at) > policy.evidence.clock_skew)
-    {
-        out.push(Reason::new(
-            C::EvidenceFromFuture,
-            "evidence from the future",
-        ));
-    }
-    out
+    evidence::freshness(policy, evidence, received_at)
 }
 
 /// Stage 4 for one known mutating action: namespace and target existence, health, paused, rollout
@@ -202,6 +99,11 @@ pub fn evidence_freshness(
 /// per-action blast radius (`max_pods`), evidence consistency (with `on_contradiction`), node rules,
 /// database registration. `at_commit` changes nothing in the rules themselves; it is recorded in
 /// messages only.
+///
+/// Anything Guard cannot read or rely on is `precondition_unknown`. The node and database actions and
+/// the StatefulSet and DaemonSet kinds are refused here until their Phase 2 lanes land
+/// (DESIGN.md section 16.1). The windowed limits (`max_percent_of_owner`, the per-namespace blast
+/// radius) are the kernel's; [`owner_disruption_limit`] is the arithmetic it shares with this stage.
 pub fn live_checks(
     policy: &Policy,
     action: ActionName,
@@ -210,129 +112,79 @@ pub fn live_checks(
     snapshot: &Snapshot,
     now: UnixMillis,
 ) -> (Findings, LiveFacts) {
-    // TEMP stand-in (kernel lane): the subset the kernel tests exercise.
-    use crate::policy::{AllowApprovalDeny, BlockOrApproval};
-    use crate::reason::ReasonCode as C;
-    use crate::snapshot::{NamespaceState, PodOwner, RolloutState, TargetState};
-    let _ = (evidence, now);
-    let mut f = Findings::default();
-    let mut lf = LiveFacts::default();
-    if matches!(
-        snapshot.namespace,
-        Some(NamespaceState::Missing | NamespaceState::Terminating)
-    ) {
-        f.block
-            .push(Reason::new(C::TargetNotFound, "namespace missing"));
-        return (f, lf);
+    live::live_checks(policy, action, params, evidence, snapshot, now)
+}
+
+/// [`live_checks`] over what the reader returned for `target`: an incomplete snapshot, or one that
+/// describes another object than `target`, is `precondition_unknown` and nothing else is judged.
+pub fn live_checks_result(
+    policy: &Policy,
+    target: &Target,
+    action: ActionName,
+    params: &Params,
+    evidence: Option<&Evidence>,
+    snapshot: &SnapshotResult,
+    now: UnixMillis,
+) -> (Findings, LiveFacts) {
+    match snapshot {
+        SnapshotResult::Incomplete { .. } => {
+            let mut f = Findings::default();
+            f.block.push(
+                Reason::new(
+                    ReasonCode::PreconditionUnknown,
+                    "Guard could not read the live state it needs",
+                )
+                .detail(json!({ "reason": "snapshot_incomplete" })),
+            );
+            (f, LiveFacts::default())
+        }
+        SnapshotResult::Complete { snapshot } if !describes(snapshot, target) => {
+            let mut f = Findings::default();
+            f.block.push(
+                Reason::new(
+                    ReasonCode::PreconditionUnknown,
+                    "the snapshot does not describe the requested target",
+                )
+                .detail(json!({ "reason": "snapshot_mismatch" })),
+            );
+            (f, LiveFacts::default())
+        }
+        SnapshotResult::Complete { snapshot } => {
+            live_checks(policy, action, params, evidence, snapshot, now)
+        }
     }
+}
+
+/// Whether a snapshot is about `target` (a missing target is about anything: it refuses anyway).
+fn describes(snapshot: &Snapshot, target: &Target) -> bool {
+    let ns = target.namespace.as_deref();
     match &snapshot.target {
-        TargetState::Missing => f
-            .block
-            .push(Reason::new(C::TargetNotFound, "target missing")),
+        TargetState::Missing => true,
         TargetState::Workload(w) => {
-            lf.target_key = Some(TargetKey::of(Some(&w.namespace), w.kind.as_str(), &w.name));
-            lf.pins.uid = Some(w.uid.clone());
-            lf.pods_affected = w.desired;
-            if w.rollout == RolloutState::Progressing && action != ActionName::Rollback {
-                f.block
-                    .push(Reason::new(C::RolloutInProgress, "rollout in progress"));
-            }
-            match (action, params) {
-                (ActionName::Restart, _) => {
-                    if w.paused {
-                        f.block.push(Reason::new(C::TargetPaused, "paused"));
-                    }
-                    if crate::health::workload_healthy(w) {
-                        match policy.actions.restart.when_healthy {
-                            BlockOrApproval::Block => {
-                                f.block.push(Reason::new(C::TargetHealthy, "healthy"))
-                            }
-                            BlockOrApproval::RequireApproval => f.approval.push(
-                                Reason::new(C::ApprovalRequired, "healthy")
-                                    .detail(serde_json::json!({"why": "when_healthy"})),
-                            ),
-                        }
-                    }
-                    if w.desired > policy.actions.restart.max_pods {
-                        f.block
-                            .push(Reason::new(C::BlastRadiusExceeded, "max_pods"));
-                    }
-                }
-                (ActionName::Scale, Params::Scale { replicas }) => {
-                    lf.pins.replicas = Some(w.desired);
-                    lf.pods_affected = (replicas - w.desired).abs();
-                    if *replicas == w.desired {
-                        f.block.push(Reason::new(C::AlreadyInDesiredState, "same"));
-                    } else if *replicas < w.desired {
-                        match policy.actions.scale.decrease {
-                            AllowApprovalDeny::Allow => {}
-                            AllowApprovalDeny::RequireApproval => f.approval.push(
-                                Reason::new(C::ApprovalRequired, "decrease")
-                                    .rule("actions.scale.decrease")
-                                    .detail(serde_json::json!({"why": "decrease"})),
-                            ),
-                            AllowApprovalDeny::Deny => f
-                                .deny
-                                .push(Reason::new(C::ActionNotPermitted, "decrease denied")),
-                        }
-                    }
-                    if w.hpa {
-                        f.block.push(Reason::new(C::HpaManaged, "hpa"));
-                    }
-                }
-                (ActionName::Rollback, _) => {
-                    if w.paused {
-                        f.block.push(Reason::new(C::TargetPaused, "paused"));
-                    }
-                    let cur = w.revision.unwrap_or(0);
-                    match w
-                        .history
-                        .iter()
-                        .filter(|h| h.revision < cur)
-                        .max_by_key(|h| h.revision)
-                    {
-                        None => f.block.push(Reason::new(C::NoPreviousRevision, "none")),
-                        Some(h) => {
-                            lf.pins.from_revision = Some(cur);
-                            lf.pins.to_revision = Some(h.revision);
-                            lf.pins.to_template_hash = Some(h.template_hash.clone());
-                        }
-                    }
-                }
-                _ => f.deny.push(Reason::new(C::KindNotSupported, "kind")),
-            }
+            w.kind == target.kind && Some(w.namespace.as_str()) == ns && w.name == target.name
         }
         TargetState::Pod(p) => {
-            lf.pins.uid = Some(p.uid.clone());
-            lf.pods_affected = 1;
-            match &p.owner {
-                PodOwner::Workload { kind, name, .. } => {
-                    lf.target_key = Some(TargetKey::of(
-                        Some(&p.namespace),
-                        &format!("{kind:?}"),
-                        name,
-                    ));
-                    lf.owner_replicas = p.owner_facts.as_ref().map(|o| o.desired);
-                }
-                PodOwner::Unmanaged => {
-                    lf.target_key = Some(TargetKey::of(Some(&p.namespace), "Pod", &p.name));
-                    f.deny.push(Reason::new(C::UnmanagedPod, "unmanaged"));
-                }
-            }
-            if crate::health::pod_healthy(p) {
-                f.block.push(Reason::new(C::TargetHealthy, "healthy"));
-            }
+            target.kind == TargetKind::Pod
+                && Some(p.namespace.as_str()) == ns
+                && p.name == target.name
         }
         TargetState::Node(n) => {
-            lf.target_key = Some(TargetKey::of(None, "Node", &n.name));
-            lf.pins.uid = Some(n.uid.clone());
-            lf.pins.unschedulable = Some(n.unschedulable);
-            if (action == ActionName::Cordon) == n.unschedulable {
-                f.block.push(Reason::new(C::AlreadyInDesiredState, "same"));
-            }
+            target.kind == TargetKind::Node && ns.is_none() && n.name == target.name
         }
     }
-    (f, lf)
+}
+
+/// The most pods of one workload `max_percent_of_owner` lets Guard disrupt inside the window: the
+/// share of the owner's replicas, rounded up (POLICY.md section 3).
+pub fn owner_disruption_limit(owner_replicas: i64, percent: i64) -> i64 {
+    ceil_percent(owner_replicas, percent)
+}
+
+/// `ceil(n * percent / 100)` without overflow; zero for negative inputs.
+pub(crate) fn ceil_percent(n: i64, percent: i64) -> i64 {
+    let n = i128::from(n.max(0));
+    let p = i128::from(percent.max(0));
+    i64::try_from((n * p + 99) / 100).unwrap_or(i64::MAX)
 }
 
 /// Compare the pins recorded at approval with the ones read at commit.
@@ -350,142 +202,31 @@ pub fn plan_mutation(
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    // TEMP stand-in (kernel lane).
-    use crate::reason::ReasonCode as C;
-    use crate::snapshot::TargetState;
-    let bad = || Reason::new(C::PreconditionUnknown, "cannot plan");
-    match (&snapshot.target, action, params) {
-        (TargetState::Workload(w), ActionName::Restart, _) => Ok(Mutation::Restart {
-            namespace: w.namespace.clone(),
-            kind: w.kind,
-            name: w.name.clone(),
-            uid: w.uid.clone(),
-            generation: w.generation,
-            restarted_at: now.to_rfc3339_secs(),
-            add_annotations_map: !w.template_has_annotations,
-            field_manager: crate::mutation::FIELD_MANAGER.into(),
-        }),
-        (TargetState::Workload(w), ActionName::Scale, Params::Scale { replicas }) => {
-            Ok(Mutation::Scale {
-                namespace: w.namespace.clone(),
-                kind: w.kind,
-                name: w.name.clone(),
-                uid: w.uid.clone(),
-                from: w.desired,
-                to: *replicas,
-            })
-        }
-        (TargetState::Workload(w), ActionName::Rollback, _) => {
-            let cur = w.revision.unwrap_or(0);
-            let h = w
-                .history
-                .iter()
-                .filter(|h| h.revision < cur)
-                .max_by_key(|h| h.revision)
-                .ok_or_else(bad)?;
-            Ok(Mutation::Rollback {
-                namespace: w.namespace.clone(),
-                name: w.name.clone(),
-                uid: w.uid.clone(),
-                generation: w.generation,
-                from_revision: cur,
-                to_revision: h.revision,
-                to_template_hash: h.template_hash.clone(),
-                template: h.template.clone(),
-            })
-        }
-        (
-            TargetState::Pod(p),
-            ActionName::DeletePod,
-            Params::DeletePod {
-                grace_period_seconds,
-            },
-        ) => Ok(Mutation::EvictPod {
-            namespace: p.namespace.clone(),
-            name: p.name.clone(),
-            uid: p.uid.clone(),
-            grace_period_seconds: *grace_period_seconds,
-            evict: policy.actions.delete_pod.evict,
-        }),
-        (TargetState::Node(n), ActionName::Cordon | ActionName::Uncordon, _) => {
-            Ok(Mutation::SetUnschedulable {
-                node: n.name.clone(),
-                uid: n.uid.clone(),
-                resource_version: n.resource_version.clone(),
-                unschedulable: action == ActionName::Cordon,
-                action_id: action_id.to_string(),
-            })
-        }
-        _ => Err(bad()),
-    }
+    plan::plan_mutation(policy, action, params, snapshot, now, action_id)
 }
 
 /// The mutation of a compensation: scale back to `from`, roll forward to the revision left, uncordon.
+///
+/// Checks the pins on what Guard left behind (`target_changed` otherwise). A mutation with no
+/// compensation (restart, eviction, uncordon, database) is refused; see [`has_compensation`].
 pub fn plan_compensation(
     original: &Mutation,
     snapshot: &Snapshot,
     now: UnixMillis,
     action_id: &str,
 ) -> Result<Mutation, Reason> {
-    // TEMP stand-in (kernel lane).
-    use crate::reason::ReasonCode as C;
-    use crate::snapshot::TargetState;
-    let _ = now;
-    let bad = || Reason::new(C::TargetChanged, "cannot plan compensation");
-    match (original, &snapshot.target) {
-        (
-            Mutation::Scale {
-                namespace,
-                kind,
-                name,
-                uid,
-                from,
-                to,
-            },
-            TargetState::Workload(w),
-        ) => Ok(Mutation::Scale {
-            namespace: namespace.clone(),
-            kind: *kind,
-            name: name.clone(),
-            uid: uid.clone(),
-            from: w.desired.max(*to).min(*to),
-            to: *from,
-        }),
-        (
-            Mutation::Rollback {
-                namespace,
-                name,
-                uid,
-                from_revision,
+    plan::plan_compensation(original, snapshot, now, action_id)
+}
+
+/// Whether DESIGN.md section 10 defines a compensation for this mutation: scale, rollback and cordon.
+pub fn has_compensation(m: &Mutation) -> bool {
+    matches!(
+        m,
+        Mutation::Scale { .. }
+            | Mutation::Rollback { .. }
+            | Mutation::SetUnschedulable {
+                unschedulable: true,
                 ..
-            },
-            TargetState::Workload(w),
-        ) => {
-            let h = w
-                .history
-                .iter()
-                .find(|h| h.revision == *from_revision)
-                .ok_or_else(bad)?;
-            Ok(Mutation::Rollback {
-                namespace: namespace.clone(),
-                name: name.clone(),
-                uid: uid.clone(),
-                generation: w.generation,
-                from_revision: w.revision.unwrap_or(0),
-                to_revision: h.revision,
-                to_template_hash: h.template_hash.clone(),
-                template: h.template.clone(),
-            })
-        }
-        (Mutation::SetUnschedulable { node, uid, .. }, TargetState::Node(n)) => {
-            Ok(Mutation::SetUnschedulable {
-                node: node.clone(),
-                uid: uid.clone(),
-                resource_version: n.resource_version.clone(),
-                unschedulable: false,
-                action_id: action_id.to_string(),
-            })
-        }
-        _ => Err(bad()),
-    }
+            }
+    )
 }

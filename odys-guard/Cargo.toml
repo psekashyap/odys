@@ -32,7 +32,7 @@ guard-kube = { path = "crates/guard-kube" }
 guard-server = { path = "crates/guard-server" }
 guard-redteam = { path = "crates/guard-redteam" }
 
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 serde-saphyr = "3"
 sha2 = "0.11"

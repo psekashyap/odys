@@ -1,7 +1,12 @@
 //! The health judgement ("healthy now", DESIGN.md section 9) and the `HealthSnapshot` of API.md
 //! section 16 used for outcomes and `status`.
 
-use crate::snapshot::{NodeFacts, PodFacts, RolloutState, TargetState, WorkloadFacts};
+use crate::action::TargetKind;
+use crate::resource::{GuardView, PdbView, StatusResult};
+use crate::snapshot::{
+    GitopsOwner, NodeFacts, PdbFacts, PodFacts, PodProblems, RolloutState, TargetState,
+    WorkloadFacts,
+};
 use serde::{Deserialize, Serialize};
 
 /// Numbers, booleans and enumerations only (API.md section 16, `healthSnapshot`).
@@ -41,26 +46,38 @@ pub struct HealthSnapshot {
 /// "Healthy now" for a workload: the controller observed the current generation; ready, updated and
 /// available equal desired; `Available` true (where the kind has it); no container crash-looping or
 /// recently OOM-killed; no container restarted inside the last ten minutes.
+///
+/// A Deployment always has the `Available` condition, so an unknown one there is not healthy.
 pub fn workload_healthy(w: &WorkloadFacts) -> bool {
-    // TEMP stand-in (kernel lane).
+    let condition_ok = match (w.kind, w.available_condition) {
+        (_, Some(v)) => v,
+        (TargetKind::Deployment, None) => false,
+        (_, None) => true,
+    };
     w.observed_generation == Some(w.generation)
         && w.ready == w.desired
         && w.updated == w.desired
         && w.available == w.desired
-        && w.available_condition != Some(false)
-        && w.problems.crashlooping == 0
-        && w.problems.oom_killed_recent == 0
-        && w.problems.restarted_recent == 0
+        && condition_ok
+        && no_container_problems(&w.problems)
 }
 
-/// "Healthy now" for a pod: ready, and no restart inside the last ten minutes.
+/// "Healthy now" for a pod: ready, and no restart inside the last ten minutes (and so no container
+/// crash-looping or recently OOM-killed either).
 pub fn pod_healthy(p: &PodFacts) -> bool {
-    // TEMP stand-in (kernel lane).
-    p.ready && p.problems.restarted_recent == 0
+    p.ready && no_container_problems(&p.problems)
+}
+
+fn no_container_problems(p: &PodProblems) -> bool {
+    p.crashlooping == 0 && p.oom_killed_recent == 0 && p.restarted_recent == 0
+}
+
+/// "Healthy now" for a node: ready and under no pressure.
+pub fn node_healthy(n: &NodeFacts) -> bool {
+    n.ready && !n.pressure
 }
 
 pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
-    // TEMP stand-in (kernel lane).
     HealthSnapshot {
         desired: Some(w.desired),
         ready: Some(w.ready),
@@ -75,23 +92,81 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
     }
 }
 
+/// A pod counts as a workload of one.
 pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
-    // TEMP stand-in (kernel lane).
+    let ready = i64::from(p.ready);
     HealthSnapshot {
-        ready: Some(i64::from(p.ready)),
+        desired: Some(1),
+        ready: Some(ready),
+        available: Some(ready),
         crashlooping: Some(p.problems.crashlooping),
+        oom_killed: Some(p.problems.oom_killed_recent),
         ..HealthSnapshot::default()
     }
 }
 
 pub fn node_snapshot(n: &NodeFacts) -> HealthSnapshot {
-    // TEMP stand-in (kernel lane).
     HealthSnapshot {
         node_ready: Some(n.ready),
         node_pressure: Some(n.pressure),
         unschedulable: Some(n.unschedulable),
         ..HealthSnapshot::default()
     }
+}
+
+/// The `result` of the `status` action (API.md section 16, `StatusResult`); `None` when the target is
+/// missing. `guard` is the kernel's own view of the target.
+pub fn status_result(t: &TargetState, guard: GuardView) -> Option<StatusResult> {
+    let (health, healthy, paused, hpa, gitops, pdbs) = match t {
+        TargetState::Missing => return None,
+        TargetState::Workload(w) => (
+            workload_snapshot(w),
+            workload_healthy(w),
+            Some(w.paused),
+            Some(w.hpa),
+            Some(gitops_name(w.gitops)),
+            w.pdbs.as_slice(),
+        ),
+        TargetState::Pod(p) => (
+            pod_snapshot(p),
+            pod_healthy(p),
+            None,
+            None,
+            None,
+            p.pdbs.as_slice(),
+        ),
+        TargetState::Node(n) => (node_snapshot(n), node_healthy(n), None, None, None, &[][..]),
+    };
+    Some(StatusResult {
+        health,
+        healthy,
+        paused,
+        hpa,
+        gitops: gitops.map(str::to_string),
+        pdb: pdb_view(pdbs),
+        guard,
+    })
+}
+
+/// The `gitops` enumeration of `StatusResult`.
+pub fn gitops_name(g: GitopsOwner) -> &'static str {
+    match g {
+        GitopsOwner::None => "none",
+        GitopsOwner::Argocd => "argocd",
+        GitopsOwner::Flux => "flux",
+        GitopsOwner::Marker => "marker",
+    }
+}
+
+/// Headroom over every matching budget: the smallest `disruptionsAllowed`, reliable only when every
+/// budget's status is current. `None` when no budget matches.
+fn pdb_view(pdbs: &[PdbFacts]) -> Option<PdbView> {
+    let smallest = pdbs.iter().map(|b| b.disruptions_allowed).min()?;
+    Some(PdbView {
+        matching: i64::try_from(pdbs.len()).unwrap_or(i64::MAX),
+        disruptions_allowed: smallest.max(0),
+        reliable: pdbs.iter().all(PdbFacts::reliable),
+    })
 }
 
 /// The health snapshot of whatever the target is (`None` when it is missing).

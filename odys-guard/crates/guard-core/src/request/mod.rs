@@ -7,6 +7,12 @@
 //! support, is a *decision* (`denied` with a reason code), so it is returned inside
 //! [`ValidatedRequest`] for the kernel to record and refuse.
 
+mod evidence;
+mod hash;
+mod params;
+mod strict;
+mod validate;
+
 use crate::action::{ActionName, Target, TargetKind};
 use crate::principal::Principal;
 use guard_audit::UnixMillis;
@@ -23,6 +29,8 @@ pub mod limits {
     pub const REF_BYTES: usize = 256;
     pub const MAX_LINKS: usize = 8;
     pub const UNKNOWN_PARAMS_BYTES: usize = 1024;
+    /// Nesting of arrays and objects. Not in API.md: a parser safety bound far above any valid request.
+    pub const MAX_DEPTH: usize = 32;
 }
 
 /// One problem with a request: a JSON Pointer and text for humans (API.md section 16, `Error`).
@@ -57,9 +65,14 @@ pub enum RequestError {
 
 /// Parse a body as JSON, refusing duplicate object keys at any depth, non-finite numbers and anything
 /// that is not an object at the top level.
+///
+/// Also refused: a body over [`limits::BODY_BYTES`] (the server answers 413 before calling this; here it
+/// is `InvalidJson` as a backstop), bytes that are not UTF-8 (a byte order mark included), nesting deeper
+/// than [`limits::MAX_DEPTH`], and, as `Invalid` with every field named, any string or key over
+/// [`limits::STRING_BYTES`]. Numbers with a fraction are kept as such: whether one is acceptable depends on
+/// where it is (`invalid_params`, or an `opaque` signal value), which [`validate`] decides.
 pub fn parse_strict_json(body: &[u8]) -> Result<Value, RequestError> {
-    let _ = body;
-    unimplemented!("lane checks: strict JSON parse with duplicate-key detection")
+    strict::parse(body)
 }
 
 /// Typed, validated params of each known action, defaults filled in (API.md section 6).
@@ -102,17 +115,7 @@ impl Params {
     /// The params object as echoed in the resource and hashed: defaults filled in, no `action` tag,
     /// absent optionals omitted.
     pub fn to_json(&self) -> Value {
-        // TEMP stand-in (kernel lane).
-        let mut v = serde_json::to_value(self).unwrap_or(Value::Null);
-        if let Some(m) = v.as_object_mut() {
-            m.remove("action");
-            m.retain(|_, x| !x.is_null());
-        }
-        if v.is_null() {
-            Value::Object(serde_json::Map::new())
-        } else {
-            v
-        }
+        params::to_json(self)
     }
 }
 
@@ -190,6 +193,16 @@ pub enum ActionSel {
     },
 }
 
+impl ActionSel {
+    /// The action name as sent.
+    pub fn as_str(&self) -> &str {
+        match self {
+            ActionSel::Known { name } => name.as_str(),
+            ActionSel::Unknown { name } => name,
+        }
+    }
+}
+
 /// The target as the kernel sees it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "sel")]
@@ -204,6 +217,28 @@ pub enum TargetSel {
         kind: String,
         name: String,
     },
+}
+
+impl TargetSel {
+    /// The `target` member of the action hash input: `{kind, name, namespace?}`, or `None` without a target.
+    pub fn hash_json(&self) -> Option<Value> {
+        let (namespace, kind, name) = match self {
+            TargetSel::None => return None,
+            TargetSel::Known { target } => (&target.namespace, target.kind.as_str(), &target.name),
+            TargetSel::UnsupportedKind {
+                namespace,
+                kind,
+                name,
+            } => (namespace, kind.as_str(), name),
+        };
+        let mut m = serde_json::Map::new();
+        m.insert("kind".into(), Value::from(kind));
+        m.insert("name".into(), Value::from(name.as_str()));
+        if let Some(ns) = namespace {
+            m.insert("namespace".into(), Value::from(ns.as_str()));
+        }
+        Some(Value::Object(m))
+    }
 }
 
 /// Self-reported requester labels; recorded after redaction, never authorised on.
@@ -240,9 +275,13 @@ pub struct ValidatedRequest {
 /// Validate a parsed body for `principal`. Checks, in order: top-level shape and unknown fields, sizes,
 /// names (no normalisation), `requester.id == principal`, `reason` on a known mutating action; then
 /// classifies action, kind, params and evidence for the kernel.
+///
+/// A wrong JSON type outside `params` and `evidence` is `InvalidJson` (API.md section 9, "wrong types").
+/// `requester.id` must be well-formed and equal `principal`; the principal in the result is always the
+/// authenticated one. Free text (`reason`, `decision_ref`, labels, evidence text) is carried, unredacted
+/// and uninterpreted (SECURITY.md section 5.2).
 pub fn validate(body: &Value, principal: &Principal) -> Result<ValidatedRequest, RequestError> {
-    let _ = (body, principal);
-    unimplemented!("lane checks: request validation")
+    validate::validate(body, principal)
 }
 
 /// `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
@@ -277,13 +316,20 @@ pub fn action_hash(
     params: &Value,
     requester: &Principal,
 ) -> String {
-    // TEMP stand-in (kernel lane).
-    let t = target.map(|t| {
-        serde_json::json!({"kind": t.get("kind"), "name": t.get("name"), "namespace": t.get("namespace")})
-    });
-    let v = serde_json::json!({"v": 1, "cluster": cluster_uid, "action": action, "target": t,
-        "params": params, "requester": requester.to_string()});
-    guard_audit::canonical::canonical_sha256(&v).unwrap_or_else(|_| "sha256:invalid".into())
+    hash::digest(&hash::input(cluster_uid, action, target, params, requester))
+}
+
+/// The object whose canonical JSON [`action_hash`] hashes. `target` is reduced to `kind`, `name` and
+/// `namespace` (null without a target); numbers with a fraction, possible only in the params of an
+/// unknown action, are hashed as their decimal text.
+pub fn action_hash_input(
+    cluster_uid: &str,
+    action: &str,
+    target: Option<&Value>,
+    params: &Value,
+    requester: &Principal,
+) -> Value {
+    hash::input(cluster_uid, action, target, params, requester)
 }
 
 /// The idempotency digest (DESIGN.md section 5, step 1): of (principal, `Idempotency-Key`) when the header
@@ -296,15 +342,7 @@ pub fn idempotency_digest(
     action_hash: &str,
     dry_run: bool,
 ) -> Option<String> {
-    // TEMP stand-in (kernel lane).
-    let v = match (header, decision_ref) {
-        (Some(h), _) => serde_json::json!({"p": principal.to_string(), "k": h}),
-        (None, Some(d)) => {
-            serde_json::json!({"p": principal.to_string(), "d": d, "h": action_hash, "dry": dry_run})
-        }
-        (None, None) => return None,
-    };
-    guard_audit::canonical::canonical_sha256(&v).ok()
+    hash::idempotency(principal, header, decision_ref, action_hash, dry_run)
 }
 
 /// Helper used by tests and the CLI: whether a kind string is one Guard acts on.
