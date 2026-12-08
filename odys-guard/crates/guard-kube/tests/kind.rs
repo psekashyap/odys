@@ -721,3 +721,90 @@ async fn admin_self_check_reports_broad_permissions() {
     );
     assert!(r.unexpected.iter().any(|l| l.contains("wildcard")), "{r:?}");
 }
+
+/// The `guard-anchor` ConfigMap through Guard's least-privilege ServiceAccount (DESIGN.md section 7):
+/// empty at first, forward only, a conflicting update by someone else re-read, labels and annotations
+/// kept, an unreadable or missing ConfigMap an error.
+#[tokio::test]
+async fn configmap_anchor_with_least_privilege() {
+    use guard_audit::AnchorHead;
+    use guard_kube::Anchor;
+    use guard_kube::kube_cluster::ConfigMapAnchor;
+    if !enabled() {
+        return;
+    }
+    let guard = Ns::new("anchor");
+    let work = Ns::new("anchorwork");
+    let mut spec = RbacSpec::new(&guard.0, std::slice::from_ref(&work.0));
+    spec.name = guard.0.clone();
+    let _rbac = ClusterRbac(spec.name.clone());
+    apply(&format!(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: guard-anchor\n  namespace: {}\n  labels: {{app: guard}}\n  annotations: {{helm.sh/resource-policy: keep}}\n",
+        guard.0
+    ));
+    let c = as_service_account(&spec).await;
+    let a = ConfigMapAnchor::new(c.client.clone(), &guard.0, "guard-anchor");
+    let h = |seq: u64, ch: char| AnchorHead {
+        seq,
+        hash: format!("sha256:{}", ch.to_string().repeat(64)),
+    };
+    // RBAC takes a moment to reach the authorizer.
+    let mut first = a.read().await;
+    for _ in 0..20 {
+        if first.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        first = a.read().await;
+    }
+    assert_eq!(first, Ok(None), "a new anchor is empty");
+    a.write(&h(0, 'a')).await.expect("genesis");
+    a.write(&h(4, 'b')).await.expect("forward");
+    assert_eq!(a.read().await, Ok(Some(h(4, 'b'))));
+    assert!(a.write(&h(2, 'c')).await.is_err(), "never backwards");
+    assert_eq!(a.read().await, Ok(Some(h(4, 'b'))));
+
+    // Someone else moves it (Guard's resourceVersion is stale): Guard re-reads and never goes below.
+    let patch = |data: String| {
+        k(&[
+            "-n",
+            &guard.0,
+            "patch",
+            "configmap",
+            "guard-anchor",
+            "--type=merge",
+            "-p",
+            &format!(r#"{{"data":{data}}}"#),
+        ])
+    };
+    patch(format!(r#"{{"seq":"9","hash":"{}"}}"#, h(9, 'd').hash));
+    assert!(a.write(&h(6, 'e')).await.is_err());
+    a.write(&h(10, 'f'))
+        .await
+        .expect("forward after a conflict");
+    assert_eq!(a.read().await, Ok(Some(h(10, 'f'))));
+    let kept = k(&[
+        "-n",
+        &guard.0,
+        "get",
+        "configmap",
+        "guard-anchor",
+        "-o",
+        r"jsonpath={.metadata.labels.app} {.metadata.annotations.helm\.sh/resource-policy}",
+    ]);
+    assert_eq!(kept, "guard keep");
+
+    // accept-loss: replaces exactly the head it compared, also with a lower one.
+    assert!(a.reset(Some(&h(9, 'd')), &h(3, 'z')).await.is_err());
+    a.reset(Some(&h(10, 'f')), &h(3, 'z')).await.expect("reset");
+    assert_eq!(a.read().await, Ok(Some(h(3, 'z'))));
+    a.write(&h(4, 'y')).await.expect("forward from the reset");
+
+    // Garbage is unreadable and never overwritten; a missing ConfigMap is unreadable too.
+    patch(r#"{"seq":"x"}"#.to_string());
+    assert!(a.read().await.is_err());
+    assert!(a.write(&h(11, 'g')).await.is_err());
+    k(&["-n", &guard.0, "delete", "configmap", "guard-anchor"]);
+    assert!(a.read().await.is_err());
+    assert!(a.write(&h(12, 'g')).await.is_err());
+}

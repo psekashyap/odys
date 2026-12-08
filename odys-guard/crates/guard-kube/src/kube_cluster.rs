@@ -931,12 +931,8 @@ impl Cluster for KubeCluster {
     }
 }
 
-/// The `guard-anchor` ConfigMap (Phase 2, lane A).
-pub struct ConfigMapAnchor {
-    pub client: kube::Client,
-    pub namespace: String,
-    pub name: String,
-}
+/// The `guard-anchor` ConfigMap; its protocol lives in [`crate::anchor`].
+pub use crate::anchor::ConfigMapAnchor;
 
 /// The answer of a TokenReview: whether the token is valid, for whom, and for which audiences.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
