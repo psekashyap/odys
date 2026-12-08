@@ -52,17 +52,18 @@ pub struct Policy {
     pub nodes: Nodes,
     pub databases: Vec<Database>,
     pub actions: Actions,
-    /// Phase 2 features that ship disabled until their end-to-end and failure tests pass (POLICY.md
-    /// section 21). Left out of the record when all are off, so older policies hash as before.
-    #[serde(default, skip_serializing_if = "Experimental::all_off")]
+    /// Switches for Phase 2 features (POLICY.md section 21). Left out of the record when every switch
+    /// has its default.
+    #[serde(default, skip_serializing_if = "Experimental::is_default")]
     pub experimental: Experimental,
 }
 
-/// Switches for experimental features; every one is off unless the policy turns it on.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Switches for Phase 2 features. A feature whose end-to-end and failure tests pass in CI defaults to
+/// on; one that has not passed them yet defaults to off (DESIGN.md section 16.1, safety valve).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Experimental {
-    /// restart, scale, rollback and delete_pod on StatefulSets and DaemonSets (lane C).
+    /// restart, scale and delete_pod on StatefulSets and DaemonSets (lane C). On by default.
     pub statefulset_daemonset: bool,
     /// cordon and uncordon (lane D).
     pub cordon: bool,
@@ -70,8 +71,18 @@ pub struct Experimental {
     pub terminate_db_connections: bool,
 }
 
+impl Default for Experimental {
+    fn default() -> Self {
+        Experimental {
+            statefulset_daemonset: true,
+            cordon: false,
+            terminate_db_connections: false,
+        }
+    }
+}
+
 impl Experimental {
-    pub fn all_off(&self) -> bool {
+    pub fn is_default(&self) -> bool {
         *self == Experimental::default()
     }
 }

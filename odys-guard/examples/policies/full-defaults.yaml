@@ -169,7 +169,7 @@ actions:                        # section 17
   list_pending:
     tier: auto                  # read-only; auto | deny
 
-experimental:                   # section 21; every switch is off unless set
-  statefulset_daemonset: false
+experimental:                   # section 21
+  statefulset_daemonset: true
   cordon: false
   terminate_db_connections: false

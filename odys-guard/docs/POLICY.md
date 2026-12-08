@@ -243,8 +243,8 @@ actions:                        # section 17
   list_pending:
     tier: auto                  # read-only; auto | deny
 
-experimental:                   # section 21; every switch is off unless set
-  statefulset_daemonset: false
+experimental:                   # section 21
+  statefulset_daemonset: true
   cordon: false
   terminate_db_connections: false
 ```
@@ -839,16 +839,16 @@ its commit.
 
 ## 21. Experimental features
 
-Some actions are built but have not yet passed their end-to-end and failure tests on a real cluster.
-They ship switched off. While a switch is off, Guard refuses the action as if this build did not
-have it (`action_not_permitted` or `kind_not_supported`, `detail.reason: not_implemented`), at submit
-and again at commit.
+Actions added after the core each have a switch. A switch defaults to on once the feature's end-to-end
+and failure tests pass in CI on a real cluster, and stays off until then. While a switch is off, Guard
+refuses the action as if this build did not have it (`action_not_permitted` or `kind_not_supported`,
+`detail.reason: not_implemented`), at submit and again at commit.
 
-| switch | turns on |
-|---|---|
-| `statefulset_daemonset` | `restart` of StatefulSets and DaemonSets, `scale` of StatefulSets, and `delete_pod` of a pod either kind owns (`rollback` stays Deployment-only, API.md section 6; `status` of both kinds needs no switch) |
-| `cordon` | `cordon` and `uncordon` |
-| `terminate_db_connections` | `terminate_db_connections` |
+| switch | default | turns on |
+|---|---|---|
+| `statefulset_daemonset` | on | `restart` of StatefulSets and DaemonSets, `scale` of StatefulSets, and `delete_pod` of a pod either kind owns (`rollback` stays Deployment-only, API.md section 6; `status` of both kinds needs no switch) |
+| `cordon` | off | `cordon` and `uncordon` |
+| `terminate_db_connections` | off | `terminate_db_connections` |
 
 A switch only opens the gate: the tier, the policy's `kinds` lists and every other check still
 apply. A compensation is never refused because a switch was turned off after its original action

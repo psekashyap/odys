@@ -92,7 +92,8 @@ fn executed(h: &H) -> Vec<Mutation> {
 
 #[tokio::test]
 async fn the_switch_off_refuses_both_kinds_at_submit() {
-    let h = H::on(cluster(), POLICY).await;
+    let off = format!("{POLICY}experimental:\n  statefulset_daemonset: false\n");
+    let h = H::on(cluster(), &off).await;
     for (action, kind, name, params) in [
         ("restart", "StatefulSet", "db", json!({})),
         ("restart", "DaemonSet", "agent", json!({})),

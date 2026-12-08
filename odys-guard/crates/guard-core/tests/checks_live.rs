@@ -828,11 +828,11 @@ fn rows() -> Vec<Row> {
         ),
         // ---- Phase 2 kinds and actions ----
         r(
-            "restart of a StatefulSet is not in this build",
+            "restart of a StatefulSet with its switch off",
             RESTART,
             Params::Restart,
             || crash_with(|w| w.kind = TargetKind::StatefulSet),
-            p0,
+            |p| p.experimental.statefulset_daemonset = false,
             &[KindNotSupported],
             &[],
             &[],

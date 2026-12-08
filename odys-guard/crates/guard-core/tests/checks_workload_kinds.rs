@@ -67,7 +67,7 @@ fn detail_reason(f: &guard_core::preconditions::Findings, code: ReasonCode) -> O
 #[test]
 fn switch_off_refuses_every_mutation_of_the_two_kinds() {
     for w in [sts(), ds()] {
-        let f = restart(&policy(), w);
+        let f = restart(&off(), w);
         assert_eq!(deny_codes(&f), vec![ReasonCode::KindNotSupported]);
         assert_eq!(
             detail_reason(&f, ReasonCode::KindNotSupported).as_deref(),
@@ -75,7 +75,7 @@ fn switch_off_refuses_every_mutation_of_the_two_kinds() {
         );
     }
     let (f, _) = live_checks(
-        &policy(),
+        &off(),
         ActionName::Scale,
         &Params::Scale { replicas: 4 },
         None,
@@ -233,13 +233,13 @@ const DEL: Params = Params::DeletePod {
 #[test]
 fn delete_pod_of_a_statefulset_or_daemonset_pod_follows_the_switch() {
     for (s, kind) in [(sts_pod(), "StatefulSet"), (ds_pod(), "DaemonSet")] {
-        let (f, _) = live_checks(&policy(), ActionName::DeletePod, &DEL, None, &s, NOW);
+        let (f, _) = live_checks(&off(), ActionName::DeletePod, &DEL, None, &s, NOW);
         assert_eq!(deny_codes(&f), vec![ReasonCode::KindNotSupported], "{f:#?}");
         assert_eq!(
             detail_reason(&f, ReasonCode::KindNotSupported).as_deref(),
             Some("not_implemented")
         );
-        let e = plan_mutation(&policy(), ActionName::DeletePod, &DEL, &s, NOW, ID).unwrap_err();
+        let e = plan_mutation(&off(), ActionName::DeletePod, &DEL, &s, NOW, ID).unwrap_err();
         assert_eq!(e.code, ReasonCode::KindNotSupported);
 
         let (f, facts) = live_checks(&on(), ActionName::DeletePod, &DEL, None, &s, NOW);
@@ -368,4 +368,11 @@ fn delete_pod_of_an_unhealthy_pod_of_a_stalled_statefulset_or_daemonset_runs() {
         vec![ReasonCode::RolloutInProgress],
         "{f:#?}"
     );
+}
+
+/// The default policy with `experimental.statefulset_daemonset` turned off.
+fn off() -> Policy {
+    let mut p = policy();
+    p.experimental.statefulset_daemonset = false;
+    p
 }

@@ -191,7 +191,8 @@ fn eviction() {
 
 #[test]
 fn plans_refuse_what_they_cannot_build() {
-    let p = policy();
+    let mut p = policy();
+    p.experimental.statefulset_daemonset = false;
     let missing = snap(TargetState::Missing);
     let e =
         plan_mutation(&p, ActionName::Restart, &Params::Restart, &missing, NOW, ID).unwrap_err();
