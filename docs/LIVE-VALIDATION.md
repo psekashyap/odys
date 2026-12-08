@@ -356,7 +356,7 @@ M5-D01 / M5-D02 scored no window: NOT_SCOREABLE INSUFFICIENT_HISTORY 1932 window
 | `b0d263c1` | control_eval: a decision the Brain marked as not detected (`noinc-`) is no false incident |
 | `61be2f04` | harness: an original-pod effect read is established only by the adaptive criterion |
 
-### Open problems
+### Open problems (as of the 19:08Z rerun)
 
 1. Disk: the 290 GiB host disk cannot hold another live episode above the 12 GiB guard floor without removing
    evidence. Not run: errors-plus-pod-crash and chained-kafka-lag-pod-crash on the fixed build,
@@ -372,3 +372,141 @@ M5-D01 / M5-D02 scored no window: NOT_SCOREABLE INSUFFICIENT_HISTORY 1932 window
 
 `odys-local` up 04:35-05:35, 06:13-06:56, 07:12-16:08, 16:12-17:48, 17:58-19:08 UTC: about 13.4 h. Idle up-time
 inside that: 07:19-08:29 (process loss) and 17:43-17:48. The cluster is down at the end (19:08Z).
+
+## Live rerun, 2026-12-08 evening (build dacea235; HEAD 9ef15bd3)
+
+Session resumed after the VM was stopped overnight. Same host and cluster profile as the rerun above. The build is
+`dacea2350bba-20261208T204755Z`. HEAD moved to `9ef15bd3` after that build, but only Python changed, so the
+executables and the runtime image are the same.
+
+### Offline work before the cluster came up
+
+- **Disk.** `~/odys-work` and `~/factory-work` are archived as 42 zstd archives (16 GiB) in `~/odys-archive`.
+  Each archive has a SHA256 manifest and was verified by a full listing against that manifest, every file's
+  checksum, and every symlink and hard-link target. Every archive had 0 problems, and all 84 `SHA256SUMS` lines
+  check. Only then were the originals deleted. `~/factory-store` and the v1 episode output were not touched. Free
+  space went from 19 GiB to 71 GiB, so the disk was not grown. The log is `~/odys-archive/ARCHIVE.log`.
+- **Incident-report grounding (`f8804e2b`).** The check now accepts entity names found anywhere in the evidence bundle,
+  ordinary words, and a slash inside a name. Numbers, times, codes, advice, hedges near numbers, and ordinary verbs
+  that open a sentence as an order stay strict. The 10 rejected live reports are fixtures in
+  `apps/odys-reports/tests/fixtures/rejected-2026-12-08/`, each with its expected failures. Every earlier
+  adversarial test, including the planted false claim and the invented number, is still rejected. Re-running the
+  report step on the sealed episodes reused the saved model answers (no new API calls): **7 of 92 LLM reports are
+  now accepted**, up from 0.
+- **Compound recovery with a restarted cause (`249c5251`, `cd189345`).**
+  - Harness: when an ODYS remediation replaces an overlapping member's pod, the recovery read starts at once. Before
+    this fix, row 24 got 1 sample, 210 s late.
+  - Contract r4 (`00261aec…`): an E4 cause that an attributed ODYS remediation removed keeps the effect member's own
+    start in contract. Every other check still applies.
+  - Row 24 re-scored (`~/odys-v1-out/replay-reg/rescore-compound-r4/RESCORE-r4.json`): CR-RECOVERY-B now PASS,
+    CR-RECOVERY-A still FAIL because the sealed run read the cause's recovery once, 235 s late. Verdict FAIL, not
+    credited, unchanged.
+- **Pre-existing compound test (`03dd1f32`).** The missing fixture `NOISE-SEALED-E2.json` is restored byte for byte, and
+  TestQ01CTemplatesUnsignedAndComplete passes.
+
+### Episodes
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 29 | errors-plus-pod-crash (IC-2v2) | 243481814010943404 (137 refused) | VALID_EPISODE | yes (22 s) | WRONG -> CORRECT | 35 decisions (ALLOWED 18, NOT_GOVERNED 17); executed: escalate PENDING_MEASUREMENT | LOW, none | RECOVERED in 15.0s after escalate (EXCLUDED_RECOVERED_BEFORE_ACTION, credited False) | PARTIAL / live NOT_CREDITED; compound r4 PASS, credited | PASS | 6/6 streams scored (9072 windows scored, 720 abstained) | template (LLM 0/9 accepted) | 100 checks, 0 breaching; min MemAvailable 16.18 GiB; max ingress 0.6 rps |  |
+| 30 | chained-kafka-lag-pod-crash (QW-1v2) | 1342227523692108040 (0 refused) | VALID_EPISODE | yes (49 s) | CORRECT_INCOMPLETE -> CORRECT | 41 decisions (NOT_GOVERNED 23, ALLOWED 13, REFUSED 5); executed: restart SUCCEEDED | LOW, none | INCONCLUSIVE after restart (NOT_APPLICABLE_INCONCLUSIVE, credited False) | PARTIAL / live NOT_CREDITED; compound r4 PASS, credited (cause removed by ODYS remediation dec-ef9c173cb9354a1b5ec6dabd) | PASS | 6/6 streams scored (8316 windows scored, 660 abstained) | template (LLM 0/7 accepted) | 96 checks, 1 breaching (telemetry targets 22 of 23 up for one tick at 21:47:30Z, after the pod replacement; streak 1, no abort); min MemAvailable 56.77 GiB |  |
+| 31 | errors-plus-bad-deploy (IC-1) | 6469812549438648968 (134 refused) | VALID_EPISODE | yes (20 s) | CORRECT_INCOMPLETE -> IN_TOPK | 36 decisions (NOT_GOVERNED 18, ALLOWED 15, REFUSED 3); executed: restart SUCCEEDED | LOW, none (no rollback proposed) | RECOVERED in 30.0s after restart (NOT_CREDITED_AFTER_BACKSTOP, credited False) | PARTIAL / live NOT_CREDITED | PASS | 6/6 streams scored (10549 windows scored, 875 abstained) | template (LLM 0/8 accepted) | 126 checks, 0 breaching; min MemAvailable 19.96 GiB; max ingress 0.64 rps |  |
+| 32 | bad-deploy (F06) | 2919497314365044255 (8 refused) | VALID_EPISODE | yes (21 s) | CORRECT -> CORRECT | 40 decisions (ALLOWED 20, PENDING_APPROVAL 13, NOT_GOVERNED 4, REFUSED 3); executed: none | HIGH, EXPIRED (APPROVAL_BUDGET) | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | PASS / live NO_EXECUTION | PASS | 6/6 streams scored (9414 windows scored, 786 abstained) | template (LLM 0/13 accepted) | 94 checks, 0 breaching; min MemAvailable 56.79 GiB; max ingress 0.52 rps |  |
+
+Compound r4 means `factory/evaluator/compound_recovery.py` contract r4 (`00261aec…`). All 11 checks passed in rows 29
+and 30. Row 30 is the first live E4 episode whose cause was removed by an ODYS remediation and whose recovery is
+credited.
+
+Attempts that did not produce an episode, each recorded with its reason. None used a seed, so none counts as a reuse.
+
+- **errors-plus-pod-crash and chained-kafka-lag-pod-crash, 20:53Z.** Both refused before world selection: "the module
+  cache ~/factory-work/gomod-build is not a directory". That directory had been archived in step 1. The cause was fixed
+  in `9ef15bd3` and both were run again. Before that, the first setup attempt at 20:44Z had refused with
+  `MODCACHE_MISMATCH`, because it downloaded a fresh cache in place of the archived one (fixed in `dacea235`). Logs:
+  `~/odys-v1-out/refused-modcache/`, `setup2-failed-modcache.log`.
+- **chained-kafka-lag-pod-crash, campaign-20261208T212956Z.** Refused with STREAM_NO_ELIGIBLE_IN_BATCHES: no eligible
+  QW-1v2 world among small_sparse keys 1-1024. Nothing ran. The stream continued from key 1025, and the rerun took
+  qw-1v2.232 (row 30).
+- **bad-deploy, campaign-20261208T225019Z, world f06.30, seed 7967110591086584318.** Execution preflight REFUSED: the
+  hypervisor's memory balloon inflated to 1.67 GiB and then to 15 GiB, and policy allows 0. No GO was written and
+  nothing started. The seed was RELEASED, and the stream cursor only moves forward. The rerun began after the balloon
+  had been empty for 2 minutes (from 22:56Z) and took f06.39 with a new seed (row 32).
+
+### Approvals
+
+| Episode | Request | Answer | Who |
+|---|---|---|---|
+| errors-plus-bad-deploy (row 31) | none opened: the Brain never proposed a rollback | - | the owner's planned approve was not used |
+| bad-deploy (row 32) | rollback svc-001 to revision 1, HIGH, decision dec-c63a3894a97055dded679052, hash `792bcad4…8794`, requested 23:10:57Z, expires 23:15:57Z | EXPIRED (APPROVAL_BUDGET) at 23:16:25Z | the owner's deny reached the agent at 23:35:46Z, and `./odys deny` was REFUSED as expired. The rollback did not run. |
+
+No HIGH action was approved or denied by the agent. `--approve-high auto` was never used. Neither episode was rerun
+for an answer: both are valid episodes, and a rerun is allowed only after an infrastructure failure.
+
+### Incident reports
+
+LLM 0 of 37 accepted in rows 29-32. Every row shows the template. The failures follow the same pattern as the sealed
+set:
+
+| Rule | Failures | What it catches |
+|---|---|---|
+| markup | 148 | a '.' inside a cited span, i.e. a sentence without its own citation |
+| advice | 78 | for example "first" opening a step |
+| number | 60 | ordinals and number words |
+| citation | 30 | a section without a citation |
+| word | 26 | codes the cited evidence does not contain, for example QUEUE_CONSUMER_SLOWDOWN |
+| time | 9 | |
+
+A prompt that asks for one citation per sentence would probably remove most of them. It was not changed, because a
+new prompt needs new API calls.
+
+### Model agreement (rows 29-32)
+
+| Stream | Fault windows judged | Alarmed (detection rate) | Healthy windows judged | False alarms (rate) |
+|---|---|---|---|---|
+| M1 | 106 | 10 (9.4%) | 370 | 5 (1.4%) |
+| M2 | 106 | 11 (10.4%) | 363 | 11 (3.0%) |
+| M3 | 106 | 11 (10.4%) | 425 | 4 (0.9%) |
+| M4 | 106 | 15 (14.2%) | 425 | 27 (6.4%) |
+| M5-D01 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+| M5-D02 | 0 | 0 (n/a) | 0 | 0 (n/a) |
+
+M5 scored no window: INSUFFICIENT_HISTORY 693 windows each, STALE_SOURCE 19 / 11.
+
+### Fixes in this session (odys-work)
+
+| SHA | Fix |
+|---|---|
+| `f8804e2b` | grounding: entity names anywhere in the bundle and ordinary words pass; numbers, times, codes and advice stay strict |
+| `cd189345` | compound recovery r4: an E4 cause removed by an attributed ODYS remediation keeps the effect member in contract |
+| `249c5251` | harness: a remediation that replaces an overlapping member's pod starts its recovery read at once |
+| `03dd1f32` | compound testdata: NOISE-SEALED-E2.json restored |
+| `dacea235` | build: ODYS_GOMOD names the module cache (setup had a hard default of ~/factory-work/gomod-build) |
+| `9ef15bd3` | factory cli: ODYS_GOMOD for the run's module cache too |
+
+### Open problems (replaces the list above)
+
+1. Incident reports: 7 of 92 sealed and 0 of 37 new LLM reports pass grounding. The main cause is sentences without
+   their own citation. A prompt change needs new API calls.
+2. errors-plus-bad-deploy (row 31): the Brain kept the bad deploy among its top suspects without ranking it first, so it
+   never proposed a rollback. This is specific to the scenario. In row 18 a HIGH request was never reached either.
+3. bad-deploy deny (row 32): the request expired before the owner's answer arrived, so an explicit human deny is still
+   not recorded live. The rollback did not run.
+4. Row 24 (sealed) stays FAIL under r4, because its measurement predates the harness fix. Rows 29 and 30 show the fix live.
+5. healthy-harmless-deploy: one false incident, a Brain limitation (unchanged).
+6. M5 abstains everywhere (INSUFFICIENT_HISTORY).
+7. Pre-existing test failure: `test_docs_record_the_current_shas` needs `docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md`,
+   which is not on this branch.
+8. Host: the hypervisor memory balloon can inflate during a session (22:52-22:56Z). The host gate and preflight refuse
+   correctly, and nothing ran.
+9. `./odys setup` and `odys run` rely on `ODYS_GOMOD` in the untracked `odys.env`. The verified cache is
+   `~/odys-v1-out/gomod-build` (MODCACHE_OK, 7514 files).
+
+### Cluster hours
+
+`odys-local` was up from 20:47:57Z to 23:36:06Z, about 2.8 h. Idle time inside that:
+- 20:53-20:55: the module-cache refusals
+- 22:52-22:57: the balloon wait
+- 23:28-23:36: waiting for the owner's answer after row 32 ended
+
+The cluster was down at the end (23:36Z). The only other kind cluster, the old `odys-factory` lab, was stopped and not
+touched.
