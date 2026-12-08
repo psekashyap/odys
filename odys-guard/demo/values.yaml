@@ -1,0 +1,39 @@
+# Helm values of the demo (docs/DEMO.md). demo/up.sh adds the image and the tokens Secret. Every other
+# value is the chart default (deploy/helm/odys-guard/values.yaml): the in-cluster audit anchor
+# (`server.auditAnchor: configmap`), guard-stop, a NetworkPolicy, strict RBAC.
+server:
+  # The demo reaches the agent listener through a port-forward, so MCP sees these Host names.
+  extraMcpAllowedHosts: ["127.0.0.1", "localhost"]
+# The demo enforces. The chart default is [Warn, Audit] (observe), to be switched to [Deny] after a soak
+# (SECURITY.md section 9). With [Deny], guard-workloads and guard-namespaces refuse writes to the
+# protected namespace guard-demo by any identity that is not exempt, the kind administrator included.
+admission:
+  validationActions: [Deny]
+# POLICY.md. Everything not listed takes its default (`guard policy show --effective`): restart and
+# delete_pod automatic and refused on a healthy target, rollback needs an approval, a scale-down needs an
+# approval, evidence required and checked against the live cluster.
+policy:
+  apiVersion: guard.odys.dev/v1alpha1
+  kind: Policy
+  metadata:
+    name: demo
+  namespaces:
+    allow: [guard-demo]
+  requesters:
+    - id: "agent:claude-code"
+  # Shorter waits than the defaults, so the demo runs in minutes. All inside the envelope (POLICY.md
+  # section 18).
+  cooldowns:
+    namespace: 0s
+  rollout:
+    settle: 10s
+  outcome:
+    window: 30s
+  actions:
+    rollback:
+      outcome:
+        window: 30s
+    cordon:
+      tier: deny
+    uncordon:
+      tier: deny
