@@ -1,4 +1,4 @@
-"""Compound recovery evaluator v1, revision r1 (odys.factory.v2.compound-recovery.v1 r1): FACTORY diagnostic recovery of the v2
+"""Compound recovery evaluator v1, revision r3 (odys.factory.v2.compound-recovery.v1 r3): FACTORY diagnostic recovery of the v2
 compounds.
 
 Scope: exactly the three versioned compound successors of release candidate dd843a6:
@@ -6,6 +6,12 @@ IC-2v2 V2-IC-2:F03+F01/v2 (E3/v10), DC-2v2 V2-DC-2:F03>F01/v2 (E4/v11), QW-1v2 V
 evaluators fail closed on the new recovery anchors (MINOR-7), so without this contract nothing could credit or properly refuse a
 recovery of these compounds. The checks below are the specification.
 Revision r1 supersedes r0 (CONTRACT_SHA256 8566e165..., never adopted) after independent review 1.
+Revision r3 supersedes r2 (CONTRACT_SHA256 d1301d44..., adopted): the executor now runs each compound under its world's own
+load-profile plan (episodeharness compound_load_traffic.go): E3/v10 as scenario version 13 (FactoryIndependentF01MemberVersion)
+and E4/v11 as version 14 (FactoryCausalChainVersion), the token (catalogue_id) unchanged. Only the traffic plan differs; the
+shape, schedule, timing, onset rule, run-time rules and recovery anchors are the base version's. CR-IDENTITY therefore accepts
+a scenario row's 'load_profile_version' exactly as its 'scenario_version'; every other version still FAILs. r3 is a normal
+reviewed code change: the owner waived the r2 adoption ceremony for it (no adoption record is written or read, see credit()).
 
 Input: a SEALED stage ({'status': 'OK', 'stage_dir', 'sha256'}, as factory_episode records it) and the expected binding:
 scenario identity, exact executor token, relationship, ordered members {actuator, service}, and the PLANNED episode: id, seed,
@@ -58,22 +64,25 @@ def policy_digest(version, policy):
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.v1',
     'contract_version': 1,
-    'contract_revision': 'r2',
+    'contract_revision': 'r3',
     'supersedes': [{'revision': 'r0', 'contract_sha256': '8566e165daa7d39a2fc00941f65677d913700f9be7248f24a3d96524d12934d9',
                     'adopted': False},
                    {'revision': 'r1', 'contract_sha256': '01b892e98ec2beeba66d6f95f7efa9ae8727af4a54d5c8af71c167ad874fc108',
-                    'adopted': False}],
+                    'adopted': False},
+                   # r3: + load_profile_version per scenario (the world's own load-profile plan); owner-waived adoption
+                   {'revision': 'r2', 'contract_sha256': 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07',
+                    'adopted': True}],
     'scope': 'FACTORY diagnostic recovery of the v2 compound successors; not QUALIFY qualification, not training eligibility',
     'release_source_revision': 'dd843a6a63bba2dec26fe3a87ca237f022736644',
     'manifest_schema': 'arena.dataset.manifest.v1',
     'scenarios': {
-        'V2-IC-2:F03+F01/v2': {'key': 'IC-2v2', 'token': 'E3/v10', 'shape': 'E3', 'scenario_version': 10,
+        'V2-IC-2:F03+F01/v2': {'key': 'IC-2v2', 'token': 'E3/v10', 'shape': 'E3', 'scenario_version': 10, 'load_profile_version': 13,
                                'relationship': 'independent', 'actuators': ['F-ERROR-RATE', POD_CRASH],
                                'recovery_anchors': ['', 'EFFECT_END'], 'distinct_services': True},
-        'V2-DC-2:F03>F01/v2': {'key': 'DC-2v2', 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11,
+        'V2-DC-2:F03>F01/v2': {'key': 'DC-2v2', 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11, 'load_profile_version': 14,
                                'relationship': 'causal_chain', 'actuators': ['F-ERROR-RATE', POD_CRASH],
                                'recovery_anchors': ['', 'AFTER_CAUSE_REMOVAL'], 'distinct_services': False},
-        'V2-QW-1:F07>F01/v2': {'key': 'QW-1v2', 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11,
+        'V2-QW-1:F07>F01/v2': {'key': 'QW-1v2', 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11, 'load_profile_version': 14,
                                'relationship': 'causal_chain', 'actuators': ['F-KAFKA-CONSUMER-SLOWDOWN', POD_CRASH],
                                'recovery_anchors': ['', 'AFTER_CAUSE_REMOVAL'], 'distinct_services': False},
     },
@@ -401,6 +410,12 @@ def _policy_and_bounds(phases):
     return p
 
 
+def scenario_versions(sc):
+    """The manifest scenario versions a contract scenario row accepts: its base version and, when the row has one, its
+    load-profile version (r3: the same scenario under the world's own load-profile plan; nothing else differs)."""
+    return tuple(v for v in (sc.get('scenario_version'), sc.get('load_profile_version')) if type(v) is int)
+
+
 def _evaluate(sealed, binding):
     ck = _Checks()
     # CR-SEAL: the stage the factory sealed, re-verified against its pin (arena_episode.independent_verdict)
@@ -450,8 +465,10 @@ def _evaluate(sealed, binding):
     if binding.get('episode_seed') is not None and binding['episode_seed'] != man.get('episode_seed'):
         p.append((FAIL, 'the manifest seed is %r, the planned seed is %r' % (man.get('episode_seed'), binding['episode_seed'])))
     got = (man.get('catalogue_id'), man.get('scenario_shape'), man.get('scenario_version'))
-    if got != (sc['token'], sc['shape'], sc['scenario_version']):
-        p.append((FAIL, 'manifest catalogue_id/shape/version %r, the contract needs %r' % (got, (sc['token'], sc['shape'], sc['scenario_version']))))
+    versions = scenario_versions(sc)
+    if got[:2] != (sc['token'], sc['shape']) or type(got[2]) is not int or got[2] not in versions:
+        p.append((FAIL, 'manifest catalogue_id/shape/version %r, the contract needs %r' % (
+            got, (sc['token'], sc['shape'], ' or '.join(str(v) for v in versions)))))
     if not isinstance(faults, list) or not all(isinstance(f, dict) for f in faults):
         p.append((INCONCLUSIVE, 'the manifest carries no fault phase records'))
     elif len(faults) != 2:
@@ -460,7 +477,7 @@ def _evaluate(sealed, binding):
         p.append((FAIL, 'manifest members %r, the contract needs %r in that order (second member %s)' % (
             [f.get('fault_id') for f in faults], sc['actuators'], POD_CRASH)))
     st, detail = _worst(p)
-    ck.add('CR-IDENTITY', st, detail or '%s %s v%d, members %r, plan %s' % (ep, sc['token'], sc['scenario_version'], sc['actuators'],
+    ck.add('CR-IDENTITY', st, detail or '%s %s v%d, members %r, plan %s' % (ep, sc['token'], got[2], sc['actuators'],
                                                                           binding['plan_sha256'][:12]))
     if st != PASS:
         return _result(ck.items, sealed, binding, ep if isinstance(ep, str) else None, [])

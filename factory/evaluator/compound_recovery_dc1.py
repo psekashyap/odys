@@ -1,11 +1,11 @@
-"""Compound recovery evaluator, DC-1 v2 extension (odys.factory.v2.compound-recovery.dc1v2.v1 r1): FACTORY diagnostic recovery
+"""Compound recovery evaluator, DC-1 v2 extension (odys.factory.v2.compound-recovery.dc1v2.v1 r3): FACTORY diagnostic recovery
 of V2-DC-1:F02>F01/v2 (executor token E4/v11 behind the 72427b7 run-level pre-injection gate, rebound from af2ad14 with the gate source unchanged; cause F-SERVICE-LATENCY, effect
 F-POD-CRASH). Specification: this docstring and evaluator/compound_recovery.py.
 
-Why a separate module. The evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) credits IC-2v2,
+Why a separate module. The evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r3) credits IC-2v2,
 DC-2v2 and QW-1v2; its scenario table does not list DC-1 v2. This module never edits or mutates r2: it executes r2's source as a
 PRIVATE module object (never registered in sys.modules, never the object `import compound_recovery` returns), refuses unless
-that object's contract is the r2 contract content this extension extends (BASE_CONTRACT_SHA256: a hash of data, not of source),
+that object's contract is the r3 contract content this extension extends (BASE_CONTRACT_SHA256: a hash of data, not of source),
 and replaces its module-level CONTRACT / CONTRACT_SHA256 / KEYS by this contract's. No source file is pinned (Rule 6). Every r2 check (CR-SEAL
 ... CR-AGGREGATE) then runs unchanged against the DC-1 v2 scenario row, exactly as r2 runs them for DC-2v2 (E4/v11, causal_chain,
 AFTER_CAUSE_REMOVAL at cause removal + 20 s). This module adds ONE check, CR-GATE: the sealed manifest's pre_injection_gate
@@ -15,7 +15,11 @@ projected below a ceiling <= 300 rps, screened with the staged gate's A / stress
 injection), K equal to the D-2 pre-signed K when bound, and the manifest produced by exactly the source revision the plan ran
 (a full 40-hex revision) from an unmodified tree), cross-checked by rules/f02_gate_evidence.gate_evidence. That the executor implements
 the gate is shown by the manifest's own admitted gate record, never by a table of release revisions. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
-never adopted) after independent review 1. Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
+never adopted) after independent review 1. Revision r3 supersedes r2 (CONTRACT_SHA256 d7e78ecd...): it extends base
+r3 (BASE_CONTRACT_SHA256 d1ae6c45..., which supersedes r2 d1301d44...) and, like it, accepts the E4/v11 chain run under the
+world's own load-profile plan (scenario version 14, FactoryCausalChainVersion: only the traffic plan differs) exactly as version
+11; every other version still FAILs CR-IDENTITY. A normal reviewed code change: the owner waived the adoption ceremony.
+Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
 Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_gate_evidence.gate_evidence
 is a downgrade-only cross-check (it can only turn PASS into INCONCLUSIVE).
@@ -45,22 +49,24 @@ PROJECTION_RTOL = 1e-9
 GATE_CEILING_MAX = 300.0               # af2ad14 dataset/manifest_gate.go:31 GateInternalCeilingRPS (guard v4 internal max)
 
 BASE_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'compound_recovery.py')
-BASE_CONTRACT_SHA256 = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
+BASE_CONTRACT_SHA256 = 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da'   # base r3
 
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.dc1v2.v1',
     'contract_version': 1,
-    'contract_revision': 'r2',
+    'contract_revision': 'r3',
     'supersedes': [{'revision': 'r0', 'contract_sha256': '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'},
-                   {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c'}],
-    'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r2', 'contract_sha256': BASE_CONTRACT_SHA256,
+                   {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c'},
+                   {'revision': 'r2', 'contract_sha256': 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'}],
+    'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r3', 'contract_sha256': BASE_CONTRACT_SHA256,
                 'module': 'evaluator/compound_recovery.py',
                 'reuse': 'r2 executed as a private module object with this contract table; r2 never mutated'},
     'scope': 'FACTORY diagnostic recovery of DC-1 v2 behind the release pre-injection gate; not QUALIFY qualification, not '
              'training eligibility',
     'manifest_schema': _r2.CONTRACT['manifest_schema'],
     'scenarios': {
-        DC1_ID: {'key': DC1_KEY, 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11, 'relationship': 'causal_chain',
+        DC1_ID: {'key': DC1_KEY, 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11, 'load_profile_version': 14,
+                 'relationship': 'causal_chain',
                  'actuators': [CAUSE, POD_CRASH], 'recovery_anchors': ['', 'AFTER_CAUSE_REMOVAL'],
                  # f02_path_a.DC1_CONTRACT relationship: the effect on a distinct direct callee; the same service is refused
                  'distinct_services': True},
@@ -107,7 +113,7 @@ def _base():
     mod.__file__, mod.__package__ = BASE_MODULE, __package__
     exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the repository's own r2 source
     if mod.CONTRACT_SHA256 != BASE_CONTRACT_SHA256:
-        return None, 'the base evaluator contract is %s, not the r2 contract this extension extends %s' % (
+        return None, 'the base evaluator contract is %s, not the r3 contract this extension extends %s' % (
             mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
     mod.CONTRACT = CONTRACT
     mod.CONTRACT_SHA256 = CONTRACT_SHA256

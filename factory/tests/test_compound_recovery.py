@@ -27,6 +27,8 @@ DOC = os.path.join(HERE, '..', '..', 'docs', 'factory-v2', 'COMPOUND-RECOVERY-EV
 IC2, DC2, QW1 = 'V2-IC-2:F03+F01/v2', 'V2-DC-2:F03>F01/v2', 'V2-QW-1:F07>F01/v2'
 REFS = {'F-ERROR-RATE': 'target/svc-001', 'F-KAFKA-CONSUMER-SLOWDOWN': 'target/svc-009', 'F-POD-CRASH': 'target/svc-004'}
 E3_RENAME = {'F-REDIS-LATENCY': 'F-ERROR-RATE'}
+R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'   # r2, adopted; superseded by r3
+R3_CONTRACT_SHA = 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da'   # r3: + load-profile versions 13 / 14
 
 
 def binding(sid, sealed=None, svc_a='svc-001', svc_b='svc-004', **kw):
@@ -145,6 +147,12 @@ class Contract(unittest.TestCase):
         self.assertEqual(cr.CONTRACT['contract_id'], 'odys.factory.v2.compound-recovery.v1')
         self.assertEqual(sorted(cr.CONTRACT['scenarios']), sorted([IC2, DC2, QW1]))
         self.assertEqual({k: v['token'] for k, v in cr.CONTRACT['scenarios'].items()}, {IC2: 'E3/v10', DC2: 'E4/v11', QW1: 'E4/v11'})
+        # r3: each token's base version and its load-profile version (episodeharness compound_load_traffic.go 13 / 14)
+        self.assertEqual({k: cr.scenario_versions(v) for k, v in cr.CONTRACT['scenarios'].items()},
+                         {IC2: (10, 13), DC2: (11, 14), QW1: (11, 14)})
+        self.assertEqual(cr.CONTRACT['contract_revision'], 'r3')
+        self.assertEqual(cr.CONTRACT_SHA256, R3_CONTRACT_SHA)
+        self.assertEqual(cr.CONTRACT['supersedes'][-1], {'revision': 'r2', 'contract_sha256': R2_CONTRACT_SHA, 'adopted': True})
         self.assertEqual(cr.CONTRACT['post_cause_offset_ns'], 20 * cr.SECOND, 'dc1.PostReadOffset')
         self.assertEqual(sorted(cr.KEYS), ['DC-2v2', 'IC-2v2', 'QW-1v2'])
 
@@ -163,7 +171,7 @@ class Contract(unittest.TestCase):
         self.assertIn(cr.seal_module_sha256(), doc, 'the doc must record the seal.py sha the adoption binds')
         for old in cr.CONTRACT['supersedes']:
             self.assertIn(old['contract_sha256'], doc)
-            self.assertFalse(old['adopted'])
+            self.assertEqual(old['adopted'], old['revision'] == 'r2', old)
         self.assertIn('never adopted', doc)
 
     def test_timestamp_parser_is_nanosecond_exact_and_zero_is_absent(self):
@@ -215,6 +223,35 @@ class RealFixtures(Base):
         self.assertIn('DEFERRED_CAUSE_NOT_REMOVED', checks['CR-RECOVERY-B']['detail'])
         self.assertEqual(res['members'][1]['controller_recovery'], 'RECOVERED',
                          'the controller said RECOVERED: the evaluator still refuses the deferred recovery')
+
+    def test_load_profile_versions_13_and_14_are_identity_exactly_as_10_and_11(self):
+        # r3: E3/v10 under the world's own load-profile plan is version 13, E4/v11 version 14 (same token); only the traffic
+        # plan differs, so each passes every check exactly as its base version and is credited
+        qw1 = lambda mutate=None: self.stage('e4v11_pos', {'F-ERROR-RATE': 'F-KAFKA-CONSUMER-SLOWDOWN'}, mutate=mutate)   # noqa: E731
+        for sid, make, base, lp, kw in ((IC2, self.e3, 10, 13, {}), (DC2, self.e4, 11, 14, {}), (QW1, qw1, 11, 14, {'svc_a': 'svc-009'})):
+            with self.subTest(sid):
+                was = self.verdict(make(), sid, **kw)
+                sealed, _ = make(lambda man, j, v=lp: man.update(scenario_version=v))
+                now = cr.evaluate(sealed, binding(sid, sealed, **kw))
+                self.assertVerdict(was, 'PASS', 'CR-IDENTITY', 'v%d' % base)
+                self.assertVerdict(now, 'PASS', 'CR-IDENTITY', 'v%d' % lp)
+                self.assertEqual([(c['id'], c['status']) for c in now['checks']], [(c['id'], c['status']) for c in was['checks']])
+                self.assertEqual(now['members'], was['members'])
+                self.assertTrue(cr.credit(sealed, binding(sid, sealed, **kw), None)['recovery_credited'])
+
+    def test_other_versions_still_fail_identity(self):
+        # the other shape's load-profile version, the bare-tier and neighbouring versions, and non-integers are all FAIL
+        for ver in (14, 7, 12, 11, 15, '13', 13.0, True, None):
+            self.assertVerdict(self.verdict(self.e3(lambda man, j, v=ver: man.update(scenario_version=v)), IC2), 'FAIL',
+                               'CR-IDENTITY', 'catalogue_id/shape/version')
+        for ver in (13, 4, 10, 12, 15, '14', 14.0, False, None):
+            self.assertVerdict(self.verdict(self.e4(lambda man, j, v=ver: man.update(scenario_version=v)), DC2), 'FAIL',
+                               'CR-IDENTITY', 'catalogue_id/shape/version')
+        # the version is accepted only under the contract's token: a v14 token / an E3/v13 catalogue id is not an alias
+        self.assertVerdict(self.verdict(self.e4(lambda man, j: man.update(catalogue_id='E4/v14', scenario_version=14)), DC2),
+                           'FAIL', 'CR-IDENTITY')
+        self.assertVerdict(self.verdict(self.e3(lambda man, j: man.update(catalogue_id='E3/v13', scenario_version=13)), IC2),
+                           'FAIL', 'CR-IDENTITY')
 
     def test_real_v4_manifests_are_wrong_version_fail(self):
         self.assertVerdict(self.verdict(self.stage('e3v4_defect', E3_RENAME), IC2), 'FAIL', 'CR-IDENTITY', "('E3', 'E3', 4)")
