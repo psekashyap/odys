@@ -1781,6 +1781,16 @@ when the `execution_started` anchor write is refused after the approval was anch
 volume, a torn tail, a forged approval and an unreadable anchor.
 The chart default stays `none` until the full kind run passes with the anchor (safety valve, below).
 
+Lane D status (`terminate_db_connections`): built end to end behind
+`experimental.terminate_db_connections`, which stays off by default (POLICY.md section 21). The
+PostgreSQL client and selection are in `crates/guard-kube/src/postgres.rs`; the checks in
+`crates/guard-core/src/preconditions/database.rs`. `tests/e2e/tests/lane_db.rs` runs against PostgreSQL 17
+on kind (`tests/e2e/fixtures/postgres.yaml`): an unregistered pod and an oversized purge refused, MD5 and
+a wrong `server_name` refused before anything is sent, a calm database left alone, a dry run that counts,
+an approved purge that terminates only the selected sessions, and an `improved` outcome measured on the
+database. Restart and failure cases are covered on the fake cluster
+(`crates/guard-server/tests/engine_database.rs`), not yet on kind.
+
 **Phase 2, the rest of the design**, in parallel lanes, only after Phase 1 is green:
 
 | lane | content |
