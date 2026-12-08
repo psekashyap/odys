@@ -85,7 +85,9 @@ func GateShape(sc Scenario) (compound bool, err error) {
 	case sc.ID == E2 && (sc.Version == Version || sc.Version == FactoryFaultVersion) && len(sc.Faults) == 1 && len(sc.Plan.Faults) == 1 &&
 		sc.Faults[0].FaultID == actuator.ActuatorServiceLatency:
 		return false, nil
-	case sc.ID == E4 && sc.Version == CausalChainVersion && len(sc.Faults) == 2 && len(sc.Plan.Faults) == 2 &&
+	// The E4 v11 chain, or its v14 load-profile overlay (factory-run's
+	// E4/v11 since COMPOUND-LP).
+	case sc.ID == E4 && sc.isCausalChain() && len(sc.Faults) == 2 && len(sc.Plan.Faults) == 2 &&
 		sc.Faults[0].FaultID == actuator.ActuatorServiceLatency && sc.Faults[1].FaultID == DC1MemberB:
 		return true, nil
 	}

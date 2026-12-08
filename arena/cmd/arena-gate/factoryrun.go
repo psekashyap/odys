@@ -14,6 +14,15 @@ package main
 // version-4 scenarios; any other "<id>/v<n>" (the retired E4/v9 included)
 // is refused before the resolver or any cluster call.
 //
+// Traffic: without V2 experiment options the bare E2 and the compounds drive
+// their world's own load-profile plan, never the 10 rps tier. The bare E2
+// runs as the FactoryFaultVersion backstop overlay; the compounds
+// (COMPOUND-LP) as their load-profile overlays -- E3 as
+// FactoryIndependentCompoundVersion (7), E3/v10 as
+// FactoryIndependentF01MemberVersion (13), E4/v11 as FactoryCausalChainVersion
+// (14) -- with their schedules, timing and rules unchanged. The token (and so
+// the manifest catalogue_id) stays the one typed; the bare E4 keeps its tier.
+//
 // It runs one scenario as one episode exactly as `run` (Gate B) does: the same
 // scenario builder, production environment, runner, fault controller,
 // recovery verification, RunEnvelope cleanup and dataset admission. Only the
@@ -213,6 +222,17 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 		// established. With experiment options the options' timing applies
 		// (v2FrontDoor makes the same overlay first).
 		if scenario, err = factoryBackstopScenario(scenario, bundle.World); err != nil {
+			return refuse(exitUsage, "scenario %s: %v", args[0], err)
+		}
+	}
+	if factoryCompoundOverlay(id, version) && !optionsRequested(d.getenv) {
+		// COMPOUND-LP: the compounds run their world's own load-profile
+		// plan, as the bare E2 does, never the 10 rps tier clamped to the
+		// world's safe peak: E3 as FactoryIndependentCompoundVersion, E3/v10
+		// as FactoryIndependentF01MemberVersion, E4/v11 as
+		// FactoryCausalChainVersion (schedule, timing and rules unchanged). A
+		// world whose plan peaks above the guard's ingress ceiling is refused.
+		if scenario, err = factoryCompoundLoadScenario(scenario, bundle.World); err != nil {
 			return refuse(exitUsage, "scenario %s: %v", args[0], err)
 		}
 	}
@@ -510,6 +530,33 @@ func factoryBackstopScenario(sc episodeharness.Scenario, world worldgen.WorldSpe
 	plan, err := world.LoadProfile.TrafficProfile()
 	if err != nil {
 		return sc, fmt.Errorf("episode world load profile has no traffic plan: %w", err)
+	}
+
+	return sc.WithFactoryLoadTraffic(plan)
+}
+
+// factoryCompoundOverlay: factory-run runs this token as a compound
+// load-profile overlay (factoryCompoundLoadScenario): the bare E3 (IC-1),
+// E3/v10 and E4/v11. The bare E4 (the not-offered v1 compounds) keeps its
+// built-in version and tier.
+func factoryCompoundOverlay(id episodeharness.ID, version int) bool {
+	switch {
+	case id == episodeharness.E3 && (version == 0 || version == episodeharness.IndependentF01MemberVersion):
+		return true
+	case id == episodeharness.E4 && version == episodeharness.CausalChainVersion:
+		return true
+	}
+
+	return false
+}
+
+// factoryCompoundLoadScenario is sc (an E3 v4 / v10 or E4 v11 compound) as
+// the load-profile overlay of world's plan (episodeharness.CompoundLoadTraffic:
+// the plan factory-plan reports to the planner).
+func factoryCompoundLoadScenario(sc episodeharness.Scenario, world worldgen.WorldSpec) (episodeharness.Scenario, error) {
+	plan, err := episodeharness.CompoundLoadTraffic(world)
+	if err != nil {
+		return sc, err
 	}
 
 	return sc.WithFactoryLoadTraffic(plan)

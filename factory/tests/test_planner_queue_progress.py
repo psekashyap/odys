@@ -99,20 +99,23 @@ class Screen(unittest.TestCase):
         self.assertIn('queue queue-003 is predicted to receive 0.0233 records/s, 14.0 records', why)
         self.assertEqual(pl.reason_category(why), 'queue_progress')
 
-    def test_a_compound_judges_its_members_at_the_steady_traffic_it_deploys(self):
+    def test_a_compound_judges_its_members_at_the_traffic_it_deploys(self):
+        """COMPOUND-LP: E3, E3/v10 and E4/v11 deploy their world's load profile (the executor's overlays v7 / v13 / v14);
+        the bare E4 (the not-offered v1 compounds) still deploys the steady plan."""
         seen = []
         real = pl.judge_candidate
 
-        def spy(family, rec, policy, store_root, host, f02_route=None, deploy=pl.DEPLOY_LOAD_PROFILE):
-            seen.append(deploy)
+        def spy(family, rec, policy, store_root, host, f02_route=None, deploy=pl.DEPLOY_LOAD_PROFILE, scenario=None):
+            seen.append((deploy, scenario))
             return False, 'stop', None
         pl.judge_candidate = spy
         try:
-            pl.judge_compound('QW-1v2', {}, {}, '/nonexistent', {})
+            for compound in ('QW-1v2', 'IC-2v2', 'IC-1', 'DC-2'):
+                pl.judge_compound(compound, {}, {}, '/nonexistent', {})
         finally:
             pl.judge_candidate = real
-        self.assertEqual(seen, [pl.DEPLOY_STEADY])
-
+        self.assertEqual(seen, [(pl.DEPLOY_LOAD_PROFILE, 'E4/v11'), (pl.DEPLOY_LOAD_PROFILE, 'E3/v10'), (pl.DEPLOY_LOAD_PROFILE, 'E3'),
+                                (pl.DEPLOY_STEADY, 'E4')])
 
 if __name__ == '__main__':
     unittest.main()

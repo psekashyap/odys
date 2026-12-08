@@ -632,7 +632,7 @@ func (o *ExperimentOptions) clone() *ExperimentOptions {
 // (version 6) and the E5 edge keep their pinned contracts.
 func (s Scenario) WithExperimentOptions(o ExperimentOptions) (Scenario, error) {
 	switch {
-	case s.Version == FactoryCompoundVersion || s.Version == ExperimentVersion || s.Version == IndependentF01MemberVersion || s.Version == CausalChainVersion:
+	case s.Version == FactoryCompoundVersion || s.Version == ExperimentVersion || s.isIndependentF01Member() || s.isCausalChain():
 		return Scenario{}, invalid("experiment options apply to a v%d/v%d/v%d scenario, not v%d", Version, FactoryFaultVersion, FactoryIndependentCompoundVersion, s.Version)
 	case s.ID != E1 && s.ID != E2 && s.ID != E3 && s.ID != E4:
 		return Scenario{}, invalid("experiment options apply to E1-E4, not %s", s.ID)

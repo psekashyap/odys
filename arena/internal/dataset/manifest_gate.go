@@ -76,16 +76,19 @@ func (m Manifest) validatePreInjectionGate() error {
 	if g == nil {
 		return nil
 	}
-	compound := m.ScenarioShape == "E4" && m.ScenarioVersion == gateE4Version
+	// The E4 chain at its tier (11) or under its world's load-profile plan
+	// (14, factory-run's E4/v11 since COMPOUND-LP).
+	compound := m.ScenarioShape == "E4" && causalChainVersion(m.ScenarioVersion)
 	switch {
 	case !(m.ScenarioShape == "E2" && gateE2Versions[m.ScenarioVersion]) && !compound:
-		return fmt.Errorf("pre_injection_gate on %s v%d: only E2 v4, v5 or v12 and E4 v%d run behind the gate", m.ScenarioShape, m.ScenarioVersion, gateE4Version)
+		return fmt.Errorf("pre_injection_gate on %s v%d: only E2 v4, v5 or v12 and E4 v%d or v%d run behind the gate", m.ScenarioShape, m.ScenarioVersion,
+			gateE4Version, LoadProfileCausalChainScenarioVersion)
 	case g.Schema != PreInjectionGateSchema:
 		return fmt.Errorf("pre_injection_gate schema %q", g.Schema)
 	case !gateSHA256Pattern.MatchString(g.SHA256):
 		return fmt.Errorf("pre_injection_gate sha256 %q", g.SHA256)
 	case compound && g.RetryBound < 1:
-		return fmt.Errorf("pre_injection_gate on E4 v%d needs its retry bound K >= 1", gateE4Version)
+		return fmt.Errorf("pre_injection_gate on E4 v%d needs its retry bound K >= 1", m.ScenarioVersion)
 	case !compound && g.RetryBound != 0:
 		return fmt.Errorf("pre_injection_gate on E2 carries no retry bound")
 	}

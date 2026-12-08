@@ -228,6 +228,9 @@ def world(seed, services=15, rps=400, facts=(), eligible='ELIGIBLE', static_err=
     r = {'seed': seed, 'world_bundle_sha256': '%064x' % seed, 'composition': {'services': services},
          'load_profile': {'eligibility': eligible, 'target_milli_rps': rps}, 'target_facts': list(facts),
          'episode_traffic': {'planned_rps': 10, 'effective_milli_rps': episode_milli, 'limiting_cause': 'async_queue'},
+         # COMPOUND-LP: factory-plan reports the world's own load-profile plan a compound runs (a steady plan: its rate)
+         'load_profile_traffic': {'mechanism': 'load_profile', 'kind': 'LOW', 'base_milli_rps': rps, 'peak_milli_rps': 0,
+                                  'effective_milli_rps': rps},
          'amplification': {'http_per_request': http_per_request, 'queues': queues or {}, 'slot_queues': slot_queues or {}}}
     if static_err:
         r['static_admission_error'] = static_err

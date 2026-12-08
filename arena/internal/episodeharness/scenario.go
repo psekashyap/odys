@@ -354,10 +354,19 @@ func (s Scenario) WithHealthyLoadTraffic(p trafficprofile.Profile) (Scenario, er
 //
 // The same override applies to the two-fault independent E3 shape (as a
 // FactoryIndependentCompoundVersion scenario, compound_e3_traffic.go),
-// bounded to the guard's front-door ceiling. Any other shape is refused.
+// bounded to the guard's front-door ceiling, and to the versioned compounds:
+// the E3 F01-member compound (version 10, as FactoryIndependentF01MemberVersion)
+// and the E4 causal chain (version 11, as FactoryCausalChainVersion),
+// compound_load_traffic.go. Any other shape is refused.
 func (s Scenario) WithFactoryLoadTraffic(p trafficprofile.Profile) (Scenario, error) {
 	if s.ID == E3 && s.Version == Version && s.isIndependentCompoundShape() {
 		return s.withIndependentCompoundLoadTraffic(p)
+	}
+	if s.ID == E3 && s.Version == IndependentF01MemberVersion {
+		return s.withCompoundLoadTraffic(p, FactoryIndependentF01MemberVersion)
+	}
+	if s.ID == E4 && s.Version == CausalChainVersion {
+		return s.withCompoundLoadTraffic(p, FactoryCausalChainVersion)
 	}
 	if s.ID != E2 || s.Plan.Arm != episode.ArmFaulted || len(s.Plan.Faults) != 1 || s.Edge != EdgeNone {
 		return Scenario{}, invalid("a Factory-v4 fault overlay is a single-fault E2 scenario only")
@@ -399,13 +408,24 @@ func (s Scenario) WithTelemetry(p TelemetryPolicy) (Scenario, error) {
 	return build(s)
 }
 
+// ownVersion: v is a scenario version of its own, which build keeps as given
+// (every other value becomes the built-in Version).
+func ownVersion(v int) bool {
+	switch v {
+	case FactoryFaultVersion, FactoryCompoundVersion, FactoryIndependentCompoundVersion, ExperimentVersion,
+		IndependentF01MemberVersion, CausalChainVersion, FactoryIndependentF01MemberVersion, FactoryCausalChainVersion:
+		return true
+	}
+
+	return false
+}
+
 func build(s Scenario) (Scenario, error) {
 	if s.Telemetry.Required == nil && s.Telemetry.EdgeTolerance == 0 && s.Telemetry.SnapshotMaxAge == 0 {
 		s.Telemetry = GateBTelemetry()
 	}
 	s.Telemetry = s.Telemetry.clone()
-	if s.Version != FactoryFaultVersion && s.Version != FactoryCompoundVersion && s.Version != FactoryIndependentCompoundVersion && s.Version != ExperimentVersion &&
-		s.Version != IndependentF01MemberVersion && s.Version != CausalChainVersion {
+	if !ownVersion(s.Version) {
 		s.Version = Version
 	}
 	if s.Plan.Traffic == (trafficprofile.Profile{}) {
@@ -413,10 +433,11 @@ func build(s Scenario) (Scenario, error) {
 	}
 	s.Plan.ObservationWindow = ObservationWindow
 	s.Timing = DefaultTiming
-	if s.Version == FactoryCompoundVersion || s.Version == CausalChainVersion {
+	if s.Version == FactoryCompoundVersion || s.isCausalChain() {
 		// C14-COMPOUND DC-1 (NewDC1Factory) and the E4 v11 causal chain
-		// (NewE4DeferredEffectRecovery) only; every other scenario keeps
-		// DefaultTiming, so no existing plan ID or digest changes.
+		// (NewE4DeferredEffectRecovery, and its v14 load-profile overlay)
+		// only; every other scenario keeps DefaultTiming, so no existing
+		// plan ID or digest changes.
 		s.Timing = CompoundTiming
 	}
 	if s.Edge == "" {
@@ -462,10 +483,10 @@ func cloneChoices(in []FaultChoice) []FaultChoice {
 func (s Scenario) Validate() error {
 	// RetiredCausalChainVersion (the unreleased E4 v9 candidate) is not in
 	// this list: it is refused like every other unknown version.
-	if s.Version != Version && s.Version != FactoryFaultVersion && s.Version != FactoryCompoundVersion && s.Version != FactoryIndependentCompoundVersion && s.Version != ExperimentVersion &&
-		s.Version != IndependentF01MemberVersion && s.Version != CausalChainVersion {
-		return invalid("version %d, want %d (or %d for a Factory-v4 fault overlay, %d for the C14 DC-1 compound, %d for an E3 load-profile override, %d for V2 experiment options, %d for the E3 F01-member compound, %d for the deferred-recovery E4 causal chain)",
-			s.Version, Version, FactoryFaultVersion, FactoryCompoundVersion, FactoryIndependentCompoundVersion, ExperimentVersion, IndependentF01MemberVersion, CausalChainVersion)
+	if s.Version != Version && !ownVersion(s.Version) {
+		return invalid("version %d, want %d (or %d for a Factory-v4 fault overlay, %d for the C14 DC-1 compound, %d for an E3 load-profile override, %d for V2 experiment options, %d for the E3 F01-member compound, %d for the deferred-recovery E4 causal chain, %d / %d for their load-profile overlays)",
+			s.Version, Version, FactoryFaultVersion, FactoryCompoundVersion, FactoryIndependentCompoundVersion, ExperimentVersion, IndependentF01MemberVersion, CausalChainVersion,
+			FactoryIndependentF01MemberVersion, FactoryCausalChainVersion)
 	}
 	if (s.Version == ExperimentVersion) != (s.Experiment != nil) {
 		return invalid("experiment options exist exactly on a version %d scenario", ExperimentVersion)
@@ -488,12 +509,12 @@ func (s Scenario) Validate() error {
 			return err
 		}
 	}
-	if s.Version == IndependentF01MemberVersion {
+	if s.isIndependentF01Member() {
 		if err := s.checkIndependentF01Member(); err != nil {
 			return err
 		}
 	}
-	if s.Version == CausalChainVersion {
+	if s.isCausalChain() {
 		if err := s.checkCausalChain(); err != nil {
 			return err
 		}
@@ -502,12 +523,13 @@ func (s Scenario) Validate() error {
 		if err := s.checkFactoryCompound(); err != nil {
 			return err
 		}
-	} else if s.Timing == CompoundTiming && s.Version != ExperimentVersion && s.Version != CausalChainVersion {
-		return invalid("the compound timing is for version %d (or %d) only", FactoryCompoundVersion, CausalChainVersion)
+	} else if s.Timing == CompoundTiming && s.Version != ExperimentVersion && !s.isCausalChain() {
+		return invalid("the compound timing is for version %d (or %d, %d) only", FactoryCompoundVersion, CausalChainVersion, FactoryCausalChainVersion)
 	}
 	healthyLoad := s.Plan.Arm == episode.ArmHealthy && len(s.Plan.Faults) == 0 && healthyLoadProfileTraffic(s.Plan.Traffic)
 	factoryFault := (s.Version == FactoryFaultVersion || s.Version == FactoryCompoundVersion || s.Version == FactoryIndependentCompoundVersion ||
-		s.Version == ExperimentVersion) && healthyLoadProfileTraffic(s.Plan.Traffic)
+		s.Version == ExperimentVersion || s.Version == FactoryIndependentF01MemberVersion || s.Version == FactoryCausalChainVersion) &&
+		healthyLoadProfileTraffic(s.Plan.Traffic)
 	// An ExperimentVersion window is its options' (checkExperiment); every
 	// other scenario keeps the common one.
 	if (s.Plan.ObservationWindow != ObservationWindow && s.Version != ExperimentVersion) || (!knownTraffic(s.Plan.Traffic) && !healthyLoad && !factoryFault) {
