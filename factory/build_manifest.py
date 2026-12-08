@@ -54,6 +54,7 @@ MANIFEST = 'BUILD-MANIFEST.json'
 ENV_HOME = 'ODYS_BUILD_HOME'
 DEFAULT_HOME = '~/.local/state/odys/build'
 DEFAULT_GOMOD = '~/factory-work/gomod-build'
+ENV_GOMOD = 'ODYS_GOMOD'                # the module cache directory, when the default is not where it lives
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 GOARCH = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}
 ELF_MACHINE = {62: 'amd64', 183: 'arm64'}
@@ -233,7 +234,7 @@ def build(build_home=None, gomod=None, repo=REPO, run=_run, image=True, image_bu
     """Build every executable of EXECUTABLES (CGO_ENABLED=0 -trimpath, offline with the module cache `gomod`) into
     <home>/bin, optionally the runtime image (lab_env.image_build), and write <home>/BUILD-MANIFEST.json. Returns it."""
     p = paths(build_home)
-    gomod = os.path.abspath(os.path.expanduser(gomod or DEFAULT_GOMOD))
+    gomod = os.path.abspath(os.path.expanduser(gomod or os.environ.get(ENV_GOMOD) or DEFAULT_GOMOD))
     src = source_identity(repo, run)
     tools, guard = guard_identity(repo)
     os.makedirs(p['bin'], mode=0o755, exist_ok=True)
@@ -354,7 +355,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build')
     b.add_argument('--home', help='build home (default $%s, else %s)' % (ENV_HOME, DEFAULT_HOME))
-    b.add_argument('--gomod', help='Go module cache directory (default %s)' % DEFAULT_GOMOD)
+    b.add_argument('--gomod', help='Go module cache directory (default $%s, else %s)' % (ENV_GOMOD, DEFAULT_GOMOD))
     b.add_argument('--no-image', action='store_true', help='build the executables only, not the runtime image')
     for n in ('verify', 'show'):
         sub.add_parser(n).add_argument('--home')

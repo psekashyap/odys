@@ -96,6 +96,35 @@ class BuildManifest(Tmp):
         rec = bm.build(os.path.join(self.d, 'build'), gomod=gomod, run=run, log=lambda m: None, **kw)
         return rec, calls
 
+    def test_the_module_cache_comes_from_the_argument_then_odys_gomod_then_the_default(self):
+        """`odys setup` passes no --gomod: ODYS_GOMOD names the verified cache when the default directory is gone, and
+        an explicit argument still wins over it."""
+        env_cache, arg_cache = os.path.join(self.d, 'env-gomod'), os.path.join(self.d, 'arg-gomod')
+        for d in (env_cache, arg_cache):
+            os.makedirs(d)
+        seen = []
+
+        def image_build(gomod, repo=None):
+            seen.append(gomod)
+            return fake_image_build(gomod, repo)
+        with mock.patch.dict(os.environ, {bm.ENV_GOMOD: env_cache}):
+            run, calls = fake_go()
+            bm.build(os.path.join(self.d, 'b1'), run=run, image_build=image_build, log=lambda m: None)
+            self.assertEqual({c[1].get('GOMODCACHE') for c in calls if c[0][:1] == ['go']}, {env_cache})
+            run, calls = fake_go()
+            bm.build(os.path.join(self.d, 'b2'), gomod=arg_cache, run=run, image_build=image_build, log=lambda m: None)
+            self.assertEqual({c[1].get('GOMODCACHE') for c in calls if c[0][:1] == ['go']}, {arg_cache})
+        self.assertEqual(seen, [env_cache, arg_cache])
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(bm.ENV_GOMOD, None)
+            run, calls = fake_go()
+            home = os.path.join(self.d, 'home')
+            os.makedirs(os.path.join(home, 'factory-work', 'gomod-build'))
+            with mock.patch.dict(os.environ, {'HOME': home}):
+                bm.build(os.path.join(self.d, 'b3'), run=run, image_build=image_build, log=lambda m: None)
+            self.assertEqual({c[1].get('GOMODCACHE') for c in calls if c[0][:1] == ['go']},
+                             {os.path.join(home, 'factory-work', 'gomod-build')})
+
     def test_a_clean_git_worktree_is_built_from_a_clone_with_a_real_git_directory(self):
         """Go stamps vcs.revision/vcs.modified only when .git is a directory; a clean worktree (.git a file) is built from
         a temporary shared clone of its HEAD, a modified one in place (its executables then say so)."""
