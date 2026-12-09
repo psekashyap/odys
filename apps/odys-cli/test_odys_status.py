@@ -65,6 +65,15 @@ class Store(unittest.TestCase):
 
 
 class Sheet(Store):
+    def setUp(self):
+        super().setUp()
+        # a recorded cluster runs unless a test says otherwise: its ledger exists and its node containers run (the sheet
+        # never contacts a cluster; the container runtime is not asked in a unit test)
+        for target, name, value in ((le, 'cluster_exists', True), (st, 'running_node_containers', 3)):
+            p = mock.patch.object(target, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
     def built(self):
         with mock.patch.object(bf, 'DIGEST', 'sha256:' + 'e' * 64):
             return bf.Fixture(os.path.join(self.d, 'b'), revision=REV)
@@ -138,9 +147,12 @@ class Sheet(Store):
         rec = {'expires_at': '2026-11-20T20:00:00Z', 'topology': 'factory'}
         with mock.patch.object(le, 'registered_slots', return_value=[slot]), \
                 mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
-                mock.patch.object(le, 'session_problems', return_value=[]):
+                mock.patch.object(le, 'session_problems', return_value=[]), \
+                mock.patch.object(le, 'cluster_exists', return_value=True), \
+                mock.patch.object(st, 'running_node_containers', return_value=3):
             s = self.sheet()
         [c] = s['clusters']
+        self.assertEqual(c['state'], 'up')
         self.assertEqual((c['name'], c['prom_port'], c['session_valid'], c['expires_at'], c['stop_latch']),
                          ('odys-local', 19092, True, '2026-11-20T20:00:00Z', False))
         self.assertNotIn('no cluster with a session in force (`odys up`)', s['would_refuse'])
@@ -154,6 +166,33 @@ class Sheet(Store):
             s = self.sheet()
         self.assertEqual((s['clusters'], s['clusters_problem']), ([], 'OSError: unreadable'))
 
+    def test_a_cluster_that_is_down_says_down_and_shows_its_record_as_the_last_session(self):
+        slot = {'name': 'odys-local', 'home': os.path.join(self.local, 'odys-local'), 'prom_port': 19092}
+        rec = {'expires_at': '2026-12-09T13:50:09Z', 'topology': 'factory'}
+        cases = (('torn down', dict(exists=False, nodes=3), 'torn down or never created (its ledger)'),
+                 ('no containers', dict(exists=True, nodes=0), 'no node container runs'))
+        for name, c, why in cases:
+            with self.subTest(name), mock.patch.object(le, 'registered_slots', return_value=[slot]), \
+                    mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
+                    mock.patch.object(le, 'session_problems', return_value=[]), \
+                    mock.patch.object(le, 'cluster_exists', return_value=c['exists']), \
+                    mock.patch.object(st, 'running_node_containers', return_value=c['nodes']):
+                s = self.sheet()
+                [row] = s['clusters']
+                self.assertEqual((row['state'], row['state_why'], row['session_valid']), ('down', why, False))
+                self.assertIn('no cluster with a session in force (`odys up`)', s['would_refuse'])
+                text = st.render(s)
+                self.assertIn('cluster        odys-local     down (%s)' % why, text)
+                self.assertIn('    last session: until 2026-12-09T13:50:09Z, prometheus :19092', text)
+                self.assertNotIn('session until', text)
+        with mock.patch.object(le, 'registered_slots', return_value=[slot]), \
+                mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
+                mock.patch.object(le, 'session_problems', return_value=[]), \
+                mock.patch.object(le, 'cluster_exists', return_value=True), \
+                mock.patch.object(st, 'running_node_containers', return_value=None):
+            [row] = self.sheet()['clusters']
+        self.assertEqual((row['state'], row['session_valid']), ('up', True), 'a silent runtime leaves the ledger\'s word')
+
     def test_every_registered_cluster_shows_its_own_store(self):
         slots = [{'name': 'odys-local', 'home': os.path.join(self.local, 'a'), 'prom_port': 19092},
                  {'name': 'odys-local-1', 'home': os.path.join(self.local, 'b'), 'prom_port': 19093}]
@@ -163,7 +202,9 @@ class Sheet(Store):
         os.symlink('nowhere', os.path.join(c1, 'STOP'))    # a dangling link is a latch, as the Factory reads it
         with mock.patch.object(le, 'registered_slots', return_value=slots), \
                 mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
-                mock.patch.object(le, 'session_problems', return_value=[]):
+                mock.patch.object(le, 'session_problems', return_value=[]), \
+                mock.patch.object(le, 'cluster_exists', return_value=True), \
+                mock.patch.object(st, 'running_node_containers', return_value=3):
             s = self.sheet()
         a, b = s['clusters']
         self.assertEqual((a['store'], b['store']), (os.path.abspath(self.s), c1))

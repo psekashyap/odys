@@ -510,3 +510,23 @@ M5 scored no window: INSUFFICIENT_HISTORY 693 windows each, STALE_SOURCE 19 / 11
 
 The cluster was down at the end (23:36Z). The only other kind cluster, the old `odys-factory` lab, was stopped and not
 touched.
+
+## Demo worlds under the 0.34 rps target floor (dry run, 2026-12-09; no live run)
+
+The planner (`b6b50034`, `75a8682f`) was dry-run on the validated world of each of the 14 scenarios: the latest VALID row
+above, regenerated from its run's world block, its recorded regime and its seed. All 14 regenerate the same world
+(`world_bundle_sha256` equal). Each was judged on two host profiles: 8 vCPU / 29.7 GiB available (e2-standard-8, measured)
+and 16 vCPU / 60 GiB available (e2-standard-16, the demo host, assumed).
+
+- **8 vCPU:** all 14 are refused by the host gate, before the floor is reached. A balloon excursion like the recorded
+  29.0 GiB would take MemAvailable below the 4 GiB guard floor with any of these worlds (`host_capacity`, BALLOON_ABORT_RISK).
+- **16 vCPU:** 12 are admitted unchanged. The floor refuses two:
+
+| scenario | validated world | why it is refused now | demo world |
+|---|---|---|---|
+| object-store-latency (F09) | f09.7, seed 385776787403913369, 23 services | its target svc-014 carries 0.110 rps | **f09.10, seed 635065151719899861, 20 services**, target svc-001 at 0.85 rps (the nearest eligible key after f09.7 in campaign `odys-factory/41fff1b3/F09`; world `25b7ad4e7327…`) |
+| postgres-lock-contention (F04) | f04.39, seed 4240564539499639374, 24 services | its best target, svc-002, carries 0.191 rps | **none found** |
+
+F04 searched 2,560 small_sparse keys after f04.39 and 512 keys each of small_dense and medium_mixed. In small_sparse keys
+1-1024, f04.39 was the only F04 world eligible even without the floor. The floor was not relaxed, so F04 has no demo world
+until its targets carry more traffic.

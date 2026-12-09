@@ -6,8 +6,11 @@ It reads; it never writes, launches or changes anything, and it never takes a lo
                  source revision against this checkout's HEAD, and the runtime image it built
   safety policy  the committed, editable policy file in force (safety_policy.load: $ODYS_SAFETY_POLICY or
                  factory/policy/safety-policy.json), its id and sha256, or why it does not load
-  clusters       every cluster `odys up` recorded (local_env.registered_slots): its home, session, Prometheus port, writer
-                 lock and STOP latch, from the records (no cluster is contacted)
+  clusters       every cluster `odys up` recorded (local_env.registered_slots): its live state, home, session, Prometheus
+                 port, writer lock and STOP latch. Live state: "up" when its ledger says it exists (local_env.cluster_exists)
+                 and the container runtime runs its kind node containers; "down" when the ledger says torn down or no node
+                 container runs. A runtime that does not answer leaves the ledger's word. A down cluster's session record is
+                 kept and shown as its last session, never as a session in force (the cluster itself is never contacted)
   latches        the store's STOP latch and writer lock, the heavy lock, the host hold files, heavy processes
   host           one sample of host_capacity.probe judged by host_capacity.host_gate under the policy in force
 `ready` and `would_refuse` say what `odys run` would refuse on before it reaches a cluster; the Factory checks all of it
@@ -163,6 +166,31 @@ def policy_block():
     return pol, {'path': path, 'policy_id': pol.get('policy_id'), 'sha256': sp.policy_sha256(pol), 'problems': []}
 
 
+def running_node_containers(name):
+    """The number of running kind node containers of cluster `name` (label io.x-k8s.kind.cluster), or None when the
+    container runtime does not answer (no docker, no permission): read-only `docker ps`."""
+    try:
+        p = subprocess.run(['docker', 'ps', '-q', '--filter', 'label=io.x-k8s.kind.cluster=%s' % name],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return len(p.stdout.split()) if p.returncode == 0 else None
+
+
+def live_state(le, slot):
+    """('up' | 'down', why): the ledger (local_env.cluster_exists) and, where the runtime answers, its node containers."""
+    try:
+        exists = le.cluster_exists(slot)
+    except Exception:    # noqa: BLE001 - an unreadable ledger is never assumed gone (cluster_exists' own rule)
+        exists = True
+    if not exists:
+        return 'down', 'torn down or never created (its ledger)'
+    n = running_node_containers(slot['name'])
+    if n == 0:
+        return 'down', 'no node container runs'
+    return 'up', ('%d node containers run' % n) if n else 'the ledger says it exists (the container runtime did not answer)'
+
+
 def clusters_block(local_home=None, now=None, store=None):
     """Every cluster `odys up` recorded, from its records only (no cluster is contacted), with the store it runs on
     (local_env.cluster_store: the base store for cluster 0, <store>/clusters/<name> for the others) and that store's STOP
@@ -175,7 +203,11 @@ def clusters_block(local_home=None, now=None, store=None):
         hp = le.home_paths(sl['home'])
         rec, _ = le.latest_session(sl['home'], sl['name'])
         why = le.session_problems(rec, sl['name'], now) if rec else ['no session (`odys up`)']
+        state, state_why = live_state(le, sl)
+        if state == 'down' and not why:
+            why = ['the cluster is down (%s)' % state_why]
         rows.append({'name': sl['name'], 'home': sl['home'], 'prom_port': sl['prom_port'], 'session_valid': not why,
+                     'state': state, 'state_why': state_why,
                      'session_problems': why, 'expires_at': (rec or {}).get('expires_at'), 'topology': (rec or {}).get('topology'),
                      'writer_lock': lock_state(hp['lock']), 'stop_latch': os.path.lexists(hp['stop'])})
         if store is not None:
@@ -239,7 +271,13 @@ def render(s):
     lines.append('safety policy  %s  sha256 %s  (%s)' % (p['policy_id'] or 'NOT LOADED', str(p['sha256'])[:12], p['path']))
     lines += ['    %s' % w for w in p['problems']]
     for c in s['clusters']:
-        lines.append('cluster        %-14s prometheus :%d  session %s  writer lock %s  STOP %s' % (
+        if c.get('state') == 'down':
+            lines.append('cluster        %-14s down (%s)  writer lock %s  STOP %s' % (
+                c['name'], c['state_why'], c['writer_lock'], 'SET' if c['stop_latch'] else 'absent'))
+            if c.get('expires_at'):
+                lines.append('    last session: until %s, prometheus :%d' % (c['expires_at'], c['prom_port']))
+            continue
+        lines.append('cluster        %-14s up  prometheus :%d  session %s  writer lock %s  STOP %s' % (
             c['name'], c['prom_port'], 'until %s' % c['expires_at'] if c['session_valid'] else
             'NONE (%s)' % '; '.join(c['session_problems'])[:80], c['writer_lock'], 'SET' if c['stop_latch'] else 'absent'))
         if 'store' in c:
