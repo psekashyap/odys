@@ -255,8 +255,8 @@ construction. The property tests check this equality on every sequence they gene
   `freeze_cleared`), it writes `Kernel::unconfirmed(seq)` next, before it releases the lock, and applies
   that record too. Applying `unconfirmed` voids the grant and undoes it if it was applied.
 - An `execution_started` is always applied, and its debits stand. When its anchor write fails, the shell
-  writes `Kernel::applied` with `anchor_unavailable` and sends nothing. The execution is then marked
-  `confirmed: false`.
+  writes `Kernel::applied` with `anchor_unavailable` and sends nothing: the action ends failed. No
+  `unconfirmed` record is written for it; the failed result is what closes it.
 
 **Replay.** `Kernel::replay(records, anchored_seq)` first checks that the log starts with `genesis` and
 that sequence numbers are contiguous. It then marks as void:
