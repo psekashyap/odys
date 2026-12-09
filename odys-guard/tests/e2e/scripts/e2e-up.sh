@@ -35,7 +35,8 @@ first_revision() {
 # annotation, which reaches the container through the downward API. A restart in a previous run leaves
 # them healthy, and `kubectl apply` keeps an annotation it did not set, so on a used cluster they are
 # deleted here and applied again below: every run starts with them crash-looping. As the exempt
-# break-glass user (fixtures/helm-values.yaml), since a previous install's policies may still enforce.
+# break-glass user (fixtures/helm-values.yaml): the API server keeps enforcing the policies of the
+# install down.sh just removed for a few seconds.
 if kc get namespace guard-e2e >/dev/null 2>&1; then
   kc -n guard-e2e --as=e2e:breakglass --as-group=system:masters delete \
     statefulset/db-fixable daemonset/agent-fixable deployment/e-fixable deployment/e-relapse \
@@ -69,9 +70,10 @@ for d in e-roll e-grow e-stop e-third e-gone e-kill e-slow; do
 done
 # The ODYS examples (scripts/odys-examples.sh, docs/ODYS-INTEGRATION.md), applied on every run like
 # the lane E workloads: odys-scale back at one replica, odys-roll with a second revision, odys-steady healthy.
-kc apply -f "${E2E_DIR}/fixtures/workloads-odys.yaml" >/dev/null
+kc --as=e2e:breakglass --as-group=system:masters apply \
+  -f "${E2E_DIR}/fixtures/workloads-odys.yaml" >/dev/null
 first_revision odys-roll
-kc -n guard-e2e set env deployment/odys-roll REVISION=2 >/dev/null
+kc -n guard-e2e --as=e2e:breakglass --as-group=system:masters set env deployment/odys-roll REVISION=2 >/dev/null
 for d in odys-scale odys-roll odys-steady; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
