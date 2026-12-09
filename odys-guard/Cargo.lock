@@ -908,6 +908,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "guard-conform"
+version = "0.1.0"
+dependencies = [
+ "guard-audit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "guard-core"
 version = "0.1.0"
 dependencies = [
