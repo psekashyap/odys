@@ -33,6 +33,9 @@ policy:
     # The second requester has a budget of one action per hour: the budget-exhausted scenario.
     - id: "agent:e2e2"
       budget: { capacity: 1, refill_every: 1h }
+    # ODYS (docs/ODYS-INTEGRATION.md, tests/odys_integration.rs): the four actions it maps onto, and reads.
+    - id: "agent:odys"
+      actions: [restart, scale, rollback, terminate_db_connections, status, list_pending]
   evidence:
     required: true
     max_age: 5m

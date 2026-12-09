@@ -1021,7 +1021,7 @@ mod tests {
             .iter()
             .filter_map(|r| r["id"].as_str())
             .collect();
-        assert_eq!(ids, vec!["agent:e2e", "agent:e2e2"]);
+        assert_eq!(ids, vec!["agent:e2e", "agent:e2e2", "agent:odys"]);
         assert_eq!(p["approvals"]["ttl"], json!("90s"));
         assert_eq!(p["outcome"]["window"], json!("30s"));
         assert_eq!(p["actions"]["rollback"]["tier"], json!("approval"));

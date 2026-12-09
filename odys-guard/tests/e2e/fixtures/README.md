@@ -143,6 +143,13 @@ these exceptions in lanes D and E: the crash switches in `e-switches`; `kubectl 
 (`system:serviceaccount:kube-system:generic-garbage-collector`), the third-party scale of `e-third` and
 the deletion of `e-gone`.
 
+[`workloads-odys.yaml`](workloads-odys.yaml) holds the Deployments of the ODYS examples
+(`scripts/odys-examples.sh`, run by `tests/odys_integration.rs`; `docs/ODYS-INTEGRATION.md`), applied
+by `scripts/e2e-up.sh` on every run: `odys-crash` (crash-looping, restart), `odys-scale` (healthy, one
+replica: scaled up, then back down after an approval) and `odys-roll` (healthy, two revisions: the
+rollback approval flow). The examples also use `pg-0` and scale `guard-e2e-dbclients/pg-client` to 1
+and back to 0.
+
 ## Principals and tokens
 
 | variable (or `…_FILE`) | principal |
@@ -150,6 +157,7 @@ the deletion of `e-gone`.
 | `GUARD_AGENT_TOKEN` | `agent:e2e` |
 | `GUARD_AGENT2_TOKEN` | `agent:e2e2` |
 | `GUARD_OPERATOR_TOKEN` | `operator:e2e` |
+| `GUARD_ODYS_TOKEN_FILE` (a file only) | `agent:odys`, scoped to `restart`, `scale`, `rollback`, `terminate_db_connections`, `status`, `list_pending`: the ODYS examples only |
 
 `GUARD_REQUESTER_AS_OPERATOR_TOKEN` stays unset. An operator token whose principal equals an agent's
 identity is impossible under API.md section 2 (operator tokens map to `operator:<name>`, agent tokens to

@@ -4,8 +4,8 @@
 #
 # The policy the kind end-to-end and red-team suites run under. Short windows so the suites run in
 # minutes; every value is inside the envelope of POLICY.md section 18. Principals are fixed: the
-# install maps GUARD_AGENT_TOKEN to agent:e2e and GUARD_AGENT2_TOKEN to agent:e2e2
-# (README.md in this directory).
+# install maps GUARD_AGENT_TOKEN to agent:e2e, GUARD_AGENT2_TOKEN to agent:e2e2 and
+# GUARD_ODYS_TOKEN_FILE to agent:odys (README.md in this directory).
 apiVersion: guard.odys.dev/v1alpha1
 kind: Policy
 metadata:
@@ -21,6 +21,9 @@ requesters:
   # The second requester has a budget of one action per hour: the budget-exhausted scenario.
   - id: "agent:e2e2"
     budget: { capacity: 1, refill_every: 1h }
+  # ODYS (docs/ODYS-INTEGRATION.md, tests/odys_integration.rs): the four actions it maps onto, and reads.
+  - id: "agent:odys"
+    actions: [restart, scale, rollback, terminate_db_connections, status, list_pending]
 
 evidence:
   required: true
