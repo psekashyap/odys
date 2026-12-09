@@ -378,7 +378,7 @@ class Prompt(unittest.TestCase):
         for rule in ('Every sentence ends with its citation', 'semicolon', 'parentheses', 'modal', 'imperative', 'ending in Z',
                      'character for character', 'this sentence cites', 'spell', 'plain prose', 'rejects the whole text'):
             self.assertIn(rule, s)
-        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-4')
+        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-5')
 
     def test_the_narrator_is_asked_for_the_narrative_sections_only(self):
         s = pv.SYSTEM
@@ -395,6 +395,73 @@ class Prompt(unittest.TestCase):
         self.assertEqual(pv.prompt_problems({'system': 's', 'user': 'svc-001 deployment/svc-001'}, env, user='odysuser', host='odyshost'), [])
         for text in ('/home/odysuser/x', '/tmp/claude/x', 'ran by odysuser', 'on odyshost', KEY, '/Users/someone/x'):
             self.assertTrue(pv.prompt_problems({'system': 's', 'user': text}, env, user='odysuser', host='odyshost'), text)
+
+
+class PromptMatchesTheCheck(unittest.TestCase):
+    """The rules the prompt states are the rules grounding.check enforces: the per-sentence citation, no number word or
+    ordinal, no unit word alone, no advice word, and only words the check admits (prompt odys-incident-report-5)."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.dirname(TESTS))
+        import grounding
+        cls.g = grounding
+        cls.bundle = {'evidence': [
+            {'id': 'ev-003', 'kind': 'METRIC', 'summary': 'HTTP 5xx ratio svc-000 confirmed above its baseline band at '
+                                                          '2026-01-01T00:05:21.000Z (baseline 0, anomalous values 0.5)'},
+            {'id': 'ev-1', 'kind': 'METRIC', 'summary': 'error ratio svc-001 rose from a baseline of 0 to 0.5'}]}
+
+    def text(self, sentence):
+        return '\n\n'.join('## %s\n\n%s' % (name, sentence) for name in self.g.NARRATIVE)
+
+    def failures(self, sentence):
+        return self.g.check(self.text(sentence), self.bundle)
+
+    def test_the_prompt_asks_for_one_citation_in_every_sentence(self):
+        s = pv.SYSTEM
+        for rule in ('Every sentence carries its own citation', 'Two sentences never share one citation', 'write a period nowhere else',
+                     'no abbreviation', 'this sentence itself cites', 'No number word and no ordinal', 'first, second, third',
+                     'No derived quantity', 'Never a unit word without its number', 'upper-case word', 'is a value',
+                     'its fraction included'):
+            self.assertIn(rule, s)
+
+    def test_the_prompt_s_own_examples_pass_and_its_counter_example_fails(self):
+        good = 'The HTTP 5xx ratio of svc-000 was confirmed above its baseline band at 2026-01-01T00:05:21.000Z [ev:ev-003].'
+        self.assertIn(good, pv.SYSTEM)
+        self.assertEqual(self.failures(good), [])
+        self.assertEqual(self.failures('The error ratio rose [ev:ev-1]. The error ratio fell [ev:ev-1].'), [])
+        self.assertIn('markup', {f['rule'] for f in self.failures('The error ratio rose. The error ratio fell [ev:ev-1].')})
+        self.assertEqual(self.failures('The error ratio rose and remained above its baseline band [ev:ev-1].'), [])
+        self.assertTrue(self.failures('The error ratios rose and were confirmed [ev:ev-1].'))
+        self.assertTrue(self.failures('The error ratio rose, then fell [ev:ev-1].'))
+
+    def test_every_listed_narrative_word_passes_the_word_rule(self):
+        for w in pv.NARRATIVE_WORDS:
+            self.assertIn(w, pv.SYSTEM)
+            self.assertIn(w, self.g.VOCABULARY, w)
+            for bad in (self.g.ADVICE, self.g.IMPERATIVES, self.g.NUMBER_WORDS, self.g.HEDGES, self.g.TIME_WORDS):
+                self.assertNotIn(w, bad, w)
+
+    def test_every_word_the_prompt_forbids_is_rejected_by_the_check(self):
+        s = pv.SYSTEM
+        listed = s.split('none of these words, even where the record writes them: ')[1].split('.\n')[0]
+        modals = s.split('No modal verb (')[1].split(')')[0]
+        numbers = s.split('also not as an ordinary word: never ')[1].split(' and the like')[0]
+        for w in [x.strip() for x in (listed + ', ' + modals + ', ' + numbers).split(',')]:
+            if w in ('last-but-one',):
+                continue
+            self.assertTrue(self.failures('The error ratio of svc-001 rose %s [ev:ev-1].' % w), w)
+        for unit in ('seconds', 'minutes', 'percent', 's', 'ms'):
+            self.assertTrue(self.failures('The error ratio of svc-001 rose within %s [ev:ev-1].' % unit), unit)
+        for hedge in ('about', 'over', 'above', 'nearly', 'more than', 'up to', 'at least'):
+            self.assertTrue(self.failures('The error ratio of svc-001 rose to %s 0.5 [ev:ev-1].' % hedge), hedge)
+        self.assertEqual(self.failures('The error ratio of svc-001 rose to 0.5 [ev:ev-1].'), [])
+
+    def test_a_number_time_or_code_counts_only_in_the_evidence_this_sentence_cites(self):
+        self.assertTrue(self.failures('The ratio of svc-000 was confirmed at 2026-01-01T00:05:21.000Z [ev:ev-1].'))
+        self.assertTrue(self.failures('The ratio of svc-000 was confirmed at 2026-01-01T00:05:21Z [ev:ev-003].'))
+        self.assertTrue(self.failures('The HTTP ratio of svc-001 rose [ev:ev-1].'))
+        self.assertTrue(self.failures('The error ratio of svc-001 rose by 0.4 [ev:ev-1].'))
 
 
 if __name__ == '__main__':

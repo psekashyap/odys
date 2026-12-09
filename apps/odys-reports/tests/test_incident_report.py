@@ -158,6 +158,71 @@ class Reports(unittest.TestCase):
         self.assertTrue(again['llm']['cache_hit'])
         self.assertEqual(again['llm']['response_sha256'], first['llm']['response_sha256'])
 
+    def cache_files(self):
+        d = ir.cache_dir(self.env(), self.home)
+        out = {}
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            with open(os.path.join(d, n), 'rb') as f:
+                out[n] = f.read()
+        return out
+
+    def test_the_cache_file_names_the_prompt_version_and_another_prompt_never_reads_or_overwrites_it(self):
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(fixture.grounded))
+        first = self.cache_files()
+        self.assertEqual(len(first), 3)
+        for n in first:
+            self.assertRegex(n, r'^[0-9a-f]{64}\.anthropic\.claude-sonnet-5-5\.%s\.[0-9a-f]{16}\.json$' % re.escape(ir.pv.PROMPT_VERSION))
+            self.assertEqual(json.loads(first[n])['prompt_version'], ir.pv.PROMPT_VERSION)
+        shutil.rmtree(os.path.join(self.out, 'reports'))
+        t = Fake(lambda b: 'another answer')
+        with mock.patch.object(ir.pv, 'PROMPT_VERSION', 'odys-incident-report-test'), \
+                mock.patch.object(ir.pv, 'SYSTEM', ir.pv.SYSTEM + '\n- A rule of a later prompt.'):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        self.assertEqual(len(t.calls), 3, 'a new prompt is asked again: the old answers are not reused')
+        self.assertFalse(self.record(0)['llm']['cache_hit'])
+        after = self.cache_files()
+        self.assertEqual(len(after), 6)
+        self.assertEqual({n: after[n] for n in first}, first, 'the earlier answers stay as they were')
+        self.assertEqual(len([n for n in after if '.odys-incident-report-test.' in n]), 3)
+
+    def test_an_answer_cached_under_the_old_file_name_is_read_for_its_own_prompt_and_never_overwritten(self):
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(fixture.grounded))
+        d = ir.cache_dir(self.env(), self.home)
+        for n in os.listdir(d):                     # the name of prompt 4 and before: <bundle>.<provider>.<model>.json
+            os.rename(os.path.join(d, n), os.path.join(d, '.'.join(n.split('.')[:3]) + '.json'))
+        legacy = self.cache_files()
+        shutil.rmtree(os.path.join(self.out, 'reports'))
+        t = Fake(lambda b: 'something else entirely')
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        self.assertEqual((t.calls, self.record(1)['llm']['cache_hit']), ([], True), 'the same prompt reads its old answer')
+        shutil.rmtree(os.path.join(self.out, 'reports'))
+        with mock.patch.object(ir.pv, 'SYSTEM', ir.pv.SYSTEM + '\n- A rule of a later prompt.'):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        self.assertEqual(len(t.calls), 3)
+        after = self.cache_files()
+        self.assertEqual({n: after[n] for n in legacy}, legacy, 'an old cache file is never overwritten')
+        self.assertEqual(len(after), 6)
+
+    def test_out_writes_the_reports_elsewhere_and_leaves_the_post_seal_reports_untouched(self):
+        self.gen(template_only=True)
+        before = dict(self.written())
+        other = os.path.join(self.d, 'regenerated')
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(fixture.grounded), out=other)
+        self.assertEqual(step['shown'], {'template': 0, 'llm': 3})
+        self.assertEqual({p: t for p, t in self.written() if p.startswith(os.path.join(self.out, 'reports'))},
+                         {p: t for p, t in before.items() if p.startswith(os.path.join(self.out, 'reports'))})
+        with open(os.path.join(other, fixture.EP, 'd001', 'INCIDENT-REPORT.json')) as f:
+            self.assertEqual(json.load(f)['shown'], 'llm')
+        with open(os.path.join(other, fixture.EP, 'REPORT-STEP.json')) as f:
+            self.assertEqual(json.load(f)['status'], 'DONE')
+        cli = os.path.join(self.d, 'cli-out')
+        with redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, self.env(), clear=True):
+            rc = ir.main(['--post-seal', self.out, '--episode', fixture.EP, '--template', '--hold-files', '', '--out', cli])
+        self.assertEqual(rc, 0)
+        self.assertTrue(os.path.isfile(os.path.join(cli, fixture.EP, 'd002', 'INCIDENT-REPORT.md')))
+        self.assertEqual({p: t for p, t in self.written() if p.startswith(os.path.join(self.out, 'reports'))},
+                         {p: t for p, t in before.items() if p.startswith(os.path.join(self.out, 'reports'))})
+
     def test_an_ungrounded_text_is_rejected_and_the_template_shown_with_the_reasons(self):
         def text(b):        # one grounded narrative, but one sentence states a number its evidence does not write
             return fixture.grounded(b).replace('## Impact\n\n', '## Impact\n\nThe decision ended with confidence 0.85 [ev:decision:record]. ')

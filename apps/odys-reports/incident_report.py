@@ -5,7 +5,7 @@ outcome. The Brain, the policy, governance, the executor and the evaluator never
 (tests/test_boundary.py).
 
     python3 -I -B apps/odys-reports/incident_report.py [--hold-files F1:F2] --post-seal <post-seal dir> --episode <ep>
-        [--template] [--json]
+        [--template] [--json] [--out <reports root>]
 
 reports/<ep>/REPORT-STEP.json (odys.incident-report.step.v1) holds the step's state: RUNNING (with its pid, started_at
 and deadline_at) from its start, then DONE, PARTIAL, NOT_RUN, FAILED, ABORTED_BY_HOLD or STOPPED (with the reason).
@@ -25,7 +25,8 @@ Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-s
      the backstop included;
   2. with a provider configured (providers.load_config) and its key set (providers.load_key), unless --template, the LLM
      rewrites the report input. Its answer is cached by the report input's sha256 (with the provider, the model and the
-     prompt's sha256), so a replay shows the same text without a request. The LLM writes only the narrative sections
+     prompt's sha256; the file name holds the prompt version and the request's sha256, so another prompt never reads or
+     overwrites it), so a replay shows the same text without a request. The LLM writes only the narrative sections
      (grounding.NARRATIVE); its answer is shown only when every sentence passes the strict grounding check
      (grounding.check), followed by the template's own sections that can carry advice (grounding.TEMPLATE_ONLY:
      template.compose). One failing sentence rejects the whole answer: the template is shown (status REJECTED) and the
@@ -121,8 +122,18 @@ def cache_dir(env, home):
     return os.path.join(env.get('XDG_CACHE_HOME') or os.path.join(home, '.cache'), 'odys', 'incident-reports')
 
 
-def _cache_path(env, home, bundle_sha, provider, model):
-    return os.path.join(cache_dir(env, home), '%s.%s.%s.json' % (bundle_sha, provider, re.sub(r'[^A-Za-z0-9._-]', '_', model)))
+def _safe(s):
+    return re.sub(r'[^A-Za-z0-9._-]', '_', s)
+
+
+def _cache_path(env, home, bundle_sha, provider, model, prompt_sha=None):
+    """The cache file of one request: the report input's sha256, the provider, the model, and (prompt_sha given) the prompt
+    version and the request's sha256, so an answer to one prompt is never read for, nor overwritten by, another prompt.
+    prompt_sha None: the file name of the prompts before odys-incident-report-5 (read only, never written)."""
+    if prompt_sha is None:
+        return os.path.join(cache_dir(env, home), '%s.%s.%s.json' % (bundle_sha, provider, _safe(model)))
+    return os.path.join(cache_dir(env, home), '%s.%s.%s.%s.%s.json' % (bundle_sha, provider, _safe(model), _safe(pv.PROMPT_VERSION),
+                                                                       prompt_sha[:16]))
 
 
 def _cached(path, prompt_sha):
@@ -142,8 +153,8 @@ def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout, clock
     if why:
         return None, {'status': 'PROMPT_REFUSED', 'reason': '; '.join(why)}
     prompt_sha = ri.oc.sha256_obj(pv.request_body(provider, model, prompt, cfg))
-    path = _cache_path(env, home, bundle_sha, provider, model)
-    hit = _cached(path, prompt_sha)
+    path = _cache_path(env, home, bundle_sha, provider, model, prompt_sha)
+    hit = _cached(path, prompt_sha) or _cached(_cache_path(env, home, bundle_sha, provider, model), prompt_sha)
     if hit:
         return hit, {'prompt_sha256': prompt_sha, 'cache_hit': True}
     try:
@@ -153,6 +164,7 @@ def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout, clock
     except Exception as e:  # noqa: BLE001 - whatever the provider path does, the template stands
         return None, {'status': 'FAILED', 'reason': 'unexpected %s' % type(e).__name__, 'prompt_sha256': prompt_sha}
     entry = {'schema': CACHE_SCHEMA, 'bundle_sha256': bundle_sha, 'provider': provider, 'model': model, 'prompt_sha256': prompt_sha,
+             'prompt_version': pv.PROMPT_VERSION,
              'response_text': r['text'], 'response_sha256': sha(r['text']), 'input_tokens': r['input_tokens'],
              'output_tokens': r['output_tokens'], 'latency_ms': r['latency_ms'], 'stop_reason': r['stop_reason'],
              'served_model': r['model'], 'created_at': ri.now_iso(clock)}
@@ -244,18 +256,24 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
     return _record(item, bundle, bundle_sha, tpl, llm, shown, text, ground, clock)
 
 
-def _step_path(post_seal, episode):
-    return os.path.join(post_seal, 'reports', episode, 'REPORT-STEP.json')
+def _reports_root(post_seal, out=None):
+    """Where the reports are written: <post_seal>/reports, or the --out directory (a regeneration that leaves the post-seal
+    directory's own reports untouched)."""
+    return out if out else os.path.join(post_seal, 'reports')
 
 
-def _write_step(post_seal, episode, state, clock=time.time, **fields):
+def _step_path(post_seal, episode, out=None):
+    return os.path.join(_reports_root(post_seal, out), episode, 'REPORT-STEP.json')
+
+
+def _write_step(post_seal, episode, state, clock=time.time, out=None, **fields):
     """Write REPORT-STEP.json: the state of this step, keeping its pid, started_at and deadline_at. Raises NoDecisions when
     post_seal is not a post-seal directory (no run/): nothing is created there."""
     if not os.path.isdir(os.path.join(post_seal, 'run')):
         raise ri.NoDecisions('%s is not a post-seal directory (it has no run/)' % post_seal)
     prev = {}
     try:
-        with open(_step_path(post_seal, episode)) as f:
+        with open(_step_path(post_seal, episode, out)) as f:
             prev = json.load(f)
     except (OSError, ValueError):
         pass
@@ -265,8 +283,8 @@ def _write_step(post_seal, episode, state, clock=time.time, **fields):
     step.update(fields)
     if state != 'RUNNING':
         step.setdefault('finished_at', ri.now_iso(clock))
-    os.makedirs(os.path.join(post_seal, 'reports'), mode=0o700, exist_ok=True)
-    _write_json(_step_path(post_seal, episode), step)
+    os.makedirs(_reports_root(post_seal, out), mode=0o700, exist_ok=True)
+    _write_json(_step_path(post_seal, episode, out), step)
     return step
 
 
@@ -274,23 +292,24 @@ def _iso_in(seconds, clock=time.time):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(clock() + seconds))
 
 
-def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False, hold=(), clock=time.time):
+def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False, hold=(), clock=time.time,
+             out=None):
     """Write the reports of one episode; returns the step summary (also written to reports/<ep>/REPORT-STEP.json).
     Raises report_input.NoDecisions when the episode has no Brain sequence, HoldAbort when a hold file exists (checked
     before every decision and every LLM request). clock: the wall clock the records' times are read from (seconds since
-    the epoch; a test fixture passes a fixed one)."""
+    the epoch; a test fixture passes a fixed one). out: the reports root to write to instead of <post_seal>/reports."""
     env = os.environ if env is None else env
     home = home or env.get('HOME') or os.path.expanduser('~')
     start = time.monotonic()
     cfg = pv.load_config(env=env, home=home)
     total = cfg['total_timeout_s'] if isinstance(cfg.get('total_timeout_s'), int) and not cfg['problems'] else 600
-    _write_step(post_seal, episode, 'RUNNING', clock, started_at=ri.now_iso(clock), deadline_at=_iso_in(total + BACKSTOP_GRACE_S, clock))
+    _write_step(post_seal, episode, 'RUNNING', clock, out, started_at=ri.now_iso(clock), deadline_at=_iso_in(total + BACKSTOP_GRACE_S, clock))
     items = ri.load_episode(post_seal, episode)
     key, key_why = (None, None)
     if not template_only and not cfg['problems'] and cfg['provider'] in pv.KEY_ENV:
         key, key_why = pv.load_key(cfg['provider'], env, home)
     deadline = start + total
-    base = os.path.join(post_seal, 'reports', episode)
+    base = os.path.join(_reports_root(post_seal, out), episode)
     shown, refused, statuses, verified, rejected = {'template': 0, 'llm': 0}, [], [], [], []
     for it in items:
         check_hold(hold)                                                      # between decisions
@@ -313,7 +332,7 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
         statuses.append(rec['llm']['status'])
         if rec['llm']['status'] == 'REJECTED':
             rejected.append({'index': it['index'], 'failures': rec['grounding']['failures']})
-    return _write_step(post_seal, episode, 'PARTIAL' if refused else 'DONE', clock, decisions=len(items), shown=shown, refused=refused,
+    return _write_step(post_seal, episode, 'PARTIAL' if refused else 'DONE', clock, out, decisions=len(items), shown=shown, refused=refused,
                        llm_statuses={s: statuses.count(s) for s in sorted(set(statuses))}, rejected=rejected,
                        provider=cfg.get('provider'), provider_setting=cfg.get('provider_setting'),
                        provider_choice=cfg.get('provider_choice'), model=cfg.get('model'), generated_at=ri.now_iso(clock))
@@ -368,7 +387,7 @@ class _HoldWatch:
         return False
 
 
-def run_step(post_seal, episode, template_only=False, env=None, home=None, transport=None, hold_files=None):
+def run_step(post_seal, episode, template_only=False, env=None, home=None, transport=None, hold_files=None, out=None):
     """generate() under a backstop deadline (SIGALRM at the total deadline + 60 s; each request has its own timeout within
     the deadline) and the host hold (hold_files, default hold_files_of: _HoldWatch). Never raises: returns (exit, step or
     None, reason), and records a failure in REPORT-STEP.json. exit: 0 DONE | 1 PARTIAL (a decision did not verify) | 2 not
@@ -377,6 +396,7 @@ def run_step(post_seal, episode, template_only=False, env=None, home=None, trans
     if not re.fullmatch(ri.EP, episode or ''):
         return 2, None, '%r is not an episode id' % episode
     post_seal = os.path.abspath(post_seal)
+    out = os.path.abspath(out) if out else None
     env = os.environ if env is None else env
     hold = list(hold_files) if hold_files is not None else hold_files_of(env, home or env.get('HOME') or os.path.expanduser('~'))
     try:
@@ -398,40 +418,40 @@ def run_step(post_seal, episode, template_only=False, env=None, home=None, trans
                     prev = signal.signal(signal.SIGALRM, on_alarm)
                     signal.alarm(total + BACKSTOP_GRACE_S)
                 step = generate(post_seal, episode, env=env, home=home, transport=transport or pv.https_post,
-                                template_only=template_only, hold=hold)
+                                template_only=template_only, hold=hold, out=out)
             finally:
                 if armed:
                     signal.alarm(0)
                     if prev is not None:
                         signal.signal(signal.SIGALRM, prev)
     except HoldAbort as e:
-        _safe_step(post_seal, episode, 'ABORTED_BY_HOLD', str(e))
+        _safe_step(post_seal, episode, 'ABORTED_BY_HOLD', str(e), out)
         return 8, None, str(e)
     except (Stopped, KeyboardInterrupt) as e:
         reason = str(e) if isinstance(e, Stopped) else 'stopped by Ctrl-C'
-        _safe_step(post_seal, episode, 'STOPPED', reason)
+        _safe_step(post_seal, episode, 'STOPPED', reason, out)
         return 4, None, reason
     except ri.NoDecisions as e:
-        _safe_step(post_seal, episode, 'NOT_RUN', str(e))
+        _safe_step(post_seal, episode, 'NOT_RUN', str(e), out)
         return 2, None, str(e)
     except (Exception, Backstop) as e:  # noqa: BLE001 - recorded, never raised into the caller
         reason = 'failed: %s: %s' % (type(e).__name__, str(e)[:300])
-        _safe_step(post_seal, episode, 'FAILED', reason)
+        _safe_step(post_seal, episode, 'FAILED', reason, out)
         return 3, None, reason
     return (0 if step['status'] == 'DONE' else 1), step, ''
 
 
-def _safe_step(post_seal, episode, state, reason):
+def _safe_step(post_seal, episode, state, reason, out=None):
     try:
-        return _write_step(post_seal, episode, state, reason=reason)
+        return _write_step(post_seal, episode, state, out=out, reason=reason)
     except Exception:  # noqa: BLE001 - nowhere to record it: the exit status still says it
         return None
 
 
-def summary(step, post_seal):
+def summary(step, post_seal, out=None):
     return 'incident reports of %s: %d decision(s), %d by the LLM, %d template, %d refused (%s)' % (
         step['episode_ref'], step['decisions'], step['shown']['llm'], step['shown']['template'], len(step['refused']),
-        os.path.join(post_seal, 'reports', step['episode_ref']))
+        os.path.join(_reports_root(post_seal, out), step['episode_ref']))
 
 
 def main(argv=None):
@@ -441,13 +461,16 @@ def main(argv=None):
     ap.add_argument('--template', action='store_true', help='the template report only: no LLM request')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--hold-files', help="the host hold files to watch, ':'-separated (default: HOLD_FILES, else hold-run.sh's)")
+    ap.add_argument('--out', help='the reports root to write to instead of <post-seal>/reports (<out>/<ep>/dNNN/...): a '
+                                  'regeneration that leaves the post-seal directory untouched')
     a = ap.parse_args(argv)
     rc, step, reason = run_step(a.post_seal, a.episode, a.template,
-                                hold_files=[f for f in a.hold_files.split(':') if f] if a.hold_files is not None else None)
+                                hold_files=[f for f in a.hold_files.split(':') if f] if a.hold_files is not None else None,
+                                out=a.out)
     if step is None:
         print('incident_report: %s' % reason, file=sys.stderr)
         return rc
-    print(json.dumps(step, indent=1, sort_keys=True) if a.json else summary(step, a.post_seal))
+    print(json.dumps(step, indent=1, sort_keys=True) if a.json else summary(step, a.post_seal, a.out))
     return rc
 
 
