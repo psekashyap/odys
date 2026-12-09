@@ -378,7 +378,7 @@ class Prompt(unittest.TestCase):
         for rule in ('Every sentence ends with its citation', 'semicolon', 'parentheses', 'modal', 'imperative', 'ending in Z',
                      'character for character', 'this sentence cites', 'spell', 'plain prose', 'rejects the whole text'):
             self.assertIn(rule, s)
-        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-5')
+        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-6')
 
     def test_the_narrator_is_asked_for_the_narrative_sections_only(self):
         s = pv.SYSTEM
@@ -399,7 +399,7 @@ class Prompt(unittest.TestCase):
 
 class PromptMatchesTheCheck(unittest.TestCase):
     """The rules the prompt states are the rules grounding.check enforces: the per-sentence citation, no number word or
-    ordinal, no unit word alone, no advice word, and only words the check admits (prompt odys-incident-report-5)."""
+    ordinal, no unit word alone, no advice word, and only words the check admits (prompt odys-incident-report-6)."""
 
     @classmethod
     def setUpClass(cls):
@@ -434,6 +434,13 @@ class PromptMatchesTheCheck(unittest.TestCase):
         self.assertEqual(self.failures('The error ratio rose and remained above its baseline band [ev:ev-1].'), [])
         self.assertTrue(self.failures('The error ratios rose and were confirmed [ev:ev-1].'))
         self.assertTrue(self.failures('The error ratio rose, then fell [ev:ev-1].'))
+        self.bundle = dict(self.bundle, evidence=self.bundle['evidence'] + [{'id': 'ev-2', 'kind': 'TRACE', 'summary': 'svc-001 had 0 crash/kill/rollout events up to the cutoff'}])
+        self.assertIn('no crash event, no kill event and no rollout event', pv.SYSTEM)
+        self.assertEqual(self.failures('The svc-001 service had no crash event, no kill event and no rollout event [ev:ev-2].'), [])
+        for s in ('The svc-001 service had no crash, kill or rollout events [ev:ev-2].', 'The svc-001 service had no crash or kill events [ev:ev-2].'):
+            self.assertIn('advice', {f['rule'] for f in self.failures(s)}, s)
+        self.assertIn('time', {f['rule'] for f in self.failures('The incident opened at 2026-01-01T00:05:21.000Z [ev:ev-1].')})
+        self.assertEqual(self.failures('The incident opened at 2026-01-01T00:05:21.000Z [ev:ev-1, ev:ev-003].'), [])
 
     def test_every_listed_narrative_word_passes_the_word_rule(self):
         for w in pv.NARRATIVE_WORDS:
@@ -456,6 +463,12 @@ class PromptMatchesTheCheck(unittest.TestCase):
         for hedge in ('about', 'over', 'above', 'nearly', 'more than', 'up to', 'at least'):
             self.assertTrue(self.failures('The error ratio of svc-001 rose to %s 0.5 [ev:ev-1].' % hedge), hedge)
         self.assertEqual(self.failures('The error ratio of svc-001 rose to 0.5 [ev:ev-1].'), [])
+
+    def test_the_words_never_written_after_a_comma_or_a_conjunction_are_refused_there(self):
+        for w in ('is', 'are', 'were', 'be', 'been', 'time', 'then', 'so', 'one', 'noon', 'restart', 'trigger', 'grade'):
+            self.assertIn(w if w not in ('trigger', 'grade') else 'base-form verb', pv.SYSTEM)
+            self.assertTrue(self.failures('The error ratio of svc-001 rose and %s 0.5 [ev:ev-1].' % w), w)
+        self.assertTrue(self.failures('The queue svc-019[q0] rose [ev:ev-1].'), 'a bracket of a name the record writes')
 
     def test_a_number_time_or_code_counts_only_in_the_evidence_this_sentence_cites(self):
         self.assertTrue(self.failures('The ratio of svc-000 was confirmed at 2026-01-01T00:05:21.000Z [ev:ev-1].'))
