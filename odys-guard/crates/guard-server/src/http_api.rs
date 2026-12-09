@@ -156,7 +156,13 @@ pub fn is_json(headers: &HeaderMap) -> bool {
         .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
 }
 
-/// Read a body of at most `limit` bytes; `PayloadTooLarge` beyond, whatever the framing.
+/// How long a request body may take to arrive once its head has been read. The head timeout of
+/// [`ConnLimits`] ends with the head; without this bound a caller that sends a head and then stalls
+/// in the body would hold its connection for as long as it liked.
+pub const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Read a body of at most `limit` bytes; `PayloadTooLarge` beyond, whatever the framing, and
+/// `RequestTimeout` when it has not arrived within [`BODY_READ_TIMEOUT`].
 pub async fn read_body(headers: &HeaderMap, body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
     if headers
         .get(header::CONTENT_LENGTH)
@@ -166,16 +172,22 @@ pub async fn read_body(headers: &HeaderMap, body: Body, limit: usize) -> Result<
     {
         return Err(ApiError::PayloadTooLarge);
     }
-    let mut out = Vec::new();
-    let mut stream = body.into_data_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| ApiError::InvalidJson("body could not be read".into()))?;
-        if out.len() + chunk.len() > limit {
-            return Err(ApiError::PayloadTooLarge);
+    let read = async {
+        let mut out = Vec::new();
+        let mut stream = body.into_data_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk =
+                chunk.map_err(|_| ApiError::InvalidJson("body could not be read".into()))?;
+            if out.len() + chunk.len() > limit {
+                return Err(ApiError::PayloadTooLarge);
+            }
+            out.extend_from_slice(&chunk);
         }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
+        Ok(out)
+    };
+    tokio::time::timeout(BODY_READ_TIMEOUT, read)
+        .await
+        .unwrap_or(Err(ApiError::RequestTimeout))
 }
 
 /// Headers on every response of both listeners.
@@ -583,6 +595,9 @@ pub struct ConnLimits {
     pub head_timeout: std::time::Duration,
     /// The largest request head (request line and headers) in bytes.
     pub max_head_bytes: usize,
+    /// Whether a connection may carry more than one request. Without it the server closes each
+    /// connection once it has answered.
+    pub keep_alive: bool,
 }
 
 impl ConnLimits {
@@ -592,14 +607,21 @@ impl ConnLimits {
         max_per_source: 64,
         head_timeout: std::time::Duration::from_secs(10),
         max_head_bytes: 64 * 1024,
+        keep_alive: true,
     };
     /// The loopback admin listener: its own bound, which the agent listener cannot use up. Every
     /// connection comes from a loopback address, so there is no separate share per source.
+    ///
+    /// Operators reach it through `kubectl port-forward`, which may keep its side of a connection
+    /// open after the client has gone and which ends the whole forward when the pod resets one
+    /// connection. So this listener closes each connection once it has answered, and never drops
+    /// one: over the bound a connection waits in the accept queue.
     pub const ADMIN: Self = Self {
         max_connections: 32,
         max_per_source: 32,
         head_timeout: std::time::Duration::from_secs(10),
         max_head_bytes: 64 * 1024,
+        keep_alive: false,
     };
 }
 
@@ -625,7 +647,8 @@ pub async fn serve(
     let mut http = hyper::server::conn::http1::Builder::new();
     http.timer(TokioTimer::new())
         .header_read_timeout(limits.head_timeout)
-        .max_buf_size(limits.max_head_bytes);
+        .max_buf_size(limits.max_head_bytes)
+        .keep_alive(limits.keep_alive);
     loop {
         // The slot is taken before the accept: over the bound, connections wait in the kernel's
         // queue and cost this process nothing.
@@ -661,7 +684,11 @@ pub async fn serve(
         tokio::spawn(async move {
             // An error here is the peer's: a timeout, a head over the limit, a reset.
             let _ = conn.await;
-            drop((slot, share));
+            // The source's share goes back before the listener's slot: the connection that takes
+            // the freed slot must find room in the share, or it would be dropped (and, behind a
+            // port-forward, take the forward with it).
+            drop(share);
+            drop(slot);
         });
     }
 }

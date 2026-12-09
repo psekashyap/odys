@@ -86,6 +86,7 @@ impl ClientError {
                 "not_found" => ApiError::NotFound,
                 "idempotency_conflict" => ApiError::IdempotencyConflict,
                 "payload_too_large" => ApiError::PayloadTooLarge,
+                "request_timeout" => ApiError::RequestTimeout,
                 "unsupported_media_type" => ApiError::UnsupportedMediaType,
                 "rate_limited" => ApiError::RateLimited {
                     retry_after_seconds: retry_after.unwrap_or(60),

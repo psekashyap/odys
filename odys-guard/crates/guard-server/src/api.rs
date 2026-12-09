@@ -28,6 +28,8 @@ pub enum ApiError {
     IdempotencyConflict,
     #[error("payload too large")]
     PayloadTooLarge,
+    #[error("the request body was not sent in time")]
+    RequestTimeout,
     #[error("unsupported media type")]
     UnsupportedMediaType,
     #[error("rate limited")]
@@ -49,6 +51,7 @@ impl ApiError {
             ApiError::RequesterMismatch | ApiError::WrongCredentialClass => 403,
             ApiError::NotFound => 404,
             ApiError::IdempotencyConflict => 409,
+            ApiError::RequestTimeout => 408,
             ApiError::PayloadTooLarge => 413,
             ApiError::UnsupportedMediaType => 415,
             ApiError::RateLimited { .. } => 429,
@@ -67,6 +70,7 @@ impl ApiError {
             ApiError::NotFound => "not_found".into(),
             ApiError::IdempotencyConflict => "idempotency_conflict".into(),
             ApiError::PayloadTooLarge => "payload_too_large".into(),
+            ApiError::RequestTimeout => "request_timeout".into(),
             ApiError::UnsupportedMediaType => "unsupported_media_type".into(),
             ApiError::RateLimited { .. } => "rate_limited".into(),
             ApiError::NotReady(_) => "not_ready".into(),

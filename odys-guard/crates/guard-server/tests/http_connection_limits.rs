@@ -23,6 +23,7 @@ const SMALL: ConnLimits = ConnLimits {
     max_per_source: 8,
     head_timeout: HEAD_TIMEOUT,
     max_head_bytes: 16 * 1024,
+    keep_alive: true,
 };
 /// A head timeout no test reaches: what closes a connection here is not the timeout.
 const PATIENT: ConnLimits = ConnLimits {
@@ -178,6 +179,73 @@ async fn connections_over_the_listener_bound_wait_and_are_served_when_one_ends()
     tokio::time::sleep(Duration::from_millis(50)).await;
     let got = healthz(addr, Some("127.0.0.2")).await.unwrap();
     assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+}
+
+/// Operators reach the admin listener through `kubectl port-forward`, and every connection then comes
+/// from one loopback address. The forwarder may keep its side open after the client has gone, and it
+/// ends the whole forward when the pod resets one connection. So the admin listener closes a
+/// connection itself once it has answered, and a connection over the bound waits: none is dropped.
+/// (Found in CI: four kind tests failed with `guard audit show: exit 1` after the bounds were added.)
+const ADMIN_LIKE: ConnLimits = ConnLimits {
+    max_connections: 4,
+    max_per_source: 4,
+    keep_alive: false,
+    ..PATIENT
+};
+
+/// One request on a connection the client then leaves open, as a forwarder does.
+async fn get_and_hold(addr: SocketAddr) -> (TcpStream, String) {
+    let mut conn = TcpStream::connect(addr).await.unwrap();
+    conn.write_all(b"GET /healthz HTTP/1.1\r\nHost: guard\r\n\r\n")
+        .await
+        .unwrap();
+    let got = until_closed(&mut conn, Duration::from_secs(5))
+        .await
+        .unwrap_or_else(|| "still open after 5 s".into());
+    (conn, got)
+}
+
+#[tokio::test]
+async fn without_keep_alive_a_connection_is_closed_once_it_is_answered() {
+    let addr = agent(ADMIN_LIKE).await;
+    let (_conn, got) = get_and_hold(addr).await;
+    assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+}
+
+#[tokio::test]
+async fn clients_that_never_close_do_not_use_up_a_listener_without_keep_alive() {
+    let addr = agent(ADMIN_LIKE).await;
+    let mut held = Vec::new();
+    for i in 0..40 {
+        let (conn, got) = get_and_hold(addr).await;
+        assert!(got.starts_with("HTTP/1.1 200"), "request {i}: {got:?}");
+        held.push(conn);
+    }
+}
+
+/// A burst over the bound from one address: every request is answered, none is reset. The share of
+/// a source address is given back before the listener's slot, so the connection that takes the
+/// freed slot always finds room in the share.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_over_the_bound_from_one_address_is_served_whole() {
+    let addr = agent(ADMIN_LIKE).await;
+    let mut tasks = Vec::new();
+    for _ in 0..400 {
+        tasks.push(tokio::spawn(async move { get_and_hold(addr).await.1 }));
+    }
+    let mut bad = Vec::new();
+    for t in tasks {
+        let got = t.await.unwrap();
+        if !got.starts_with("HTTP/1.1 200") {
+            bad.push(got);
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of 400 unanswered: {:?}",
+        bad.len(),
+        bad.first()
+    );
 }
 
 #[test]
