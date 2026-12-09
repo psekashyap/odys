@@ -123,6 +123,15 @@ pub enum AuditCommand {
         #[arg(long)]
         anchor: Option<String>,
     },
+    /// Replay a log offline and check every record against Guard's rules, with a checker that
+    /// shares no code with the kernel. Exit 0: the log conforms; 1: a violation; 2: usage or I/O.
+    Conform {
+        /// A state directory as Guard writes it, or one log file.
+        path: PathBuf,
+        /// A published head `seq:hash` that the log must contain; what follows it grants nothing.
+        #[arg(long)]
+        anchor: Option<String>,
+    },
     Show {
         seq: u64,
         #[arg(long)]
@@ -896,6 +905,33 @@ fn print_head(prefix: &str, head: Option<&guard_audit::AnchorHead>) {
     }
 }
 
+/// `guard audit conform`: offline, on files. One line per violation, then the summary line, on
+/// standard output; text from the log is made safe for a terminal. Exit 0 when the log conforms,
+/// 1 on a violation, 2 when the anchor is not well-formed or the log cannot be read.
+fn conform(path: &std::path::Path, anchor: Option<&str>) -> ExitCode {
+    let unusable = |e: String| {
+        eprintln!("guard: {}", render::sanitize_text(&e, false));
+        ExitCode::from(2)
+    };
+    let anchor = match anchor.map(parse_anchor).transpose() {
+        Ok(a) => a,
+        Err(e) => return unusable(e),
+    };
+    let report = match guard_conform::check_path(path, anchor.as_ref()) {
+        Ok(r) => r,
+        Err(e) => return unusable(e.to_string()),
+    };
+    for v in &report.violations {
+        println!("{}", render::sanitize_text(&v.to_string(), false));
+    }
+    println!("{}", render::sanitize_text(&report.summary(), false));
+    if report.conforms() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
 async fn audit(g: Globals, command: AuditCommand) -> ExitCode {
     match command {
         AuditCommand::Verify { state_dir, anchor } => {
@@ -935,6 +971,7 @@ async fn audit(g: Globals, command: AuditCommand) -> ExitCode {
             print_head("ok: ", head.as_ref());
             ExitCode::SUCCESS
         }
+        AuditCommand::Conform { path, anchor } => conform(&path, anchor.as_deref()),
         AuditCommand::Show { seq, state_dir } => {
             let record = if let Some(dir) = state_dir {
                 match guard_audit::reader::read_log(&dir) {
