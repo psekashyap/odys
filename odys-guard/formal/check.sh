@@ -181,6 +181,10 @@ fi
 command -v java >/dev/null || { echo "check.sh: java not found" >&2; exit 2; }
 jar=$(cd "$(dirname "$TLA2TOOLS_JAR")" && pwd)/$(basename "$TLA2TOOLS_JAR")
 workers=${TLC_WORKERS:-2}
+# TLC 2.19 (release v1.7.4, the jar CI pins) writes no trace-exploration spec unless asked, and does not know
+# -noGenerateSpecTE; later builds write one by default and need the flag to write nothing beside the spec.
+te=()
+case "$(java -cp "$jar" tlc2.TLC -h 2>&1 || true)" in *-noGenerateSpecTE*) te=(-noGenerateSpecTE) ;; esac
 
 # run_tlc <directory holding the spec and the cfg> <cfg> <workers>: runs TLC and sets violated, done, gen, distinct,
 # depth, other and secs from what it printed. A run in which TLC itself failed (neither a violation nor a finished
@@ -189,7 +193,7 @@ run_tlc() {
     local dir=$1 cfg=$2 n=$3 try start
     start=$(date +%s)
     for try in 1 2; do
-        (cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -noGenerateSpecTE -deadlock -workers "$n" \
+        (cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC ${te[@]+"${te[@]}"} -deadlock -workers "$n" \
             -metadir "$dir/states" -config "$cfg" "$spec") > "$tmp/tlc.log" 2>&1 || true
         rm -rf "$dir/states"
         IFS=$'\t' read -r violated done gen distinct depth other < <(helper verdict "$here" "$tmp/tlc.log")

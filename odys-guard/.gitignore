@@ -1,5 +1,49 @@
+# Build output and the output of local runs
 /target/
-*.swp
 /tests/e2e/out/
 /redteam/out/
 /demo/out/
+# TLC run by hand in formal/ without -metadir or with a trace-exploration spec (check.sh writes neither)
+/formal/states/
+/formal/*_TTrace_*
+
+# Editors, operating systems, logs, Python caches
+*.swp
+.DS_Store
+.vscode/
+.idea/
+*.log
+*.pid
+logs/
+__pycache__/
+*.py[cod]
+
+# Secrets and cluster credentials never enter git
+.env
+.env.*
+*.env
+kubeconfig
+kubeconfig*
+*.kubeconfig
+.kube/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+secrets/
+credentials.json
+sa-key.json
+*-sa-key*.json
+*service-account*.json
+application_default_credentials.json
+id_rsa*
+id_ed25519*
+.ssh/
+.netrc
+
+# Archives and local audit logs
+*.tar
+*.tar.gz
+*.jsonl

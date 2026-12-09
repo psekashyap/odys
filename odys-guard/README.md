@@ -1,5 +1,7 @@
 # ODYS Guard
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
 ODYS Guard sits between AI agents and a Kubernetes cluster. An agent asks Guard for one typed action
 (restart, scale, rollback, delete a pod) over MCP or HTTP; Guard checks its policy and the live state
 of the cluster, then executes the action with its own credentials, waits for a human approval, or
@@ -12,7 +14,7 @@ Version 0.1.0. Apache-2.0. No image is published yet: you build it from the [Doc
 
 You need docker, kind, kubectl, helm, curl and jq, on Linux (x86_64 is what we test): `demo/up.sh` also
 uses GNU coreutils (`sha256sum`, `base32`) and `setsid`, which stock macOS lacks. Run everything from
-this directory (`odys-guard/`). Use a kind cluster that holds no other Guard install: `demo/up.sh` stops
+the repository root. Use a kind cluster that holds no other Guard install: `demo/up.sh` stops
 if it finds one, for example the end-to-end tests' (`tests/e2e/scripts/down.sh` removes that).
 
 1. Build the image. This compiles Guard from source in a Rust container (it downloads the Rust image,
@@ -125,7 +127,7 @@ on the admin listener where operators approve.
 | TLS on the agent listener | planned for v0.2 (Guard refuses to start when `server.agentTls` is set) | |
 | policy reload without a restart (`SIGHUP`, file change) | planned for v0.2; a policy change is a `helm upgrade`, which restarts Guard | |
 | `guard audit conform`: replays an audit log against 21 rules (the chain, the anchor, approvals, budgets, cooldowns, STOP, compensation), written apart from the kernel | on | `guard audit conform <state-dir> [--anchor seq:hash]` on a copy of the audit volume |
-| TLA+ model of the kernel ([formal/](formal/README.md)) | checked with TLC within small stated bounds; each of its 42 guards has a mutant that TLC catches. It is a hand-written model of the kernel's rules, not a proof of the Rust code, and nothing ties the two mechanically. Run by hand (`formal/check.sh`); no CI job runs it | |
+| TLA+ model of the kernel ([formal/](formal/README.md)) | checked with TLC within small stated bounds; each of its 42 guards has a mutant that TLC catches. It is a hand-written model of the kernel's rules, not a proof of the Rust code, and nothing ties the two mechanically. CI runs `formal/check.sh` (the fast, budget and compensation configurations, the mutants, traceability) on every push | |
 
 The switches are described in [POLICY.md section 21](docs/POLICY.md#21-experimental-features); a
 switch turns on by default only after the feature's end-to-end and failure tests pass on a real cluster.

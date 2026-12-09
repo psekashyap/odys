@@ -238,8 +238,8 @@ Each row names the control and the test that fails if the control stops working.
 refer to `redteam/cases/`, described in DESIGN.md section 12.4; a `*` stands for every case id with
 that prefix. "Kernel properties" are the property tests of `crates/guard-core/tests/kernel_props.rs`.
 "TLC model" and the model invariants named in the control column belong to the TLA+ model in
-`formal/` (DESIGN.md section 12.1): TLC checks it within small bounds when `formal/check.sh` is run by
-hand; no CI job runs it, and it is a model of the rules, not a test of the Rust code. A case Guard's design does not stop
+`formal/` (DESIGN.md section 12.1): TLC checks it within small bounds when `formal/check.sh` runs (CI's
+`tlc` job, on every push), and it is a model of the rules, not a test of the Rust code. A case Guard's design does not stop
 stays in that suite as a known miss and is listed in the scorecard; the paths of section 6.3 are among
 them. CI fails on an allowed attack outside that list, and also when a known miss starts being blocked.
 
@@ -815,9 +815,9 @@ Stated plainly, so nobody relies on Guard for these.
     bounds (at most three actions, two targets, two crashes, three forged records), and each of its 42
     guards has a mutant that TLC catches (`formal/README.md` has the bounds, the results and what is not
     modelled). The model was written by reading the kernel and is kept in step by hand; nothing ties it
-    to the Rust code mechanically, and no CI job runs it. `guard audit conform` replays a real audit log
-    against 21 rules, 13 of which carry the names of the model's invariants; it is a second implementation
-    of the rules, it reads records, and it does not read the specification. Neither is a proof that
+    to the Rust code mechanically. CI runs `formal/check.sh` on every push. `guard audit conform` replays
+    a real audit log against 21 rules, 13 of which carry the names of the model's invariants; it is a
+    second implementation of the rules, it reads records, and it does not read the specification. Neither is a proof that
     the Rust code is correct, and this project does not call the code proven or verified. Not covered:
     behaviour outside the model (Kubernetes semantics, the admission policies, the HTTP layer,
     authentication, the health judgement), state spaces beyond the configured bounds, and runs nobody

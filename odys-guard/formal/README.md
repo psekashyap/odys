@@ -9,8 +9,11 @@ names violated.
 **What this is, and is not.** This is a model check, within stated bounds, of a model. It is not a proof
 of the Rust code. The specification was written by reading `crates/guard-core/src/kernel/` and the part
 of `crates/guard-server/src/engine.rs` that orders a record, its anchor and its effect, at commit
-6ba2f85, and was then changed by hand for the kernel changes that followed its first run (listed under
-"Changes since the first run"). Nothing ties the two together mechanically. The conformance checker
+6ba2f85 of the ODYS repository, where Guard was developed before it became a repository of its own
+(subject "review: the findings record, proofs of open findings, docs"; splitting Guard's history out
+gives that commit a new id here and keeps its subject), and was then changed by hand for the kernel
+changes that followed its first run (listed under "Changes since the first run"). Nothing ties the two
+together mechanically. The conformance checker
 (`crates/guard-conform`) replays real logs against rules that carry the names of these invariants, which
 is a link by name between a log and the invariants, not between the code and this specification. A passing run says that the rules, as modelled here, keep the invariants in every
 behaviour of at most the configured size. It says nothing about larger behaviours, about what the model
@@ -36,13 +39,25 @@ with a mutant, and the configuration that showed it is one that must pass.
 ## How to run
 
 `check.sh` needs bash, java, python3 and coreutils, and the path of `tla2tools.jar` in `TLA2TOOLS_JAR`.
-The jar is not in the repository.
+The jar is not in the repository. CI (the job `tlc` of `.github/workflows/ci.yml`) runs `check.sh`
+with no argument on every push, with `tla2tools.jar` of the TLA+ tools release v1.7.4 (TLC Version 2.19
+of 08 August 2024) on Java 21, and checks the jar against this SHA-256 before it runs:
 
 ```
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh            # about 4 minutes
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --medium   # the medium configuration alone, 8 to 12 minutes
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --only stop cooldown-target
-odys-guard/formal/check.sh --trace                                         # traceability alone, no TLC
+https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+```
+
+The jar of the rolling `v1.8.0` pre-release is rebuilt from nightly builds, so no digest of it stays
+valid; it works as well. TLC 2.19 writes no trace-exploration spec unless asked and does not know
+`-noGenerateSpecTE`; later builds write one by default. `check.sh` passes that flag only when the
+jar's `-h` lists it.
+
+```
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh            # about 4 minutes
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh --medium   # the medium configuration alone, 8 to 12 minutes
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh --only stop cooldown-target
+formal/check.sh --trace                                         # traceability alone, no TLC
 ```
 
 In order, `check.sh`:
@@ -80,6 +95,10 @@ four cores, two workers. SHA-256 of the `tla2tools.jar` used:
 ```
 28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b
 ```
+
+With TLC 2.19 (release v1.7.4, the jar CI uses; OpenJDK 21.0.13) every configuration below but `Medium`,
+which was not run with it, gives the same numbers of states generated, distinct states and depth, and
+each of the 42 mutants violates the same invariant.
 
 ## What is modelled
 
@@ -141,9 +160,9 @@ A behaviour interleaves these steps, in any order the guards allow:
 
 ## Invariants
 
-All are checked in every configuration. Most are judged by a monitor, as in `formal/OdysSafety.tla`: a
-step that would break one adds its name to the variable `bad`, computed from the state the step reads
-and from ghost state the guards never read.
+All are checked in every configuration. Most are judged by a monitor, as in ODYS's `OdysSafety.tla`
+(not in this repository): a step that would break one adds its name to the variable `bad`, computed
+from the state the step reads and from ghost state the guards never read.
 
 | invariant | meaning in the model |
 |---|---|
@@ -215,8 +234,9 @@ principal classes exclude, so that the self-approval rule is not hidden behind t
 
 Every run ended with "Model checking completed. No error has been found." The numbers are those of the
 specification as it stands (after "Changes since the first run"). At the first run, against the kernel
-at commit 6ba2f85, `Fast` had 2,043,219 distinct states and `Compensation` 523,986, and the
-configuration with one forged compensation request violated `CompensationBounded` after 80,963 states.
+at commit 6ba2f85 of the ODYS repository (see the top of this file), `Fast` had 2,043,219 distinct
+states and `Compensation` 523,986, and the configuration with one forged compensation request violated
+`CompensationBounded` after 80,963 states.
 
 `Targets` are declared symmetric in every configuration with more than one. Times are wall-clock with
 two workers on a machine shared with other jobs, so they vary by some seconds from run to run.
@@ -306,7 +326,8 @@ experiment is not part of `check.sh`, because a mutant there removes one guard. 
 
 ## Finding: a forged compensation request started a second compensation (fixed)
 
-The first run of this model, against the kernel at commit 6ba2f85, found one behaviour in which the
+The first run of this model, against the kernel at commit 6ba2f85 of the ODYS repository (see the
+top of this file), found one behaviour in which the
 kernel broke an invariant. With one forged record of a type the other configurations left out, a
 `request_received` with `compensates` appended after the anchor while Guard is down, TLC violated
 `CompensationBounded` on the unmodified specification with a trace of 15 states:
@@ -339,7 +360,8 @@ the mutant that removes the guard violates `CompensationBounded` there.
 
 ## Changes since the first run
 
-The specification was written against the kernel at commit 6ba2f85. These kernel changes followed, and
+The specification was written against the kernel at commit 6ba2f85 of the ODYS repository (see the
+top of this file). These kernel changes followed, and
 the specification was changed by hand for each:
 
 | kernel change | in the specification |
@@ -453,4 +475,5 @@ have:
   code: the rule ids of `guard-conform` are invariant names (table above), and `check.sh` does not read
   it;
 - graph-walk conformance;
-- a CI job. `check.sh` is written to be one.
+- a CI job for the medium configuration: the job `tlc` runs `check.sh` with no argument, which leaves
+  `Medium` out, and no job runs `check.sh --medium`.
