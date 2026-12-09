@@ -1,6 +1,6 @@
 //! `apply`: the only state transition. Folds one written record into the state.
 
-use super::buckets::{config_of, level_at, refill};
+use super::buckets::{config_of, refill};
 use super::codec::{reasons_from_wire, request_from_record, target_json};
 use super::state::{
     ActionEntry, ApprovalEntry, ExecutionEntry, OutcomeEntry, RuntimeFreeze, StartFact, State,
@@ -46,7 +46,7 @@ fn grantable(e: &ActionEntry, d: &p::ApprovalDecided, at: UnixMillis) -> bool {
     op_ok && d.by != e.principal && hash_ok && pending
 }
 
-pub(super) fn apply(st: &mut State, r: &Record) -> Result<(), ApplyError> {
+pub(super) fn apply(st: &mut State, r: &Record, dead_marker: bool) -> Result<(), ApplyError> {
     if st.chain_id.is_empty() && r.ty != RecordType::Genesis {
         return Err(bad(r.seq, "the log does not begin with genesis"));
     }
@@ -92,7 +92,11 @@ pub(super) fn apply(st: &mut State, r: &Record) -> Result<(), ApplyError> {
         }
         RecordType::Unconfirmed => {
             let u: p::Unconfirmed = payload(r)?;
-            unconfirm(st, u.seq);
+            // A marker that names nothing it could void is read and changes nothing.
+            let named = st.anchored.get(&u.seq).copied();
+            if !dead_marker && super::marker_counts(r.seq, u.seq, named, None) {
+                unconfirm(st, u.seq);
+            }
         }
         RecordType::StateReset => {
             let sr: p::StateReset = payload(r)?;
@@ -610,15 +614,21 @@ fn apply_started(st: &mut State, r: &Record, id: &str, void: bool) -> Result<(),
     if void {
         let policy = st.policy.clone();
         for d in &x.debits {
-            let Some(cfg) = policy.as_deref().and_then(|p| config_of(p, &d.bucket)) else {
-                continue;
+            // No refill here: the interval would be the policy's, and `policy_loaded` is not a
+            // type the anchor covers. A bucket with a level loses one token and its refill clock
+            // starts again at this record; one never debited stands at capacity less one.
+            let (level, last) = match st.buckets.get(&d.bucket) {
+                Some(b) => (b.level, b.last.max(ts)),
+                None => match policy.as_deref().and_then(|p| config_of(p, &d.bucket)) {
+                    Some(cfg) => (cfg.capacity.max(0), ts),
+                    None => continue,
+                },
             };
-            let b = level_at(st.buckets.get(&d.bucket), cfg, ts);
             st.buckets.insert(
                 d.bucket.clone(),
                 BucketState {
-                    level: b.level.saturating_sub(1).max(0),
-                    last: b.last,
+                    level: level.saturating_sub(1).max(0),
+                    last,
                 },
             );
         }
@@ -667,6 +677,11 @@ fn apply_started(st: &mut State, r: &Record, id: &str, void: bool) -> Result<(),
     let Some(e) = st.actions.get_mut(id) else {
         return Ok(());
     };
+    // A void start for an action that already has its execution, or is closed, is not Guard's:
+    // its restriction side stands (above) and the action is left as it is.
+    if void && (e.execution.is_some() || e.step == Step::Closed) {
+        return Ok(());
+    }
     if let Some(use_) = &x.approval
         && let Some(a) = e.approval.as_mut()
         && a.decided_seq == Some(use_.decided_seq)
@@ -706,7 +721,8 @@ fn apply_started(st: &mut State, r: &Record, id: &str, void: bool) -> Result<(),
     if let Some(orig) = &x.compensates
         && let Some(o) = st.actions.get_mut(orig)
     {
-        if !o.reasons.iter().any(|r| r.code == C::Compensated) {
+        // Nothing was sent for a void start: the original is linked to it and not called compensated.
+        if !void && !o.reasons.iter().any(|r| r.code == C::Compensated) {
             o.reasons.push(
                 Reason::new(
                     C::Compensated,

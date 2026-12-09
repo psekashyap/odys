@@ -177,6 +177,31 @@ pub const IDEMPOTENCY_TTL: guard_audit::Dur = guard_audit::Dur::hours(24);
 #[derive(Clone, Debug, Default)]
 pub struct Kernel {
     state: State,
+    /// `unconfirmed` records that replay found to name nothing they could void ([`marker_counts`]),
+    /// by their own sequence numbers. Not part of the state: it only says how to fold the log read.
+    dead_markers: std::collections::BTreeSet<u64>,
+}
+
+/// Whether the `unconfirmed` record at `marker_seq` voids the record it names. Guard names only a
+/// record it wrote earlier, of a type whose effect waits for the anchor; anything else was appended
+/// by someone else and names nothing. For an `execution_started` there is one more case: Guard writes
+/// a marker for a start only at a start-up that finds the start after the anchored record, and the
+/// anchor can pass that start only by naming a record written after the marker. So a marker the
+/// anchor does not cover cannot take back a start the anchor does cover: that change was sent.
+pub(crate) fn marker_counts(
+    marker_seq: u64,
+    named_seq: u64,
+    named_type: Option<RecordType>,
+    anchored_seq: Option<u64>,
+) -> bool {
+    if named_seq >= marker_seq {
+        return false;
+    }
+    let Some(ty) = named_type.filter(|t| t.is_anchored()) else {
+        return false;
+    };
+    !(ty == RecordType::ExecutionStarted
+        && anchored_seq.is_some_and(|a| marker_seq > a && named_seq <= a))
 }
 
 impl Kernel {
@@ -190,7 +215,8 @@ impl Kernel {
 
     /// The only state transition: fold one durably written record into the state.
     pub fn apply(&mut self, record: &Record) -> Result<(), ApplyError> {
-        apply::apply(&mut self.state, record)
+        let dead = self.dead_markers.contains(&record.seq);
+        apply::apply(&mut self.state, record, dead)
     }
 
     /// Rebuild the state from a verified log. `anchored_seq` is what the in-cluster anchor names (`None`
@@ -218,9 +244,19 @@ impl Kernel {
         let mut k = Kernel::new();
         // Which records never counted is known before any of them is applied.
         let mut named = std::collections::BTreeSet::new();
+        let type_of = |seq: u64| {
+            seq.checked_sub(first.seq)
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| records.get(i))
+                .map(|r| r.ty)
+        };
         for r in records.iter().filter(|r| r.ty == RecordType::Unconfirmed) {
             if let Ok(u) = r.payload::<guard_audit::payload::Unconfirmed>() {
-                named.insert(u.seq);
+                if marker_counts(r.seq, u.seq, type_of(u.seq), anchored_seq) {
+                    named.insert(u.seq);
+                } else {
+                    k.dead_markers.insert(r.seq);
+                }
             }
         }
         k.state.void_seqs.extend(named.iter().copied());

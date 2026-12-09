@@ -750,7 +750,7 @@ fn a_policy_with_a_lower_capacity_clamps_a_level_for_good() {
 }
 
 #[test]
-fn a_void_start_takes_one_token_by_the_policys_numbers_not_its_own() {
+fn a_void_start_takes_one_token_and_its_own_numbers_are_not_read() {
     // The void start claims a full global bucket of 99: the claim is not read. Its debit stands.
     let mut log = Log::new();
     log.at(10).auto_executed("act_1", "web");
@@ -765,6 +765,31 @@ fn a_void_start_takes_one_token_by_the_policys_numbers_not_its_own() {
     log.submit("act_3", "allow");
     // Global: 10, minus act_1, minus the void start.
     log.start("act_3", Start::restart("cart").level(3, 8));
+    assert_conforms(&log.check());
+}
+
+#[test]
+fn a_void_start_never_refills_the_buckets_it_names() {
+    // An hour after act_1 every bucket would have one token back. The void start takes one token
+    // from each level as it stood and starts the refill clocks again at its own time: no interval
+    // is read for it, since the policy record is not one the anchor covers.
+    let mut log = Log::new();
+    log.at(10).auto_executed("act_1", "web");
+    log.at(3700).received("act_2", "restart", "web");
+    log.submit("act_2", "allow");
+    let void = log.start("act_2", Start::restart("web"));
+    log.unconfirmed(void, "execution_started", "after_anchor_at_startup");
+    // 3700 s after the void start, one token is back in each: 5-1-1+1, 2-1-1+1, 5-1-1+1, 10-1-1+1.
+    log.at(7400).received("act_3", "restart", "web");
+    log.submit("act_3", "allow");
+    log.start(
+        "act_3",
+        Start::restart("web")
+            .level(0, 4)
+            .level(1, 1)
+            .level(2, 4)
+            .level(3, 9),
+    );
     assert_conforms(&log.check());
 }
 
@@ -1122,6 +1147,47 @@ fn with_an_anchor_a_start_after_it_is_void() {
     let report = log.check_anchored(stop);
     assert_conforms(&report);
     assert_eq!((report.starts, report.void_starts), (2, 2));
+}
+
+#[test]
+fn an_unconfirmed_record_naming_a_later_record_voids_nothing() {
+    // Guard names only a record it has written. A marker for a number not written yet names
+    // nothing: the start that lands there during STOP is judged.
+    let mut log = Log::new();
+    log.at(10).stop_set();
+    let next = log.records.len() as u64;
+    // The marker takes `next`; received, decision and start follow.
+    log.unconfirmed(next + 3, "execution_started", "after_anchor_at_startup");
+    let seq = log.at(20).auto_start("act_1", "web");
+    assert_eq!(seq, next + 3);
+    let v = only(&log.check(), Rule::NoActionAfterStop);
+    assert_eq!(v.seq, seq);
+}
+
+#[test]
+fn an_unconfirmed_record_naming_a_record_of_another_type_voids_nothing() {
+    let mut log = Log::new();
+    log.at(10).stop_set();
+    let received = log.at(20).received("act_1", "restart", "web");
+    log.submit("act_1", "allow");
+    let seq = log.start("act_1", Start::restart("web"));
+    log.unconfirmed(received, "request_received", "after_anchor_at_startup");
+    let v = only(&log.check(), Rule::NoActionAfterStop);
+    assert_eq!(v.seq, seq);
+}
+
+#[test]
+fn with_an_anchor_a_marker_after_it_cannot_take_back_a_start_it_covers() {
+    // The start during STOP is at the anchored record: it was sent. A marker appended after the
+    // anchor does not make it void.
+    let mut log = Log::new();
+    log.at(10).stop_set();
+    let seq = log.at(20).auto_start("act_1", "web");
+    log.unconfirmed(seq, "execution_started", "after_anchor_at_startup");
+    let v = only(&log.check_anchored(seq), Rule::NoActionAfterStop);
+    assert_eq!(v.seq, seq);
+    // Without an anchor to say which records it covers, the marker is taken as written.
+    assert_conforms(&log.check());
 }
 
 // ---- payloads the checker cannot read ----

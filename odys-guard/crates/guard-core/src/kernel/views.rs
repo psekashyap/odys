@@ -54,6 +54,10 @@ impl Kernel {
             };
         };
         let state = match self.state.actions.get(cid) {
+            // A start the anchor did not confirm sent nothing.
+            Some(c) if c.execution.as_ref().is_some_and(|x| !x.confirmed) => {
+                CompensationState::Blocked
+            }
             Some(c) if c.execution.is_some() => match c.status {
                 Some(Status::Failed) => CompensationState::Failed,
                 _ => CompensationState::Executed,

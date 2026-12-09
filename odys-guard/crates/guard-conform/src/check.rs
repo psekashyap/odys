@@ -22,6 +22,32 @@ use std::collections::{BTreeSet, HashMap};
 
 /// Replay `records` (a whole log, from its genesis record) and check every rule. With `anchor`, the
 /// log must hold that record, and records of an anchored type after it never counted.
+/// Whether the `unconfirmed` record at `marker_seq` voids the record it names (DESIGN.md section
+/// 4.1). Guard names only a record written before the marker, of a type whose effect waits for the
+/// anchor. And a marker the anchor does not cover cannot take back an `execution_started` the anchor
+/// does cover: Guard marks a start only at a start-up that finds it after the anchored record, and
+/// the anchor passes that start only by naming a record written after the marker.
+fn marker_counts(
+    marker_seq: u64,
+    named_seq: u64,
+    named_type: Option<RecordType>,
+    anchored_seq: Option<u64>,
+) -> bool {
+    let Some(ty) = named_type else {
+        return false;
+    };
+    if named_seq >= marker_seq || !ty.is_anchored() {
+        return false;
+    }
+    let covered_start = ty == RecordType::ExecutionStarted
+        && anchored_seq.is_some_and(|a| named_seq <= a && a < marker_seq);
+    !covered_start
+}
+
+fn type_at(records: &[Record], by_seq: &HashMap<u64, usize>, seq: u64) -> Option<RecordType> {
+    by_seq.get(&seq).and_then(|i| records.get(*i)).map(|r| r.ty)
+}
+
 pub fn check_records(records: &[Record], anchor: Option<&AnchorHead>) -> Report {
     let mut c = Checker::new(records, anchor);
     for r in records {
@@ -103,6 +129,8 @@ enum FreezeEvent {
 struct Checker<'a> {
     records: &'a [Record],
     by_seq: HashMap<u64, usize>,
+    /// The sequence number the anchor names, when one was given.
+    anchored_seq: Option<u64>,
     void: BTreeSet<u64>,
     report: Report,
     prev: Option<&'a Record>,
@@ -121,13 +149,17 @@ struct Checker<'a> {
 impl<'a> Checker<'a> {
     fn new(records: &'a [Record], anchor: Option<&AnchorHead>) -> Checker<'a> {
         let mut by_seq = HashMap::new();
-        let mut void = BTreeSet::new();
         for (i, r) in records.iter().enumerate() {
             by_seq.entry(r.seq).or_insert(i);
+        }
+        let anchored_seq = anchor.map(|a| a.seq);
+        let mut void = BTreeSet::new();
+        for r in records {
             if r.ty == RecordType::Unconfirmed
                 && let Some(u) = wire::read::<wire::Unconfirmed>(&r.data)
                 && let Some(seq) = u.seq
                 && u.why.as_deref() != Some("anchor_missing_at_reset")
+                && marker_counts(r.seq, seq, type_at(records, &by_seq, seq), anchored_seq)
             {
                 void.insert(seq);
             }
@@ -141,6 +173,7 @@ impl<'a> Checker<'a> {
         Checker {
             records,
             by_seq,
+            anchored_seq,
             void,
             report: Report {
                 records: records.len(),
@@ -314,7 +347,14 @@ impl<'a> Checker<'a> {
             RecordType::Unconfirmed => {
                 // Void from here on (anchor_missing_at_reset); every other reason was known
                 // before the replay began.
-                if let Some(seq) = wire::read::<wire::Unconfirmed>(&r.data).and_then(|u| u.seq) {
+                if let Some(seq) = wire::read::<wire::Unconfirmed>(&r.data).and_then(|u| u.seq)
+                    && marker_counts(
+                        r.seq,
+                        seq,
+                        type_at(self.records, &self.by_seq, seq),
+                        self.anchored_seq,
+                    )
+                {
                     self.void.insert(seq);
                 }
             }
@@ -1110,8 +1150,8 @@ impl<'a> Checker<'a> {
 
     /// Replay the debits of a start. A confirmed start is replayed with the capacity and refill its
     /// record gives, and its `level_before` must be the replayed level. A void start takes one token
-    /// from each bucket it names by the numbers of the policy in force: what its own record claims
-    /// is not read, and no level is raised by it (SECURITY.md section 5.6).
+    /// from each bucket it names, from the level as it stands and without a refill: what its own
+    /// record claims is not read, and no level is raised by it (SECURITY.md section 5.6).
     fn debit(&mut self, r: &Record, x: &wire::ExecutionStarted, void: bool) {
         let now = r.ts;
         for d in x.debits.iter().flatten() {
@@ -1119,29 +1159,37 @@ impl<'a> Checker<'a> {
                 continue;
             };
             if void {
-                match self.policy.as_ref().map(|p| p.bucket(id)) {
-                    Some(Lookup::Known(cfg)) => {
-                        if let Some(level) = self
-                            .buckets
-                            .get(id)
-                            .copied()
-                            .unwrap_or_else(|| Some(Bucket::full(cfg, now)))
-                        {
-                            let b = level.at(cfg, now);
+                // A level the replay holds loses one token, and its refill clock starts again
+                // at this record. Nothing is refilled first: the interval would be the
+                // policy's, and the policy record is not one the anchor covers.
+                match self.buckets.get(id).copied() {
+                    Some(Some(b)) => {
+                        self.buckets.insert(
+                            id.to_string(),
+                            Some(Bucket {
+                                level: (b.level - 1).max(0),
+                                last: b.last.max(now),
+                            }),
+                        );
+                    }
+                    // A level that could not be followed stays unknown.
+                    Some(None) => {}
+                    // Never debited: capacity less one, if the policy in force knows the bucket.
+                    None => match self.policy.as_ref().map(|p| p.bucket(id)) {
+                        Some(Lookup::Known(cfg)) => {
                             self.buckets.insert(
                                 id.to_string(),
                                 Some(Bucket {
-                                    level: (b.level - 1).max(0),
-                                    last: b.last,
+                                    level: (cfg.capacity.max(0) - 1).max(0),
+                                    last: now,
                                 }),
                             );
                         }
-                    }
-                    // A bucket the policy does not know, or no policy yet: nothing is taken.
-                    Some(Lookup::Absent) | None => {}
-                    Some(Lookup::Unreadable) => {
-                        self.buckets.insert(id.to_string(), None);
-                    }
+                        Some(Lookup::Absent) | None => {}
+                        Some(Lookup::Unreadable) => {
+                            self.buckets.insert(id.to_string(), None);
+                        }
+                    },
                 }
                 continue;
             }

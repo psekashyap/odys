@@ -312,6 +312,66 @@ async fn a_crash_before_the_anchor_write_leaves_a_void_start_and_conforms() {
     );
 }
 
+/// The same crash, forty minutes after a first restart: a refill of the target's bucket (one token
+/// each 30 minutes) was due when the void start was written. A void start takes a token from the
+/// level as it stood and refills nothing, in the kernel and in the checker alike: 31 minutes later
+/// the next restart records one token there (2 - 1 - 1 + 1), and the log conforms.
+#[tokio::test]
+async fn a_void_start_written_when_a_refill_was_due_conforms() {
+    let a = H::new().await;
+    let first = a.restart_web().await;
+    assert_status(&first, Status::Executed);
+    a.finish_window(&first.id, 2).await;
+    let head0 = a.head().expect("anchored");
+    a.advance(Dur::mins(40));
+    // The rollout of the first restart is over and the pods crash-loop again.
+    make_sick(&a.cluster, "web");
+    a.cluster
+        .st()
+        .fail_next(FakeOp::Execute, Fault::Slow(Duration::from_secs(1)));
+    let engine = a.engine.clone();
+    let req = a.req(&agent(), a.body(&agent(), "restart", "web", json!({})));
+    let _inflight = tokio::spawn(async move { engine.submit(req, None).await });
+    a.until("the second start", Duration::from_secs(3), |h| {
+        h.records()
+            .iter()
+            .filter(|r| r.ty == RecordType::ExecutionStarted)
+            .count()
+            == 2
+    })
+    .await;
+
+    let b = a
+        .crash_copy(Some(head0.clone()), sick_cluster(), Dur(0))
+        .await;
+    assert_eq!(b.executed(), 0);
+    b.advance(Dur::mins(31));
+    let r = b
+        .submit_as(&agent(), "restart", "web", json!({}), Some("after-crash"))
+        .await
+        .expect("submit")
+        .resource;
+    assert_status(&r, Status::Executed);
+    let third = wait_record_of(&b, RecordType::ExecutionStarted, Some(&r.id)).await;
+    let target_level = third.data["debits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| {
+            d["bucket"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("target:"))
+        })
+        .map(|d| d["level_before"].clone());
+    assert_eq!(target_level, Some(json!(1)), "{}", third.data);
+    b.finish_window(&r.id, 2).await;
+    let report = log_conforms(&b);
+    assert_eq!(
+        (report.actions, report.starts, report.void_starts),
+        (3, 3, 1)
+    );
+}
+
 #[tokio::test]
 async fn a_start_whose_anchor_write_fails_conforms() {
     let h = H::new().await;

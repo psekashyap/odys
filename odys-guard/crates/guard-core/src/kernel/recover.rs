@@ -121,6 +121,17 @@ impl Kernel {
                         plan.indeterminate.push(id.to_string());
                     } else {
                         plan.records.push(self.interrupted(id, "not_anchored", t));
+                        // A compensation whose start the anchor did not confirm was not sent, and
+                        // closing it closes its original: the worsened change is still in place
+                        // and a human must look.
+                        if let Some(o) = e
+                            .compensates
+                            .as_deref()
+                            .and_then(|o| self.state.actions.get(o))
+                            .filter(|o| o.step == Step::Compensating)
+                        {
+                            plan.unresolved_worsened.push(o.id.clone());
+                        }
                     }
                 }
                 Step::Verifying => {
