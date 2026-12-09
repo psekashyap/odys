@@ -1,0 +1,236 @@
+# ODYS Guard CI (docs/DESIGN.md sections 12.1, 14 and 16.1). Runs on every push and pull request.
+#
+# * fmt, clippy (-D warnings), test, cargo audit, cargo deny check: the Rust gates.
+# * chart: helm lint and render, and the plain admission manifest must equal what the chart renders.
+# * tlc: formal/check.sh (TLC on the kernel model with every configuration it names, the 42 mutants, the
+#   traceability check) with tla2tools.jar of the TLA+ tools release v1.7.4, downloaded and checked against
+#   its SHA-256, on the runner's Java 21.
+# * e2e: a kind cluster on Kubernetes v1.37.0 only (kindest/node:v1.37.0), built and installed with the
+#   scripts in tests/e2e/scripts, then the end-to-end and red-team tests. The safety scorecard and Guard's
+#   audit log are uploaded as artifacts.
+# * image-arm64: the image on a native arm64 runner. Best effort in v0.1 (continue-on-error): if it is not
+#   green by release, arm64 is cut (DESIGN.md section 14).
+#
+# Read-only: `permissions: contents: read`, no secrets, no registry push, no pull_request_target. Actions
+# are pinned by commit SHA; the tag each SHA was resolved from is in the comment beside it.
+name: ODYS Guard
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  KIND_VERSION: v0.33.0
+  KIND_NODE_IMAGE: kindest/node:v1.37.0
+  KUBECTL_VERSION: v1.37.0
+  HELM_VERSION: v3.19.0
+
+jobs:
+  fmt:
+    name: cargo fmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: cargo clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  test:
+    name: cargo test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+      # The end-to-end tests skip themselves without GUARD_E2E=1; they run in the e2e job.
+      - run: cargo test --locked --workspace
+
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: Cargo.toml
+          arguments: --locked
+          command: check
+          # The action's image carries an older toolchain; use the project's (DESIGN.md section 14).
+          rust-version: "1.97.0"
+
+  chart:
+    name: helm chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: helm lint
+        run: helm lint --strict --kube-version 1.37.0 deploy/helm/odys-guard
+      - name: helm template (defaults, and enforcing with an allowed namespace)
+        run: |
+          helm template odys-guard deploy/helm/odys-guard -n odys-guard --kube-version 1.37.0 > /dev/null
+          helm template odys-guard deploy/helm/odys-guard -n odys-guard --kube-version 1.37.0 \
+            --set 'policy.namespaces.allow={shop}' --set 'admission.validationActions={Deny}' > /dev/null
+      - name: The plain admission manifests match the chart
+        run: |
+          deploy/admission/generate.sh
+          git diff --exit-code -- deploy/admission/
+          test -z "$(git status --porcelain -- deploy/admission/)"
+
+  tlc:
+    name: TLC (formal model, mutants, traceability)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # TLA+ tools release v1.7.4 (TLC 2.19); formal/README.md records the version and digest.
+      TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tla2tools.jar, checked against its SHA-256
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+      - name: formal/check.sh
+        # Java 21 from the runner image (JAVA_HOME_21_X64), not the image's default Java.
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          java -version
+          TLA2TOOLS_JAR="$RUNNER_TEMP/tla2tools.jar" formal/check.sh
+
+  e2e:
+    name: kind end-to-end (Kubernetes v1.37)
+    needs: [test, chart]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CLUSTER_NAME: guard
+      GUARD_IMAGE: odys-guard:e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: End-to-end and red-team tests
+        # One step: e2e-up.sh starts the port-forwards the tests use (cluster, image, workloads, Guard,
+        # tokens, tests/e2e/out/e2e.env); --no-fail-fast so both suites always run.
+        run: |
+          cargo build --locked -p guard
+          tests/e2e/scripts/e2e-up.sh
+          set -a
+          . tests/e2e/out/e2e.env
+          set +a
+          cargo test --locked -p guard-e2e --no-fail-fast -- --test-threads=1
+      - name: Collect the audit log and logs
+        if: always()
+        run: tests/e2e/scripts/collect.sh
+      - name: guard-kube against the real API server
+        # Each test works in its own namespace with its own ServiceAccounts (crates/guard-kube/tests/kind.rs).
+        # Guard is uninstalled first: its enforcing guard-nodes policy would refuse the node test's cordons.
+        if: always()
+        env:
+          GUARD_KIND_TESTS: "1"
+          GUARD_KIND_CONTEXT: kind-guard
+        run: |
+          tests/e2e/scripts/down.sh
+          cargo test --locked -p guard-kube --test kind -- --test-threads=4
+      - name: The chart's RBAC equals the start-up self-check's
+        if: always()
+        run: cargo test --locked -p guard-server --test chart_rbac
+      - name: Upload the safety scorecard
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safety-scorecard
+          path: docs/SAFETY-SCORECARD.md
+          if-no-files-found: error
+      - name: Upload the audit log and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-audit-log
+          path: tests/e2e/out/collected/
+          if-no-files-found: error
+
+  image-arm64:
+    name: image (arm64, best effort)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image natively for arm64
+        run: docker build --platform linux/arm64 -t odys-guard:arm64 .
+      - name: The binary starts
+        run: docker run --rm --platform linux/arm64 odys-guard:arm64 --version
