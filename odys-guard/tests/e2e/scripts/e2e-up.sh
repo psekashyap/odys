@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Everything the kind end-to-end and red-team suites need, in order (fixtures/README.md):
-# cluster, image, workloads (before the admission policy enforces), tokens, install, port-forwards,
-# and tests/e2e/out/e2e.env with the GUARD_* settings. SKIP_BUILD=1 reuses an existing image.
+# cluster, a previous install removed (so a used cluster can run the suites again), image, workloads
+# (before the admission policy enforces), tokens, install, port-forwards, and tests/e2e/out/e2e.env
+# with the GUARD_* settings. SKIP_BUILD=1 reuses an existing image.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${here}/lib.sh"
 need kind kubectl helm docker
 
 cluster_exists || "${here}/kind-up.sh"
+# Guard is installed from zero on every run: a previous release keeps its audit volume, and the budgets,
+# blast-radius windows (blast_radius.window: 1h) and cooldowns it records would refuse a rerun's actions.
+# down.sh removes the release, its namespace (with the audit PVC and the anchor) and the demo namespace;
+# it does nothing when nothing is installed. The workloads in guard-e2e stay (reset below).
+"${here}/down.sh"
 "${here}/build-load.sh"
 
 if ! docker image inspect busybox:1.37 >/dev/null 2>&1; then
