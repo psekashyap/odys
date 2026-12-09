@@ -177,7 +177,7 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
 | Executed application remediation | **None from `odys run`; 0 of 14 scenarios verified** | [remediation capability](docs/SCENARIOS.md#remediation-capability) |
 | macOS | **Not verified.** The `odys` entry point and the local cluster commands avoid Linux-only tools; the demonstration has not been tried there | [docs/QUICKSTART.md](docs/QUICKSTART.md#installing-the-prerequisites) |
-| Worlds up to 200 services | Implemented, admitted on modelled usage; not run | [docs/SCALE.md](docs/SCALE.md) |
+| Worlds up to 200 services | Admitted on modelled usage; largest operated live: 55 services healthy, 33 services with a fault and an executed restart (24-vCPU host, 2026-12-09); large-dense refused by the traffic ceiling | [docs/SCALE.md](docs/SCALE.md#measured-2026-12-09-one-24-vcpu--96-gib-host) |
 | Windows, hosted Mission Control | Unsupported | |
 
 ## What is automated
@@ -354,7 +354,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 - **Local environment.** Not verified on a real container runtime. The worlds are not a laptop workload: the
   smallest needs about 7.5 CPUs and 11 GiB ([installing](docs/QUICKSTART.md#installing-the-prerequisites)).
 - **Worlds.** Linux only, one world per cluster at a time. Profiles up to 200 services are admitted on modelled usage
-  ([SCALE.md](docs/SCALE.md)); no world larger than the small regimes has run on a real cluster.
+  ([SCALE.md](docs/SCALE.md)); the largest run live is 55 services.
 - **Models.** The model artifacts are private, so the public code abstains. No detection rate or accuracy is claimed
   for any model or for the Brain.
 - **Evaluation.** No episode is a qualified scientific sample: the qualification protocol is proposed, not adopted.

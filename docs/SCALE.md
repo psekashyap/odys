@@ -1,8 +1,8 @@
 # Scale: worlds up to 200 services on one 32-vCPU host
 
 ODYS generates worlds in four regimes and runs each on a kind cluster it created and owns. This page states what a world
-requests, what admission asks for, and the caps of a 32-vCPU host. None of these profiles has run on the current tree
-yet: the live run on a real VM is still to do ([QUICKSTART.md](QUICKSTART.md#verification-still-to-do)).
+requests, what admission asks for, and the caps of a 32-vCPU host. small-dense (38 services) and medium (55
+services) have run live on a 24-vCPU host; large-dense was refused there ([Measured](#measured-2026-12-09-one-24-vcpu--96-gib-host)).
 
 `./odys run --profile` takes `small-sparse` (the default), `medium` (the medium-mixed envelope), `large-sparse` (judged
 on the large-dense envelope; it has none of its own) and `large-dense` (`factory/planner.py` `RUN_PROFILES`). The
@@ -146,10 +146,53 @@ medium-mixed and large-dense, and admission unchanged at 7.50, 8.01, 11.50 and 2
   75 s for the whole plane. That is about twice the estimated 200-service read: 1.33 M samples, about 100 MB on the wire.
 - BrainView has no fixed count bound.
 
+## Measured: 2026-12-09, one 24-vCPU / 96 GiB host
+
+A capacity sweep on a 24-vCPU, 96 GiB E2 VM (memory balloon empty throughout), build `dacea2350bba`, cluster
+`./odys up --cpus 20 --memory-gib 72 --max-pods 250` (two workers of 9.47 CPUs and 34.97 GiB each). No ceiling was
+raised and no host floor lowered. Deploy-only worlds (`./odys run healthy --profile P`):
+
+| Profile | World | Admitted | Time to ready | Worker CPU (median / p95) | Worker memory (max) | Pods (max) | Brain tick (median / max) | Telemetry |
+|---|---|---|---|---|---|---|---|---|
+| small-dense | hc-1.6, 38 services | yes (5 keys skipped first) | 122 s | 2.6 / 2.8 cores | 3.0 GiB | 40 | 25 s / 142 s | view 19.4 MiB, live lane 917 MiB, archive 29 MiB |
+| medium | hc-1.62, 55 services | yes (5 keys skipped first) | 417 s | 3.2 / 3.6 cores | 3.0 GiB | 57 | 30 s / 236 s | view 26.2 MiB, live lane 1,241 MiB, archive 23 MiB |
+| large-dense | none | **no** | - | - | - | - | - | - |
+
+Both admitted worlds ran VALID_EPISODE with cleanup CLEAN and no guard tick in breach (minimum host memory available
+85 GiB; peak internal traffic 44 and 64 rps against the guard ceiling of 300). large-dense was refused
+`STREAM_NO_ELIGIBLE_IN_BATCHES`: 1,022 keys judged, 0 eligible, all release-deterministic (972 traffic projection
+ceiling: projected internal HTTP peaks of 168 to 181 rps exceed 50% of the ceiling of 300; 50 queue progress). The host
+gate itself would have admitted up to 68 services at that moment. On this host the binding limit is the guard's
+traffic ceiling, not CPU, memory or pods.
+
+Notes:
+
+- The read-only ladder (`factory/cli.py ... scale`, 16 keys per regime) found only small_sparse worlds that fit
+  (largest 21 services); the run planner judges up to 1,024 keys and found the 38- and 55-service worlds.
+- Brain tick time is the wall time of one live investigation over the 5 s view (`OBSERVATION.json`); worker CPU and
+  memory are `docker stats` of the two worker node containers, summed, every 30 s within the episode window.
+- Mission Control could not open either campaign: `odysrec` refuses a records directory above 20,000 files
+  (`MaxRecordFiles`), and these campaigns stage 31,074 (38 services) and 40,045 (55 services) run records. Campaigns of
+  21 to 26 services stage 18,000 to 23,000. No topology screenshot was taken; the limit was not raised.
+
+One fault episode on the largest regime that admitted one: `./odys run service-errors --profile medium` was refused
+`STREAM_NO_ELIGIBLE_IN_BATCHES` (1,024 medium_mixed F03 keys judged, 0 eligible: 467 traffic projection ceiling, 236
+not generated because the trace sink cannot retain the amplified requests, 204 load profile, 116 queue progress, 1 front
+door ceiling). `--profile small-dense` admitted f03.297, 33 services (296 keys refused first), episode
+`ep-ba7d66ecf2a323ebccc3`: VALID_EPISODE, cleanup CLEAN, ready in 401 s, guard 114 ticks with none in breach, worker CPU
+3.9 / 5.4 cores, Brain tick 24.5 s median / 68 s max. Detection in 93 s, root cause svc-000 correct, the LOW
+`rollout_restart` of svc-000 executed under governed authority and SUCCEEDED. Recovery was not credited: the live
+evaluation is INCONCLUSIVE because only 7 of the 12 buckets of the 180 s window after the action were measured on the
+sealed plane (the Factory scorecard records RECOVERY_VERIFIED for the replacement).
+
+The largest world operated live on this host: 55 services healthy (medium), 33 services with a fault and an executed
+restart (small-dense).
+
 ## Not covered here
 
 - The world judge (`arena/cmd/world-judge`) keeps its pilot deployment contract (12,000m, 48,128 MiB, 165 pods).
   Whether that limits planning of the larger profiles has not been checked on a run.
 - `host_capacity.max_services` probes 1 to 512 services (`MAX_SERVICES_SEARCH`).
 - Mission Control lays out graphs above 60 nodes by clustering, and its record navigator pages at 400.
-- The modelled usage of small-dense, medium-mixed and large-dense waits for live evidence of those regimes.
+- The modelled usage of large-sparse and large-dense waits for live evidence of those regimes; small-dense and
+  medium-mixed have measured runs above.
