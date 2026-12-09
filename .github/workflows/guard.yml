@@ -165,10 +165,17 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" "$TLA2TOOLS_URL"
           echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
       - name: formal/check.sh
-        # Java 21 from the runner image (JAVA_HOME_21_X64), not the image's default Java.
+        # Java 21 from the runner image (JAVA_HOME_21_X64), not the image's default Java; the job
+        # fails if the image no longer has it, instead of running on another Java.
         run: |
+          : "${JAVA_HOME_21_X64:?the runner image has no JAVA_HOME_21_X64}"
           export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
-          java -version
+          java_version="$(java -version 2>&1)"
+          echo "$java_version"
+          case "$java_version" in
+            *' version "21'[.\"]*) ;;
+            *) echo "::error::expected Java 21 from JAVA_HOME_21_X64"; exit 1 ;;
+          esac
           TLA2TOOLS_JAR="$RUNNER_TEMP/tla2tools.jar" formal/check.sh
 
   e2e:
