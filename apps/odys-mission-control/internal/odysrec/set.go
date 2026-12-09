@@ -91,6 +91,11 @@ type Options struct {
 // ~600 MiB heap and ~1.4 GB RSS per server, the 250 000 bound to ~1.5 GiB
 // heap and ~3.5 GB RSS per server (both servers load the set).
 //
+// Live `odys ui up` (both servers loading at once, RSS after the topology
+// rendered): 31 009 records 478/436 MB (brain/eval), 39 985 613/574 MB,
+// 66 119 (84 services, campaign-20261209T051000Z) 977/896 MB, the eval
+// server listening 18 s, 19 s and 36 s after its start.
+//
 // MaxGovernanceFiles keeps the earlier bound for governance verdicts (a
 // handful per episode).
 const (
