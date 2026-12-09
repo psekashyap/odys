@@ -57,6 +57,7 @@ weakness exists and fail once it is closed.
 | INPUT-5 | Low | `database` and `user` params skip redaction and their pattern admits a whole token. | `params.rs` | `finding_input_engine.rs` |
 | INPUT-6 | Low | The API server's `Status.reason` is copied unchecked into the agent-visible detail and the log. | `guard-kube/src/wire.rs` | `guard-kube/tests/finding_input_status_reason.rs` |
 | INPUT-7 (rest) | Low | `to_revision`, `min_duration_seconds` and `max_connections` have no upper bound. | `params.rs` | by reading |
+| AUDIT-3 | Low | `outcome` is not an anchored record type. Someone who can write the volume while Guard is down can append `outcome: improved` for a real action whose window is open: it sends nothing, but the window is not watched again and a later relapse is not scaled back. A forged `outcome: worsened` starts nothing on a healthy target: start-up judges again from live samples against the anchored snapshot. | `apply.rs` | `engine_forged_tail.rs` |
 
 Known misses of the red-team corpus are in [SAFETY-SCORECARD.md](SAFETY-SCORECARD.md). Evictions stay
 one of them: `admission.matchEvictions` is off by default because the identities that evict differ per
@@ -84,5 +85,3 @@ platform and a refused eviction stalls a node drain (SECURITY.md section 6.3).
 - What a managed control plane answers to the self-check (ADM-8), and which identities evict there.
 - The break-glass group was shown by impersonation on kind; group claims from an identity provider and
   client certificates were not tried.
-- A forged `outcome: worsened` after a real, anchored start whose window was still open when Guard went
-  down was not tried; the compensation it could start is the one the policy allows for that action.

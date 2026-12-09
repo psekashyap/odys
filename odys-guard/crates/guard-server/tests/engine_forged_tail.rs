@@ -379,3 +379,96 @@ async fn a_forged_unanchored_start_does_not_refill_an_exhausted_budget() {
     assert_eq!(h.executed(), 1);
     h.verify().await;
 }
+
+// -------------------------------------------------------------------------------------------------
+// A forged outcome for a real, anchored action whose window was open when Guard went down
+// -------------------------------------------------------------------------------------------------
+
+/// A healthy `app` of 2 replicas, scaled to 3 by a real request: the start is anchored and the change
+/// was sent; the window is still open.
+async fn real_scale_in_its_window() -> (H, String) {
+    let c = sick_cluster();
+    c.st().add_deployment(NS, "app", 2);
+    let h = H::on(c, POLICY).await;
+    let r = h.submit("scale", "app", json!({"replicas": 3})).await;
+    assert_status(&r, Status::Executed);
+    assert_eq!(h.executed(), 1);
+    (h, r.id)
+}
+
+fn forged_outcome(id: &str, ts: UnixMillis, verdict: &str, before: Value) -> RecordBody {
+    RecordBody::new(
+        RecordType::Outcome,
+        ts,
+        serde_json::to_value(p::Outcome {
+            verdict: verdict.into(),
+            before,
+            after: None,
+            window_ends_at: ts,
+            samples: 2,
+            why: None,
+        })
+        .unwrap(),
+    )
+    .with_action(id)
+}
+
+/// The forged record says `worsened`, with a `before` snapshot better than anything the target ever
+/// was. Start-up judges the action again from live samples against the snapshot in the ANCHORED
+/// `execution_started`, not the one in the outcome record: the target is healthy, so nothing is sent.
+#[tokio::test]
+async fn a_forged_worsened_outcome_for_a_real_healthy_action_is_not_compensated() {
+    let (h, id) = real_scale_in_its_window().await;
+    let h = while_down(h, |dir| {
+        let ts = last_ts(dir);
+        let better = json!({"desired": 50, "ready": 50, "crashlooping": 0, "oom_killed": 0});
+        forge(dir, forged_outcome(&id, ts, "worsened", better));
+    })
+    .await;
+    assert_eq!(h.engine.ready(), Ok(()));
+    h.until("the alert", Duration::from_secs(5), |h| {
+        h.notes
+            .kinds()
+            .contains(&"alert:compensation_blocked".to_string())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        executed_mutations(&h).len(),
+        1,
+        "only the real scale was sent: {:?}",
+        executed_mutations(&h)
+    );
+    assert_eq!(h.cluster.st().deployment(NS, "app").unwrap().replicas, 3);
+}
+
+/// OPEN (AUDIT-3, Low; docs/SECURITY-REVIEW.md): `outcome` is not an anchored record type, so a forged
+/// `outcome: improved` appended while Guard is down is believed. It sends nothing, but it closes the
+/// real action: its window is not watched again, and a target that then gets worse is not scaled
+/// back. This test passes while that holds; turn it around when outcomes after the anchor are judged
+/// again.
+#[tokio::test]
+async fn finding_a_forged_improved_outcome_ends_the_watch_of_a_real_action() {
+    let (h, id) = real_scale_in_its_window().await;
+    let h = while_down(h, |dir| {
+        let ts = last_ts(dir);
+        let before = json!({"desired": 2, "ready": 2, "crashlooping": 0, "oom_killed": 0});
+        forge(dir, forged_outcome(&id, ts, "improved", before));
+    })
+    .await;
+    assert_eq!(h.engine.ready(), Ok(()));
+    let v = h.get(&id).await;
+    assert_eq!(
+        verdict(&v),
+        Some(guard_core::resource::VerdictView::Improved),
+        "{v:?}"
+    );
+    // The rollout stalls inside what was the real window: nobody is watching.
+    h.cluster
+        .st()
+        .apply_health(NS, "app", guard_kube::fake::HealthChange::Stalled);
+    let before = h.samples(NS, "app");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(h.samples(NS, "app"), before, "the window is not watched");
+    assert_eq!(executed_mutations(&h).len(), 1, "no compensation");
+}
