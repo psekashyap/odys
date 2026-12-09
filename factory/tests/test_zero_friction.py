@@ -283,20 +283,69 @@ class Planner(Base):
                                'too close to the 3.0 rps guard ceiling', 'does not fit this host')):
             self.assertIn(rx, w)
 
-    def test_a_fault_target_carries_enough_traffic_for_the_recovery_buckets(self):
+    def test_a_fault_target_below_the_floor_is_lifted_to_it(self):
         """f03.297 (ep-ba7d66ecf2a323ebccc3): svc-000 carried 0.30 rps, 4.5 requests per 15 s evaluator bucket, and its
-        credited-recovery window measured 7 of 12 buckets. A target below MIN_TARGET_RPS (5 per 15 s) is refused."""
+        credited-recovery window measured 7 of 12 buckets. A target below MIN_TARGET_RPS (5 per 15 s) is not refused: the
+        world is regenerated at the next load-profile tier (every path x2 / x3) and judged again under every rule."""
         from factory import baseline_observer as bo
         self.assertGreaterEqual(pl.MIN_TARGET_RPS, bo.MIN_REQ / bo.BUCKET_S)
+        self.assertEqual(pl.LOAD_PROFILE_TIERS, ('HEALTHY_LOW', 'HEALTHY_NORMAL', 'HEALTHY_HIGH'))
         self.calibrate()
-        thin = world(8181500185381580186, services=20, rps=306, facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=0.306)])
-        ok, why, _ = pl.judge_candidate('F03', thin, self.policy, self.store, host(60.0))
+        permille = {'HEALTHY_LOW': 250, 'HEALTHY_NORMAL': 500, 'HEALTHY_HIGH': 750}
+
+        def tiered(seed, base_milli, http_per_request=30.5):
+            """factory-plan at the block's tier: the load profile and every path rate scale with the tier's per-mille."""
+            def gen(exe, block, seeds, wd):
+                k = permille[block.get('load_profile', 'HEALTHY_LOW')] / 250.0
+                return {seed: world(seed, services=20, rps=round(base_milli * k), http_per_request=http_per_request,
+                                    facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=base_milli * k / 1000.0)])}
+            return gen
+        low = tiered(8181500185381580186, 160)({}, {'load_profile': 'HEALTHY_LOW'}, [], '')[8181500185381580186]
+        ok, why, _ = pl.judge_candidate('F03', low, self.policy, self.store, host(60.0))
         self.assertFalse(ok)
-        self.assertIn('svc-000: carries 0.306 rps at the executed rate, below the 0.34 rps', why)
+        self.assertIn('svc-000: carries 0.160 rps at the executed rate, below the target floor', why)
+        # lifted: LOW 0.16 -> NORMAL 0.32 (still below) -> HIGH 0.48 rps, inside every ceiling and the host
+        gen = tiered(8181500185381580186, 160)
+        ok, why, choice, rec = pl.floor_lift(
+            lambda rc, blk: pl.judge_candidate('F03', rc, self.policy, self.store, host(60.0)) + (rc,),
+            low, 8181500185381580186, {'load_profile': 'HEALTHY_LOW'},
+            lambda blk, sd: gen('exe', blk, [sd], '')[sd])
+        self.assertTrue(ok, why)
+        self.assertEqual(choice['load_profile'], 'HEALTHY_HIGH')
+        self.assertGreaterEqual(choice['fact']['expected_rps'] * choice['front_door_rps'] / (rec['load_profile']['target_milli_rps'] / 1000.0),
+                                pl.MIN_TARGET_RPS)
+        self.assertIn('lifted HEALTHY_LOW -> HEALTHY_HIGH', why)
+        # through select: the selection carries the tier, and the inputs generate the lifted world
+        sel = pl.select('F03', 'exe', {'load_profile': 'HEALTHY_LOW', 'regime': 'small_sparse'}, self.policy, self.store,
+                        'uid-1', self.root, host=host(60.0), n=1,
+                        planner_fn=lambda exe, blk, seeds, wd: {s: tiered(s, 200)(exe, blk, [s], wd)[s] for s in seeds})
+        self.assertEqual(sel['choice']['load_profile'], 'HEALTHY_NORMAL', '0.20 -> 0.40 rps at the first tier')
+        self.assertEqual(sel['choice']['front_door_rps'], 0.4)
+        # a target at the floor is not lifted
         ok, why, choice = pl.judge_candidate('F03', world(5, services=20, rps=440, facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=0.44)]),
                                              self.policy, self.store, host(60.0))
         self.assertTrue(ok, why)
-        self.assertEqual(choice['fact']['service'], 'svc-000')
+        self.assertNotIn('load_profile', choice)
+
+    def test_a_lift_that_would_breach_a_guard_ceiling_is_refused(self):
+        self.calibrate()
+        permille = {'HEALTHY_LOW': 250, 'HEALTHY_NORMAL': 500, 'HEALTHY_HIGH': 750}
+
+        def gen(blk, sd):
+            k = permille[blk.get('load_profile', 'HEALTHY_LOW')] / 250.0
+            # amplification 75: 0.30 rps is inside the 2/3 cumulative screen (31 500 of 80 000), 0.60 rps is not (63 000 x
+            # 1.6 peak = 72 rps internal is fine, but 0.60 x 75 x 1400 = 63 000 cumulative and 228 060 spans > 213 333)
+            return world(sd, services=20, rps=round(300 * k), http_per_request=75.0,
+                         facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=0.15 * k)])
+        low = gen({'load_profile': 'HEALTHY_LOW'}, 7)
+        ok, why, choice, _ = pl.floor_lift(
+            lambda rc, blk: pl.judge_candidate('F03', rc, self.policy, self.store, host(60.0)) + (rc,),
+            low, 7, {'load_profile': 'HEALTHY_LOW'}, gen)
+        self.assertFalse(ok)
+        self.assertIsNone(choice)
+        self.assertIn('a target is below the target floor at HEALTHY_LOW and the lifted plan is refused', why)
+        self.assertIn('HEALTHY_NORMAL: its projected trace volume', why)
+        self.assertIn('exceeds 67% of the guard ceiling 320000', why)
 
     def test_front_door_is_the_executed_episode_rate(self):
         """The rate the executor drives. A bare single fault (E2 v0) runs as the FactoryFaultVersion backstop overlay of its
@@ -359,6 +408,12 @@ class Planner(Base):
         self.assertEqual(t['episode']['world']['seed'], 77)
         self.assertEqual(out['min_running_containers'], 14)
         self.assertEqual(common.read_json(out['spec'])['steps'][0]['params'], {'latency_ms': 400})
+        self.assertEqual(t['episode']['world'].get('load_profile'), None, 'the block\'s tier, untouched without a lift')
+        lifted = dict(sel, choice=dict(sel['choice'], load_profile='HEALTHY_NORMAL'))
+        out = pl.write_inputs(lifted, {'regime': 'small_sparse', 'seed': 0, 'load_profile': 'HEALTHY_LOW'}, self.e,
+                              os.path.join(self.root, 'in-lifted'))
+        self.assertEqual(common.read_json(out['targets'])['episode']['world']['load_profile'], 'HEALTHY_NORMAL',
+                         'the floor lift\'s tier is the generation input the executor regenerates the world from')
 
 
 class RuntimeControlAndAdmissionPreview(Base):

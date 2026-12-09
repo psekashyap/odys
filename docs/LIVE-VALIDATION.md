@@ -513,20 +513,24 @@ touched.
 
 ## Demo worlds under the 0.34 rps target floor (dry run, 2026-12-09; no live run)
 
-The planner (`b6b50034`, `75a8682f`) was dry-run on the validated world of each of the 14 scenarios: the latest VALID row
-above, regenerated from its run's world block, its recorded regime and its seed. All 14 regenerate the same world
-(`world_bundle_sha256` equal). Each was judged on two host profiles: 8 vCPU / 29.7 GiB available (e2-standard-8, measured)
-and 16 vCPU / 60 GiB available (e2-standard-16, the demo host, assumed).
+The floor lifts; it does not refuse. A fault target below 0.34 rps makes the planner regenerate the same seed at the next
+healthy load-profile tier, HEALTHY_LOW (25% of the safe peak), then NORMAL (50%), then HIGH (75%). Every path rate,
+the target's included, rises 2x or 3x, and the planner judges the world again under every guard ceiling, host admission
+and the load evidence and queue rules. It refuses only when no tier brings the target to the floor within them. The lift
+is a whole tier, not exactly 0.34 rps: a Factory episode drives its world's own load-profile plan, and arena-gate refuses
+per-path targeted load. Bucket size and credit rules are unchanged.
 
-- **8 vCPU:** all 14 are refused by the host gate, before the floor is reached. A balloon excursion like the recorded
-  29.0 GiB would take MemAvailable below the 4 GiB guard floor with any of these worlds (`host_capacity`, BALLOON_ABORT_RISK).
-- **16 vCPU:** 12 are admitted unchanged. The floor refuses two:
+The planner was dry-run on the validated world of each of the 14 scenarios: the latest VALID row above, regenerated from
+its run's world block, its recorded regime and its seed. All 14 regenerate the same world. On the 16-vCPU demo host
+(e2-standard-16, 60 GiB available assumed), 13 are admitted:
 
-| scenario | validated world | why it is refused now | demo world |
-|---|---|---|---|
-| object-store-latency (F09) | f09.7, seed 385776787403913369, 23 services | its target svc-014 carries 0.110 rps | **f09.10, seed 635065151719899861, 20 services**, target svc-001 at 0.85 rps (the nearest eligible key after f09.7 in campaign `odys-factory/41fff1b3/F09`; world `25b7ad4e7327…`) |
-| postgres-lock-contention (F04) | f04.39, seed 4240564539499639374, 24 services | its best target, svc-002, carries 0.191 rps | **none found** |
+- **Admitted as validated (12):** F01, F02, F03, F05, F06, F07, F08, DC-1v2, DC-2v2, IC-1, IC-2v2 and QW-1v2.
+- **F04 (f04.39, seed 4240564539499639374, 24 services):** admitted on its validated world, lifted to HEALTHY_NORMAL. Its
+  target svc-002 goes from 0.191 to 0.38 rps; the front door is 0.76 rps, 19,734 HTTP requests and 71,438 spans projected.
+- **F09 (f09.7, seed 385776787403913369, 23 services):** refused. Its target svc-014 reaches only 0.331 rps even at
+  HEALTHY_HIGH (0.110 at LOW). **Demo world: f09.10, seed 635065151719899861, 20 services.** Its target svc-001 carries
+  0.85 rps at HEALTHY_LOW, with no lift. It is the nearest eligible key after f09.7 in campaign `odys-factory/41fff1b3/F09`
+  (world `25b7ad4e7327…`): f09.8 fails the queue-progress rule, and f09.9's lift breaches the cumulative-HTTP screen.
 
-F04 searched 2,560 small_sparse keys after f04.39 and 512 keys each of small_dense and medium_mixed. In small_sparse keys
-1-1024, f04.39 was the only F04 world eligible even without the floor. The floor was not relaxed, so F04 has no demo world
-until its targets carry more traffic.
+On an 8-vCPU host (e2-standard-8) the host gate refuses all 14 before the floor is reached. A balloon excursion like the
+recorded 29.0 GiB would take MemAvailable below the 4 GiB guard floor with any of these worlds.

@@ -250,12 +250,16 @@ joined, there are no scrape gaps, and the plane covers the window. The cause is 
 bucket's error rate needs at least 5 requests (`baseline_observer.MIN_REQ`). svc-000 carried 0.30 rps, 4.5 requests per
 bucket, so the buckets alternated 5 and 4 and three measured buckets never fell in a row.
 
-This is not a platform defect. The owner chose a planner floor, and the bucket size and credit rules are unchanged:
-`planner.MIN_TARGET_RPS = 0.34` (at least `MIN_REQ / BUCKET_S`, 5 requests per 15 s bucket). A fault target that carries
-less at the executed rate is refused, so f03.297 would now be refused.
+This is not a platform defect. The owner chose a planner floor that lifts, and the bucket size and credit rules are
+unchanged. `planner.MIN_TARGET_RPS = 0.34` (at least `MIN_REQ / BUCKET_S`, 5 requests per 15 s bucket). A fault target
+that carries less at the executed rate gets its world regenerated at the next load-profile tier (`floor_lift`: LOW, then
+NORMAL, then HIGH), which is judged again under every ceiling and host admission. It is refused only when no tier lifts
+it within them. f03.297 would now run at HEALTHY_NORMAL, with its target at 0.61 rps.
 
-Re-checked on the same 64 keys per regime (on the sweep's host): F01 and F03 are unchanged (19 / 9 / 1 / 0). F04 loses
-its only world in small_dense (1 to 0) and in medium_mixed (1 to 0), and F09 drops from 8 to 7 in small_dense.
+When the floor only refused (before the lift), the same 64 keys per regime, judged on the sweep's host, gave: F01 and F03
+unchanged (19 / 9 / 1 / 0); F04 lost its only world in small_dense (1 to 0) and in medium_mixed (1 to 0); F09 dropped
+from 8 to 7 in small_dense. The validated worlds under the lift are in
+[LIVE-VALIDATION.md](LIVE-VALIDATION.md#demo-worlds-under-the-034-rps-target-floor-dry-run-2026-12-09-no-live-run).
 
 The 84-service world's target carried more traffic, and its recovery was measured and credited.
 

@@ -254,6 +254,15 @@ MIN_TARGET_OPS = 20                # V1 effect receipts need 10-20 affected oper
 # 5 / 4 and the credited-recovery window measured 7 of 12 (INCONCLUSIVE). A fault target must carry at least this rate at
 # the executed front door (owner decision 2026-12-09: a planner floor; bucket size and credit rules unchanged).
 MIN_TARGET_RPS = 0.34              # >= MIN_REQ / BUCKET_S = 0.333 rps
+# The floor LIFTS (owner decision 2026-12-09, second): a world whose fault target is below MIN_TARGET_RPS is regenerated
+# at the next healthy load-profile tier (HEALTHY_LOW 25% -> NORMAL 50% -> HIGH 75% of its safe peak: the plans arena-gate
+# executes, production healthyProfiles), which raises every path, the target's included, by 2x / 3x, and judged again
+# under every rule: the guard ceilings (ingress, internal, cumulative HTTP, traces), host admission, the load evidence
+# and queue rules. It is refused only when no tier lifts the target to the floor within them. The lift is the tier, not
+# an exact 0.34 rps: a Factory episode drives its world's own load-profile plan and no per-path targeted load
+# (arena-gate refuses targeted load outside V2 experiment options).
+LOAD_PROFILE_TIERS = ('HEALTHY_LOW', 'HEALTHY_NORMAL', 'HEALTHY_HIGH')
+FLOOR_REASON = 'below the target floor'
 # DC-1 v2 D-2 pre-sign baseline bound (tests: factory/tests/test_presign_cache_bound.py). B_pred = executed rps x HTTP per request
 # uses each cache-aside origin call's CONFIGURED miss fraction (worldgen request_amplification: factor 1 - hit_ratio); the
 # measured miss fraction is a random draw around it. Evidence (sealed baseline telemetry of 21 worlds, one single-caller
@@ -1407,8 +1416,8 @@ def _fact_problem(family, f, rec, rps, scale, lim):
             return '%s: only %.0f requests in the fault window at the executed rate (an effect needs %d)' % (f['service'], ops, MIN_TARGET_OPS)
         target_rps = float(f.get('expected_rps') or 0) * scale
         if target_rps < MIN_TARGET_RPS:
-            return ('%s: carries %.3f rps at the executed rate, below the %.2f rps the recovery evaluator needs (5 requests per '
-                    '15 s bucket)' % (f['service'], target_rps, MIN_TARGET_RPS))
+            return ('%s: carries %.3f rps at the executed rate, %s: the recovery evaluator needs %.2f rps (5 requests per '
+                    '15 s bucket)' % (f['service'], target_rps, FLOOR_REASON, MIN_TARGET_RPS))
     if family == 'F02':
         # the executor's gate (B x A x stress < internal ceiling) evaluated on the predicted baseline with the rule's
         # raise-only floors: a world that cannot pass it even at the floor is never offered
@@ -1481,6 +1490,7 @@ def judge_candidate(family, rec, policy, store_root, host, f02_route=None, deplo
             break
         problems.append(p)
     if f is None:
+        problems.sort(key=lambda w: FLOOR_REASON not in w)    # a target held only by the floor first: it can be lifted
         return False, 'no %s target passes the family rule (%s)' % (family, '; '.join(problems[:3])), None
     services = (rec.get('composition') or {}).get('services') or 0
     # select with a margin so the chosen world still fits when the preflight re-probes the host minutes later
@@ -1579,6 +1589,31 @@ def control_spec(family, choice):
             'offset_s': CONTROL_OFFSET_S if kind != 'NONE' else 0,
             'duration_s': CONTROL_SURGE_S if kind == 'TRAFFIC_SURGE' else 0,
             'multiplier': CONTROL_SURGE_MULTIPLIER if kind == 'TRAFFIC_SURGE' else 1}
+
+
+def floor_lift(judge_once, rec, seed, block, regen):
+    """(ok, why, choice, rec): judge_once(rec, block); when it refuses only because a fault target is below MIN_TARGET_RPS,
+    regenerate the seed at each higher LOAD_PROFILE_TIERS tier (regen(block, seed)) and judge that world under every rule
+    again. The first tier that passes is selected (choice['load_profile']); a tier that fails for any other reason (a guard
+    ceiling, host admission, the load evidence or queue rules) refuses with that reason; a target still below the floor at
+    the highest tier refuses."""
+    ok, why, choice, out = judge_once(rec, block)
+    if ok or FLOOR_REASON not in (why or ''):
+        return ok, why, choice, out
+    cur = block.get('load_profile') or LOAD_PROFILE_TIERS[0]
+    higher = LOAD_PROFILE_TIERS[LOAD_PROFILE_TIERS.index(cur) + 1:] if cur in LOAD_PROFILE_TIERS else ()
+    last = why
+    for tier in higher:
+        b2 = dict(block, load_profile=tier)
+        r2 = regen(b2, seed)
+        ok2, why2, ch2, out2 = judge_once(r2, b2)
+        if ok2:
+            return True, 'lifted %s -> %s (a target was %s at %s): %s' % (cur, tier, FLOOR_REASON, cur, why2), \
+                dict(ch2, load_profile=tier), out2
+        last = '%s: %s' % (tier, why2)
+        if FLOOR_REASON not in (why2 or ''):
+            break
+    return False, 'a target is %s at %s and the lifted plan is refused (%s)' % (FLOOR_REASON, cur, last), None, out
 
 
 def judge_control(family, rec, policy, store_root, host):
@@ -1702,6 +1737,10 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
     def judge(rec, seed, r):
         if family in CONTROLS:
             return judge_control(family, rec, policy, store_root, host) + (rec,)
+        return floor_lift(lambda rc, blk: judge_once(rc, seed, blk), rec, seed, block,
+                          lambda blk, sd: planner_fn(exe, blk, [sd], workdir).get(sd, {'error': 'no planner output'}))
+
+    def judge_once(rec, seed, block):
         ok, why2, choice = judge_candidate(family, rec, policy, store_root, host, f02_route=route)
         if ok and choice.get('world_overrides'):
             # F04: the world lock_timeout is a generation input; regenerate with it and re-judge the overridden world
@@ -2155,7 +2194,8 @@ def select_compound(compound, exe, block, policy, store_root, cluster_uid, workd
     screen = f02_gate(store_root, cluster_uid) if COMPOUNDS[compound].get('gate') else None
 
     def judge(rec, seed, r):
-        return judge_compound(compound, rec, policy, store_root, host, screen) + (rec,)
+        return floor_lift(lambda rc, blk: judge_compound(compound, rc, policy, store_root, host, screen) + (rc,), rec, seed,
+                          r['block'], lambda blk, sd: planner_fn(exe, blk, [sd], r['wd']).get(sd, {'error': 'no planner output'}))
     rejected, basis = [], stream_basis(block, policy)
     with _select_lock(store_root, cid, bool(reserve)):
         r, idx, key, seed, rec, why, choice = _stream_pick(compound, cid, regimes, judge, planner_fn, exe, store_root, n, bool(reserve),
@@ -2350,6 +2390,8 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
         world['regime'] = selection['world_regime']    # the regime the selection judged (independent compounds)
     if c.get('world_overrides'):
         world['world_overrides'] = c['world_overrides']   # F04 bounded-lock lane: part of the generation input and bundle sha
+    if c.get('load_profile'):
+        world['load_profile'] = c['load_profile']         # the floor lift's tier: part of the generation input and bundle sha
     members = [(m, ch) for m, ch in zip(c['compound']['members'], c['members'])] if family in COMPOUNDS else [(family, c)]
     faults, tgts, steps = {}, {}, []
     for sid, (m, ch) in zip(('a', 'b'), members):
