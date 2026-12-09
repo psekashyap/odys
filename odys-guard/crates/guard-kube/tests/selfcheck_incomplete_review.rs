@@ -228,6 +228,7 @@ async fn an_incomplete_review_of_exactly_the_charts_rules_starts_with_a_warning(
             "{w}"
         );
         assert!(w.contains("extra grants there are not detected"), "{w}");
+        assert!(w.ends_with("was confirmed with an access review"), "{w}");
     }
 }
 
@@ -282,6 +283,15 @@ async fn an_incomplete_review_with_a_denied_access_review_refuses() {
         report.unexpected.is_empty() && report.forbidden_allowed.is_empty(),
         "{report:?}"
     );
+    // The warning does not claim a confirmation that failed.
+    assert_eq!(report.warnings.len(), 2, "{report:?}");
+    for w in &report.warnings {
+        assert!(!w.ends_with("was confirmed with an access review"), "{w}");
+        assert!(
+            w.contains("not every permission Guard needs was confirmed"),
+            "{w}"
+        );
+    }
 }
 
 /// The same denial with a complete review is refused too: the access reviews run on every cluster.

@@ -185,13 +185,20 @@ pub fn confirmations(spec: &RbacSpec, namespaces: &[String]) -> Vec<(Option<Stri
     out
 }
 
-/// The start-up warning for a rules review answered `incomplete` (ADM-8).
-pub fn incomplete_warning(namespace: &str) -> String {
+/// The start-up warning for a rules review answered `incomplete` (ADM-8). `confirmed`: every access
+/// review of [`confirmations`] was allowed; it is said only then.
+pub fn incomplete_warning(namespace: &str, confirmed: bool) -> String {
+    let tail = if confirmed {
+        "the listed rules were compared and every permission Guard needs was confirmed with an access \
+         review"
+    } else {
+        "the listed rules were compared; not every permission Guard needs was confirmed (see the \
+         access reviews reported)"
+    };
     format!(
         "in {namespace}: the rules review is incomplete (an authorizer in the chain, such as a \
          webhook, cannot list its rules): permissions granted by a webhook authorizer cannot be \
-         enumerated, so extra grants there are not detected; the listed rules were compared and every \
-         permission Guard needs was confirmed with an access review"
+         enumerated, so extra grants there are not detected; {tail}"
     )
 }
 

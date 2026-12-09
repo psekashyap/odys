@@ -1040,6 +1040,7 @@ impl KubeCluster {
 
         let mut namespaces = vec![guard_namespace.to_string()];
         namespaces.extend(allowed.iter().cloned());
+        let mut incomplete_in = Vec::new();
         for ns in &namespaces {
             match self.rules_review(ns).await {
                 Ok((rules, wild, incomplete)) => {
@@ -1047,7 +1048,7 @@ impl KubeCluster {
                     report.unexpected.extend(u);
                     report.missing.extend(m);
                     if incomplete {
-                        report.warnings.push(selfcheck::incomplete_warning(ns));
+                        incomplete_in.push(ns.clone());
                     }
                 }
                 Err(f) => report.unexpected.push(format!(
@@ -1086,8 +1087,13 @@ impl KubeCluster {
         }
         denied.sort();
         failed.sort();
+        let confirmed = denied.is_empty() && failed.is_empty();
         report.missing.extend(denied);
         report.unexpected.extend(failed);
+        report.warnings = incomplete_in
+            .iter()
+            .map(|ns| selfcheck::incomplete_warning(ns, confirmed))
+            .collect();
         report
     }
 }
