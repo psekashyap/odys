@@ -1369,8 +1369,21 @@ impl Engine {
         let (verdict, why) = guard_core::verdict::judge(&plan.before, samples, plan.desired_after);
         let after = samples.last().cloned().flatten();
         let now = self.now();
-        self.step(|k| vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), samples, now)])
+        // The ticker may have closed this window as unknown while the watcher was late: one execution
+        // has one outcome record, and a verdict that was not recorded is not announced.
+        let wrote = self
+            .step(|k| {
+                if k.awaits_outcome(id) {
+                    vec![k.observed(id, verdict, why.as_deref(), after.as_ref(), samples, now)]
+                } else {
+                    Vec::new()
+                }
+            })
             .await?;
+        if wrote.records.is_empty() {
+            tracing::warn!(action = %id, "the outcome window was closed before the watcher finished");
+            return Ok(());
+        }
         if verdict == Verdict::Worsened {
             self.shell
                 .counters

@@ -892,6 +892,15 @@ impl Kernel {
         )
     }
 
+    /// Whether `action_id` still waits for its `outcome` record. A watcher asks under the writer's lock
+    /// before it writes one: the ticker may have closed the window first.
+    pub fn awaits_outcome(&self, action_id: &str) -> bool {
+        self.state
+            .actions
+            .get(action_id)
+            .is_some_and(|e| e.step == Step::Verifying)
+    }
+
     /// Whether a `worsened` outcome of `action_id` calls for a compensation (inverse exists, compensate
     /// auto, not itself a compensation, none yet).
     pub fn wants_compensation(&self, action_id: &str) -> bool {
