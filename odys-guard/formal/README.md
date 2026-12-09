@@ -40,7 +40,7 @@ The jar is not in the repository.
 
 ```
 TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh            # about 4 minutes
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --medium   # the medium configuration alone
+TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --medium   # the medium configuration alone, 8 to 12 minutes
 TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --only stop cooldown-target
 odys-guard/formal/check.sh --trace                                         # traceability alone, no TLC
 ```
@@ -201,7 +201,7 @@ principal classes exclude, so that the self-approval rule is not hidden behind t
 | configuration | constants | states generated | distinct states | depth | time |
 |---|---|---|---|---|---|
 | `Fast` | Requesters {a1, x1}, Operators {x1}, Targets {t1, t2}; kinds: restart (auto), scale (approval, has a compensation), delete_pod (deny); MaxActions 2, MaxTime 3, MaxCrashes 1, MaxForged 1 of any type but a compensation request; ApprovalTTL 2, CooldownTarget 2, CooldownGlobal 1; every capacity 2, RefillInterval 2 | 5,338,555 | 2,043,219 | 27 | 69 s (69 to 92 s over four runs) |
-| `Medium` | as `Fast`, with MaxCrashes 2 and MaxForged 2 | 35,941,793 | 13,234,755 | 31 | 7 min 53 s |
+| `Medium` | as `Fast`, with MaxCrashes 2 and MaxForged 2 | 35,941,793 | 13,234,755 | 31 | 7 min 53 s, and 11 min 51 s in a second run while other jobs loaded the machine |
 | `BudgetAction` | Requesters {a1, a2}, no operator, Targets {t1, t2}; kinds: restart and scale, both auto, no compensation; MaxActions 2, MaxTime 1, MaxCrashes 1, MaxForged 1 (`execution_started`); no cooldown; CapAction 1, the other capacities 2; RefillInterval 2, so no refill inside the bounds | 420,349 | 161,260 | 19 | 6 to 12 s |
 | `BudgetTarget` | the same with CapTarget 1 and the others 2 | 436,265 | 165,752 | 18 | 7 to 14 s |
 | `BudgetRequester` | the same with CapRequester 1 and the others 2 | 420,349 | 161,260 | 19 | 7 to 12 s |
