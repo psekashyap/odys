@@ -183,8 +183,8 @@ CloseAct(st, i) ==
 Grantable(e, by, approve, hashOK) ==
     /\ by \in Operators                                        \* GUARD: approver-is-operator (decide, grantable)
     /\ by /= e.req                                             \* GUARD: no-self-approval (decide, grantable)
-    /\ e.step = "AwaitingApproval" /\ e.appr.state = "pending"
-    /\ now < e.appr.exp                                        \* GUARD: approval-expiry (decide, grantable)
+    /\ e.step = "AwaitingApproval" /\ e.appr.state = "pending" \* GUARD: decide-pending (decide, grantable)
+    /\ now < e.appr.exp                                       \* GUARD: approval-expiry (decide, grantable)
     /\ (approve => hashOK)                                     \* GUARD: approval-hash (decide, grantable)
 
 \* approval_decided, approved (r.by, r.ok: the hash shown is the action hash). A void grant grants nothing.
@@ -217,7 +217,8 @@ ApplyStarted(st, r, void, g) ==
                         !.appr.consumed = IF e.appr.state = "approved" THEN TRUE ELSE @,
                         !.exec = [has |-> TRUE,
                                   confirmed |-> ~void,                                   \* GUARD: unanchored-start-void
-                                  compensate |-> e.kind \in InverseKinds /\ ~isComp,     \* GUARD: comp-not-of-compensation (commit_compensation: compensate false)
+                                  compensate |-> /\ e.kind \in InverseKinds              \* GUARD: comp-inverse-kind (execution_started: compensate)
+                                                 /\ ~isComp,                             \* GUARD: comp-not-of-compensation (commit_compensation: compensate false)
                                   ganch |-> g]]
     IN [st EXCEPT !.bk = bk1, !.lastStart = ls1,
                   !.acts = [j \in Ids |-> IF j = r.a THEN e1
@@ -228,8 +229,8 @@ ApplyStarted(st, r, void, g) ==
 \* Nothing was sent for a void start: a result that claims more is not applied.
 ApplyResult(st, r) ==
     LET e == st.acts[r.a] IN
-    IF e.step /= "Executing" THEN st
-    ELSE IF r.ok /\ ~e.exec.confirmed THEN st                  \* GUARD: void-start-counts-nothing (apply.rs execution_result)
+    IF e.step /= "Executing" THEN st                           \* GUARD: result-step (apply.rs execution_result)
+    ELSE IF r.ok /\ ~e.exec.confirmed THEN st                 \* GUARD: void-start-counts-nothing (apply.rs execution_result)
     ELSE IF r.ok THEN [st EXCEPT !.acts[r.a].step = "Verifying"]
     ELSE CloseAct(st, r.a)
 
@@ -238,10 +239,10 @@ ApplyOutcome(st, r, g) ==
     LET e == st.acts[r.a]
         compensate == /\ r.ok                                  \* verdict worsened (see README: redundant behind comp-live-verdict)
                       /\ e.compOf = 0                          \* GUARD: comp-not-of-compensation (apply.rs outcome)
-                      /\ e.exec.compensate
+                      /\ e.exec.compensate                     \* GUARD: comp-inverse-kind (apply.rs outcome)
     IN
-    IF e.step /= "Verifying" THEN st
-    ELSE IF ~e.exec.confirmed THEN st                          \* GUARD: void-start-counts-nothing (apply.rs outcome)
+    IF e.step /= "Verifying" THEN st                           \* GUARD: outcome-step (apply.rs outcome)
+    ELSE IF ~e.exec.confirmed THEN st                         \* GUARD: void-start-counts-nothing (apply.rs outcome)
     ELSE IF compensate THEN [st EXCEPT !.acts[r.a].step = "Compensating", !.acts[r.a].vw = g /\ r.ok]
     ELSE CloseAct(st, r.a)
 
@@ -475,12 +476,16 @@ Finish ==
 (* Outcome and compensation (engine.rs watch, finish_watch, compensate,    *)
 (* rejudge_worsened; steps.rs wants_compensation, commit_compensation)     *)
 
-\* The watcher's verdict at the end of the window (w: worsened). It watches only a change that was sent.
+\* The watcher's verdict at the end of the window (w: worsened). It watches only a change that was sent. (That it
+\* watches an action that is being verified is which task acts, the watcher here and the re-judgement below, not
+\* a rule: the outcome record itself is applied only to an action that is being verified, `outcome-step`.)
 Observe(a, w) ==
-    LET e == k.acts[a] IN
+    LET e == k.acts[a]
+        s1 == Apply(k, [Rec("outcome", a) EXCEPT !.ok = w], FALSE, TRUE)
+    IN
     /\ Idle /\ e.step = "Verifying"
     /\ e.exec.confirmed                                        \* GUARD: void-start-counts-nothing (operator.rs outcome_plan, watch)
-    /\ k' = Apply(k, [Rec("outcome", a) EXCEPT !.ok = w], FALSE, TRUE)
+    /\ k' = IF w /\ s1.acts[a].step = "Compensating" THEN [s1 EXCEPT !.acts[a].vw = TRUE] ELSE s1
     /\ judged' = Norm(k', IF w THEN judged \cup {a} ELSE judged)
     /\ UNCHANGED Rest
 
@@ -532,6 +537,7 @@ CommitComp(c) ==
     /\ o \in judged                                            \* GUARD: comp-live-verdict (commit_compensation_path)
     /\ pend' = Rec("started", c) /\ pc' = "anchoring" /\ cur' = c
     /\ Judge([CompensationBounded |-> \/ ~oe.vw
+                                      \/ oe.kind \notin InverseKinds
                                       \/ oe.compOf /= 0
                                       \/ \E j \in Ids : j /= c /\ k.acts[j].compOf = o /\ k.acts[j].exec.has,
               VoidStartCausesNothing |-> ~oe.exec.ganch,
@@ -661,7 +667,7 @@ RecoverPlan(st) ==
                       /\ now >= st.acts[i].appr.exp
         closes == {i \in Ids : \/ (st.acts[i].step \in {"Received", "Allowed"} /\ ~resumable(i))
                                \/ expired(i)
-                               \/ (st.acts[i].step = "Executing" /\ ~st.acts[i].exec.confirmed)}
+                               \/ (st.acts[i].step = "Executing" /\ ~st.acts[i].exec.confirmed)}   \* GUARD: recover-not-anchored
         cascade == {o \in Ids : st.acts[o].step = "Compensating" /\ \E c \in closes : st.acts[c].compOf = o}
     IN [st EXCEPT !.acts = [i \in Ids |->
             IF i \in closes \cup cascade
@@ -792,14 +798,17 @@ EveryExecutionAudited ==
     /\ "EveryExecutionAudited" \notin bad
     /\ \A a \in sent : k.acts[a].exec.has
     /\ (pc = "idle" => \A i \in Ids : k.acts[i].step /= "Executing")
-\* A compensation starts only for a verdict of worsened that Guard itself computed, at most once per action, and
-\* never for a compensation.
+\* A compensation starts only for a verdict of worsened that Guard itself computed, only for a kind that has a
+\* compensating action, at most once per action, and never for a compensation.
 CompensationBounded == "CompensationBounded" \notin bad
 \* No effect without an anchored grant: no start on an approval the anchor did not confirm, and none while STOP
 \* or a freeze has been cleared only by a record the anchor did not confirm.
 NoEffectWithoutAnchoredGrant == "NoEffectWithoutAnchoredGrant" \notin bad
-\* A start the anchor did not confirm causes no mutation and no compensation.
-VoidStartCausesNothing == "VoidStartCausesNothing" \notin bad
+\* A start the anchor did not confirm causes no mutation and no compensation, and nothing after it counts: no
+\* action has its outcome watched, or waits for a compensation, on a start the anchor did not confirm.
+VoidStartCausesNothing ==
+    /\ "VoidStartCausesNothing" \notin bad
+    /\ \A i \in Ids : k.acts[i].step \in {"Verifying", "Compensating"} => k.acts[i].exec.ganch
 
 \* Targets are interchangeable (TLC SYMMETRY).
 Symmetry == Permutations(Targets)

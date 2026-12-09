@@ -1,0 +1,543 @@
+{
+ "schema": "odys-guard.formal.mutants.v1",
+ "about": "Mutants of formal/GuardKernel.tla. Each entry removes or weakens one guard, on every line of the spec that carries its tag (`\\* GUARD: <name>`): `old` is the exact text of one line and occurs once, `new` replaces it. TLC, run with `config` (default GuardKernelFast.cfg), must then report a violation of the invariant `violates` and of no other first. formal/check.sh runs them and checks the tags.",
+ "spec": "GuardKernel.tla",
+ "default_config": "GuardKernelFast.cfg",
+ "mutants": [
+  {
+   "name": "tier-deny",
+   "description": "a tier-deny action is not refused at submit or at commit",
+   "violates": "NoDeniedActionExecutes",
+   "edits": [
+    {
+     "old": "/\\ Tier(e.kind) /= \"deny\"                                                             \\* GUARD: tier-deny",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "approval-tier",
+   "description": "an approval-tier action is treated as tier auto at submit, and commit does not notice",
+   "violates": "NoApprovalTierWithoutApproval",
+   "edits": [
+    {
+     "old": "ELSE IF Tier(kd) = \"approval\"                    \\* GUARD: approval-tier (evaluate)",
+     "new": "ELSE IF FALSE"
+    },
+    {
+     "old": "/\\ (~approved => Tier(e.kind) /= \"approval\")               \\* GUARD: approval-tier (commit approval_now_required)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "commit-step",
+   "description": "commit accepts an action in any step, a closed one included",
+   "violates": "NoDeniedActionExecutes",
+   "edits": [
+    {
+     "old": "/\\ e.step \\in {\"Allowed\", \"Approved\"}                      \\* GUARD: commit-step",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "approval-expiry",
+   "description": "an approval is decided and used after it expired",
+   "violates": "NoExpiredApprovalUse",
+   "edits": [
+    {
+     "old": "/\\ now < e.appr.exp                                       \\* GUARD: approval-expiry (decide, grantable)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ (approved => /\\ now < e.appr.exp                        \\* GUARD: approval-expiry (commit)",
+     "new": "/\\ (approved => /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "approval-hash",
+   "description": "an approval given for another action hash is accepted",
+   "violates": "NoApprovalTierWithoutApproval",
+   "edits": [
+    {
+     "old": "/\\ (approve => hashOK)                                     \\* GUARD: approval-hash (decide, grantable)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "approver-is-operator",
+   "description": "a principal that is no operator may decide an approval",
+   "violates": "NoSelfApproval",
+   "edits": [
+    {
+     "old": "/\\ by \\in Operators                                        \\* GUARD: approver-is-operator (decide, grantable)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ e.appr.by \\in Operators                 \\* GUARD: approver-is-operator (commit by_ok)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "no-self-approval",
+   "description": "the requester may approve its own request",
+   "violates": "NoSelfApproval",
+   "edits": [
+    {
+     "old": "/\\ by /= e.req                                             \\* GUARD: no-self-approval (decide, grantable)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ e.appr.by /= e.req)                     \\* GUARD: no-self-approval (commit by_ok)",
+     "new": "/\\ TRUE)"
+    }
+   ]
+  },
+  {
+   "name": "stop",
+   "description": "the STOP latch is not checked at submit or at commit",
+   "violates": "NoActionAfterStop",
+   "edits": [
+    {
+     "old": "/\\ ~st.stop                                                                           \\* GUARD: stop",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "comp-stop",
+   "description": "a compensation starts while STOP is set",
+   "violates": "NoActionAfterStop",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "/\\ ~st.stop                                                \\* GUARD: comp-stop",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "stop-takes-action-lock",
+   "description": "STOP may be set inside the commit critical section, between the last check and the mutation",
+   "violates": "NoActionAfterStop",
+   "edits": [
+    {
+     "old": "/\\ pc = \"idle\"                                             \\* GUARD: stop-takes-action-lock",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "freeze",
+   "description": "a freeze is not checked at submit or at commit",
+   "violates": "NoActionDuringFreeze",
+   "edits": [
+    {
+     "old": "/\\ ~st.freeze                                                                         \\* GUARD: freeze",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "one-open-action",
+   "description": "a second open action on a target is allowed",
+   "violates": "OneOpenActionPerTarget",
+   "edits": [
+    {
+     "old": "/\\ ~Busy(st, i)                                                                       \\* GUARD: one-open-action",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "cooldown-target",
+   "description": "the per-target cooldown is skipped",
+   "violates": "CooldownRespected",
+   "edits": [
+    {
+     "old": "/\\ (st.lastStart[e.tgt] = None \\/ now - st.lastStart[e.tgt] >= CooldownTarget)        \\* GUARD: cooldown-target",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "cooldown-global",
+   "description": "the global cooldown is skipped",
+   "violates": "CooldownRespected",
+   "edits": [
+    {
+     "old": "/\\ (\\A t \\in Targets : st.lastStart[t] = None \\/ now - st.lastStart[t] >= CooldownGlobal)   \\* GUARD: cooldown-global",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "bucket-action",
+   "description": "the per-action bucket is not checked",
+   "violates": "BudgetNeverNegative",
+   "config": "GuardKernelBudgetAction.cfg",
+   "edits": [
+    {
+     "old": "/\\ Refill(st.bk.action[e.kind], CapAction).level >= 1                                 \\* GUARD: bucket-action",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "bucket-target",
+   "description": "the per-target bucket is not checked",
+   "violates": "BudgetNeverNegative",
+   "config": "GuardKernelBudgetTarget.cfg",
+   "edits": [
+    {
+     "old": "/\\ Refill(st.bk.target[e.tgt], CapTarget).level >= 1                                  \\* GUARD: bucket-target",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "bucket-requester",
+   "description": "the per-requester bucket is not checked",
+   "violates": "BudgetNeverNegative",
+   "config": "GuardKernelBudgetRequester.cfg",
+   "edits": [
+    {
+     "old": "/\\ Refill(st.bk.requester[e.req], CapRequester).level >= 1                            \\* GUARD: bucket-requester",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "bucket-global",
+   "description": "the global bucket is not checked",
+   "violates": "BudgetNeverNegative",
+   "config": "GuardKernelBudgetGlobal.cfg",
+   "edits": [
+    {
+     "old": "/\\ Refill(st.bk.global, CapGlobal).level >= 1                                         \\* GUARD: bucket-global",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "void-start-debits",
+   "description": "a start the anchor did not confirm does not debit its buckets",
+   "violates": "BudgetWindowRespected",
+   "config": "GuardKernelBudgetGlobal.cfg",
+   "edits": [
+    {
+     "old": "bk1 == IF isComp THEN st.bk ELSE DebitAll(st.bk, e, void)                        \\* GUARD: void-start-debits",
+     "new": "bk1 == IF isComp \\/ void THEN st.bk ELSE DebitAll(st.bk, e, void)"
+    }
+   ]
+  },
+  {
+   "name": "void-debit-clamp",
+   "description": "the debit of a void start is not clamped at zero, so a forged start can drive a level negative",
+   "violates": "BudgetNeverNegative",
+   "config": "GuardKernelBudgetGlobal.cfg",
+   "edits": [
+    {
+     "old": "[level |-> IF void THEN Max(0, r.level - 1) ELSE r.level - 1, last |-> r.last]   \\* GUARD: void-debit-clamp",
+     "new": "[level |-> r.level - 1, last |-> r.last]"
+    }
+   ]
+  },
+  {
+   "name": "void-start-cooldown",
+   "description": "a start the anchor did not confirm begins no cooldown",
+   "violates": "CooldownRespected",
+   "edits": [
+    {
+     "old": "ls1 == IF isComp THEN st.lastStart ELSE [st.lastStart EXCEPT ![e.tgt] = now]     \\* GUARD: void-start-cooldown",
+     "new": "ls1 == IF isComp \\/ void THEN st.lastStart ELSE [st.lastStart EXCEPT ![e.tgt] = now]"
+    }
+   ]
+  },
+  {
+   "name": "unanchored-approval-void",
+   "description": "an approval recorded after the anchored sequence number counts at replay",
+   "violates": "NoEffectWithoutAnchoredGrant",
+   "edits": [
+    {
+     "old": "ELSE IF void THEN st                                       \\* GUARD: unanchored-approval-void",
+     "new": "ELSE IF FALSE THEN st"
+    }
+   ]
+  },
+  {
+   "name": "unanchored-resume-void",
+   "description": "a stop_cleared recorded after the anchored sequence number counts at replay",
+   "violates": "NoEffectWithoutAnchoredGrant",
+   "edits": [
+    {
+     "old": "IF void THEN st                                            \\* GUARD: unanchored-resume-void",
+     "new": "IF FALSE THEN st"
+    }
+   ]
+  },
+  {
+   "name": "unanchored-unfreeze-void",
+   "description": "a freeze_cleared recorded after the anchored sequence number counts at replay",
+   "violates": "NoEffectWithoutAnchoredGrant",
+   "edits": [
+    {
+     "old": "IF void THEN st                                            \\* GUARD: unanchored-unfreeze-void",
+     "new": "IF FALSE THEN st"
+    }
+   ]
+  },
+  {
+   "name": "unanchored-start-void",
+   "description": "an execution_started recorded after the anchored sequence number counts as confirmed at replay",
+   "violates": "VoidStartCausesNothing",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "confirmed |-> ~void,                                   \\* GUARD: unanchored-start-void",
+     "new": "confirmed |-> TRUE,"
+    }
+   ]
+  },
+  {
+   "name": "void-start-counts-nothing",
+   "description": "a result, an outcome and a compensation count for a start the anchor did not confirm",
+   "violates": "VoidStartCausesNothing",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "ELSE IF r.ok /\\ ~e.exec.confirmed THEN st                 \\* GUARD: void-start-counts-nothing (apply.rs execution_result)",
+     "new": "ELSE IF FALSE THEN st"
+    },
+    {
+     "old": "ELSE IF ~e.exec.confirmed THEN st                         \\* GUARD: void-start-counts-nothing (apply.rs outcome)",
+     "new": "ELSE IF FALSE THEN st"
+    },
+    {
+     "old": "/\\ e.exec.confirmed                                        \\* GUARD: void-start-counts-nothing (operator.rs outcome_plan, watch)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ e.exec.confirmed                                        \\* GUARD: void-start-counts-nothing (operator.rs outcome_plan, rejudge)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ e.exec.confirmed                                        \\* GUARD: void-start-counts-nothing (wants_compensation)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ st.acts[o].exec.confirmed                               \\* GUARD: void-start-counts-nothing (commit_compensation)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "grant-needs-anchor",
+   "description": "a grant whose anchor write failed takes effect all the same",
+   "violates": "NoEffectWithoutAnchoredGrant",
+   "edits": [
+    {
+     "old": "/\\ k' = k                                                  \\* GUARD: grant-needs-anchor",
+     "new": "/\\ k' = Apply(k, pend, FALSE, FALSE)"
+    }
+   ]
+  },
+  {
+   "name": "unconfirmed-marker",
+   "description": "no `unconfirmed` record is written for a void grant, so it counts once the anchor has moved past it",
+   "violates": "NoEffectWithoutAnchoredGrant",
+   "edits": [
+    {
+     "old": "/\\ vg' = vg                                                \\* GUARD: unconfirmed-marker (write_locked)",
+     "new": "/\\ vg' = vg \\cup {pend}"
+    },
+    {
+     "old": "/\\ vg' = {}                                                \\* GUARD: unconfirmed-marker (recover)",
+     "new": "/\\ vg' = vg"
+    }
+   ]
+  },
+  {
+   "name": "write-ahead-start",
+   "description": "the mutation is sent without the execution_started record",
+   "violates": "EveryExecutionAudited",
+   "edits": [
+    {
+     "old": "/\\ k' = Apply(k, pend, FALSE, TRUE)                        \\* GUARD: write-ahead-start",
+     "new": "/\\ k' = k"
+    }
+   ]
+  },
+  {
+   "name": "anchor-before-effect",
+   "description": "the mutation is sent although the start's anchor write failed",
+   "violates": "VoidStartCausesNothing",
+   "edits": [
+    {
+     "old": "/\\ pc' = \"idle\" /\\ cur' = 0                                \\* GUARD: anchor-before-effect",
+     "new": "/\\ pc' = \"sending\" /\\ cur' = cur"
+    }
+   ]
+  },
+  {
+   "name": "recover-indeterminate",
+   "description": "recovery leaves a confirmed start without a result",
+   "violates": "EveryExecutionAudited",
+   "edits": [
+    {
+     "old": "ELSE IF i \\in Interrupted(st) THEN [st.acts[i] EXCEPT !.step = \"Verifying\"]   \\* GUARD: recover-indeterminate",
+     "new": "ELSE IF FALSE THEN st.acts[i]"
+    }
+   ]
+  },
+  {
+   "name": "never-retry",
+   "description": "recovery sends the mutation of an interrupted execution again",
+   "violates": "NoDuplicateExecutionAfterCrash",
+   "edits": [
+    {
+     "old": "/\\ pc' = \"idle\" /\\ cur' = 0                                \\* GUARD: never-retry",
+     "new": "/\\ IF Interrupted(k) /= {} THEN pc' = \"sending\" /\\ cur' = CHOOSE a \\in Interrupted(k) : TRUE ELSE pc' = \"idle\" /\\ cur' = 0"
+    }
+   ]
+  },
+  {
+   "name": "comp-once",
+   "description": "a second compensation is submitted and committed for one action",
+   "violates": "CompensationBounded",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "/\\ e.compId = 0                                            \\* GUARD: comp-once (wants_compensation)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ st.acts[o].compId = c                                   \\* GUARD: comp-once (commit_compensation)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "comp-live-verdict",
+   "description": "a compensation starts on a replayed outcome record, without a verdict Guard computed itself",
+   "violates": "CompensationBounded",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "/\\ a \\in judged                                            \\* GUARD: comp-live-verdict (finish_watch, rejudge_worsened)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ o \\in judged                                            \\* GUARD: comp-live-verdict (commit_compensation_path)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "comp-not-of-compensation",
+   "description": "a compensation is itself compensated",
+   "violates": "CompensationBounded",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "/\\ ~isComp,                             \\* GUARD: comp-not-of-compensation (commit_compensation: compensate false)",
+     "new": "/\\ TRUE,"
+    },
+    {
+     "old": "/\\ e.compOf = 0                          \\* GUARD: comp-not-of-compensation (apply.rs outcome)",
+     "new": "/\\ TRUE"
+    },
+    {
+     "old": "/\\ e.compOf = 0                                            \\* GUARD: comp-not-of-compensation (wants_compensation)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "comp-inverse-kind",
+   "description": "an action of a kind that has no compensating action is compensated",
+   "violates": "CompensationBounded",
+   "edits": [
+    {
+     "old": "compensate |-> /\\ e.kind \\in InverseKinds              \\* GUARD: comp-inverse-kind (execution_started: compensate)",
+     "new": "compensate |-> /\\ TRUE"
+    },
+    {
+     "old": "/\\ e.exec.compensate                     \\* GUARD: comp-inverse-kind (apply.rs outcome)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "decide-pending",
+   "description": "an approval is decided for an action that does not wait for one, so a closed or an already decided action holds its target again",
+   "violates": "OneOpenActionPerTarget",
+   "edits": [
+    {
+     "old": "/\\ e.step = \"AwaitingApproval\" /\\ e.appr.state = \"pending\" \\* GUARD: decide-pending (decide, grantable)",
+     "new": "/\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "result-step",
+   "description": "an execution_result is applied to an action that is not executing, a closed one included",
+   "violates": "VoidStartCausesNothing",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "IF e.step /= \"Executing\" THEN st                           \\* GUARD: result-step (apply.rs execution_result)",
+     "new": "IF FALSE THEN st"
+    }
+   ]
+  },
+  {
+   "name": "outcome-step",
+   "description": "an outcome is applied to an action that is not being verified",
+   "violates": "VoidStartCausesNothing",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "IF e.step /= \"Verifying\" THEN st                           \\* GUARD: outcome-step (apply.rs outcome)",
+     "new": "IF FALSE THEN st"
+    }
+   ]
+  },
+  {
+   "name": "recover-not-anchored",
+   "description": "recovery leaves an action executing on a start the anchor did not confirm",
+   "violates": "EveryExecutionAudited",
+   "edits": [
+    {
+     "old": "\\/ (st.acts[i].step = \"Executing\" /\\ ~st.acts[i].exec.confirmed)}   \\* GUARD: recover-not-anchored",
+     "new": "\\/ FALSE}"
+    }
+   ]
+  },
+  {
+   "name": "comp-commit-step",
+   "description": "a compensation that already started commits again",
+   "violates": "NoDuplicateExecutionAfterCrash",
+   "config": "GuardKernelCompensation.cfg",
+   "edits": [
+    {
+     "old": "/\\ e.step = \"Received\"                                     \\* GUARD: comp-commit-step",
+     "new": "/\\ TRUE"
+    }
+   ]
+  }
+ ],
+ "findings_about": "Configurations in which the unmodified spec violates an invariant, because the kernel as implemented allows the behaviour (formal/README.md, \"Finding\"). check.sh requires that each still does; when the kernel and the spec are fixed, the entry goes and the configuration joins the ones that must pass.",
+ "findings": [
+  {
+   "name": "forged-compensation-request",
+   "description": "a request_received with `compensates`, appended after the anchor while Guard is down, replaces the original's compensation_id; recovery resumes it and, on a verdict that is still worsened, commit_compensation starts a second compensation for one original (apply.rs apply_received; recover.rs resume_compensation; steps.rs commit_compensation)",
+   "config": "GuardKernelForgedCompensation.cfg",
+   "violates": "CompensationBounded"
+  }
+ ]
+}
