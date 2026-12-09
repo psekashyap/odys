@@ -154,6 +154,10 @@ fn snapshots() {
     let mut restarted = crashing_deploy();
     restarted.problems.restarts = 7;
     assert_eq!(workload_snapshot(&restarted).restarts, Some(7));
+    // So does the pod set, where the reader computed one.
+    assert_eq!(workload_snapshot(&restarted).pod_set, None);
+    restarted.problems.pod_set = Some(99);
+    assert_eq!(workload_snapshot(&restarted).pod_set, Some(99));
     let p = crashing_pod();
     assert_eq!(pod_snapshot(&p).restarts, Some(p.problems.restarts));
     let s = pod_snapshot(&p);

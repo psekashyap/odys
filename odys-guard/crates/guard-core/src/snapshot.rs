@@ -150,6 +150,11 @@ pub struct PodProblems {
     /// outcome verdict compares it between samples (DESIGN.md section 10).
     #[serde(default)]
     pub restarts: i64,
+    /// A number that stands for the set of pods that are not terminating (a digest of their UIDs,
+    /// not a count): it changes when a pod is replaced, which the restart sum can miss. `None`
+    /// where it was not computed. The outcome verdict compares it between samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_set: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

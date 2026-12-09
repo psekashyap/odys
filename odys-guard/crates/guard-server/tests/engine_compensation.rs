@@ -255,6 +255,34 @@ async fn after_a_restart_a_worsened_outcome_that_recovered_is_not_compensated() 
     assert_eq!(b.executed(), 0);
 }
 
+/// The re-judgement uses the same rule as the watcher: a replica count that is not the one Guard
+/// set cannot be attributed to Guard's scale. Here someone set `app` to 5 while Guard was down. The
+/// verdict judged again is `unknown`, so no compensation is even received.
+#[tokio::test]
+async fn after_a_restart_a_replica_count_changed_by_someone_else_is_not_compensated() {
+    let changed = still_worse();
+    changed.st().deployment_mut(NS, "app").unwrap().replicas = 5;
+    let (b, orig) = died_before_compensating(changed).await;
+    b.until("the alert", Duration::from_secs(3), |h| {
+        h.notes
+            .kinds()
+            .contains(&"alert:compensation_blocked".to_string())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(b.executed(), 0);
+    assert_eq!(b.cluster.st().deployment(NS, "app").unwrap().replicas, 5);
+    assert!(
+        !b.records()
+            .iter()
+            .any(|r| r.ty == RecordType::RequestReceived
+                && r.data.get("compensates").is_some_and(|v| !v.is_null())),
+        "a compensation was received"
+    );
+    let o = b.get(&orig).await;
+    assert_eq!(o.outcome.as_ref().unwrap().compensation.action_id, None);
+}
+
 #[tokio::test]
 async fn one_failed_sample_does_not_suppress_the_compensation() {
     let h = H::on(cluster(), POLICY).await;

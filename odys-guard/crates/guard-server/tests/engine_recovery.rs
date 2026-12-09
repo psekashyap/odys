@@ -110,7 +110,20 @@ async fn an_open_window_is_watched_again() {
         .after_samples(NS, "web", 1, HealthChange::Healthy);
     let b = a.crash_copy(a.head(), cluster, Dur(0)).await;
     let got = b.finish_window(&r.id, 3).await;
-    assert_eq!(verdict(&got), Some(VerdictView::Improved), "{got:?}");
+    // Watched to its end, and judged: every sample of the new Guard shows the target ready. It did
+    // not see the start of the window, so that is not `improved` (DESIGN.md section 10).
+    assert_eq!(verdict(&got), Some(VerdictView::Unknown), "{got:?}");
+    let outcome = wait_record_of(&b, RecordType::Outcome, Some(&r.id)).await;
+    assert_eq!(
+        outcome.data["why"], "window_interrupted",
+        "{}",
+        outcome.data
+    );
+    assert!(
+        outcome.data["samples"].as_u64().unwrap() >= 3,
+        "{}",
+        outcome.data
+    );
     assert_eq!(b.executed(), 0);
 }
 

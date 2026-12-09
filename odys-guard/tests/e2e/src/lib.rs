@@ -812,6 +812,12 @@ impl E2e {
     /// Set the crash switch of an `e-*` workload (fixtures/workloads-lane-e.yaml): pods started while it
     /// is on crash-loop.
     pub async fn set_crash(&self, key: &str, on: bool) -> Result<()> {
+        self.set_switch(key, on).await
+    }
+
+    /// Set the key of an `e-*` workload in the ConfigMap `e-switches` (fixtures/workloads-lane-e.yaml).
+    /// Pods read it when they start: the crash switch of the scale targets, the slow start of `e-slow`.
+    pub async fn set_switch(&self, key: &str, on: bool) -> Result<()> {
         let ns = self.ns();
         let patch = json!({"data": {key: if on { "yes" } else { "no" }}}).to_string();
         let out = self
@@ -828,7 +834,7 @@ impl E2e {
                 &patch,
             ])
             .await?;
-        ensure!(out.ok(), "set crash switch {key}: {}", out.stderr);
+        ensure!(out.ok(), "set switch {key}: {}", out.stderr);
         Ok(())
     }
 

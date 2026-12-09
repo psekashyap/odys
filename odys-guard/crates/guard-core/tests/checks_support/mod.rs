@@ -192,6 +192,7 @@ pub fn crashing_deploy() -> WorkloadFacts {
         restarted_recent: 2,
         not_ready_pods: 2,
         restarts: 0,
+        pod_set: None,
     };
     w
 }
@@ -224,6 +225,7 @@ pub fn crashing_pod() -> PodFacts {
             restarted_recent: 1,
             not_ready_pods: 1,
             restarts: 0,
+            pod_set: None,
         },
         owner: PodOwner::Workload {
             kind: OwnerKind::Deployment,

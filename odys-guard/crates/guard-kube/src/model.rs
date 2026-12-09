@@ -9,6 +9,7 @@ use guard_core::snapshot::{
     RevisionInfo, RolloutState, WorkloadFacts,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const REVISION_ANNOTATION: &str = "deployment.kubernetes.io/revision";
@@ -400,6 +401,7 @@ fn argocd_id_names(id: &str, group: &str, kind: &str, namespace: &str, name: &st
 
 fn sum_problems(pods: &[&PodObs]) -> PodProblems {
     let mut p = PodProblems::default();
+    let mut uids = Vec::with_capacity(pods.len());
     for pod in pods {
         p.crashlooping += pod.problems.crashlooping;
         p.oom_killed_recent += pod.problems.oom_killed_recent;
@@ -408,9 +410,26 @@ fn sum_problems(pods: &[&PodObs]) -> PodProblems {
         // A pod on its way out is left out, so that its disappearance does not move the count.
         if !pod.terminating {
             p.restarts = p.restarts.saturating_add(pod.problems.restarts);
+            uids.push(pod.uid.as_str());
         }
     }
+    p.pod_set = Some(pod_set(uids));
     p
+}
+
+/// A number for a set of pod UIDs: the first 48 bits of the SHA-256 of the sorted UIDs, so it is
+/// exact as a JSON number. A replaced pod has a new UID and changes it.
+fn pod_set(mut uids: Vec<&str>) -> i64 {
+    uids.sort_unstable();
+    let mut h = Sha256::new();
+    for uid in uids {
+        h.update(uid.as_bytes());
+        h.update([0]);
+    }
+    h.finalize()
+        .iter()
+        .take(6)
+        .fold(0, |n, b| (n << 8) | i64::from(*b))
 }
 
 pub fn rollout_state(d: &DeploymentObs) -> RolloutState {

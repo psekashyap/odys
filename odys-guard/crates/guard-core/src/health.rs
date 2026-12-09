@@ -31,6 +31,11 @@ pub struct HealthSnapshot {
     /// new restart (or a replaced pod), and the outcome is then not `improved` (DESIGN.md section 10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restarts: Option<i64>,
+    /// A number that stands for the set of the target's pods that are not terminating: a digest of
+    /// their UIDs, not a count. A pod that is replaced changes it even when the restart sum stays
+    /// the same, and the outcome verdict then is not `improved` (DESIGN.md section 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_set: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available_condition: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +115,7 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
         crashlooping: Some(w.problems.crashlooping),
         oom_killed: Some(w.problems.oom_killed_recent),
         restarts: Some(w.problems.restarts),
+        pod_set: w.problems.pod_set,
         available_condition: w.available_condition,
         rollout: Some(w.rollout),
         revision: w.revision,

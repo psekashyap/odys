@@ -45,7 +45,7 @@ done
 for w in statefulset/db-web statefulset/db-grow daemonset/agent; do
   kc -n guard-e2e rollout status "${w}" --timeout=180s >/dev/null
 done
-for d in e-roll e-grow e-stop e-third e-gone e-kill; do
+for d in e-roll e-grow e-stop e-third e-gone e-kill e-slow; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
 # The crash-looping StatefulSets and DaemonSet: wait until each has its pods.

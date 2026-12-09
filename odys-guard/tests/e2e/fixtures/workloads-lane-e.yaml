@@ -7,6 +7,7 @@
 # Crash on demand: the `e-*` scale targets read CRASH from the ConfigMap e-switches (key = their name)
 # when a pod starts. A test sets the key to "yes" before it scales up: the new pods crash-loop, the
 # running ones keep running. ConfigMaps are not under the admission policy, so the test may edit it.
+# `e-slow` reads SLOW from its key the same way: its new pods then run without becoming ready.
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: e-switches, namespace: guard-e2e }
@@ -16,6 +17,7 @@ data:
   e-third: "no"
   e-gone: "no"
   e-kill: "no"
+  e-slow: "no"
 ---
 # Crash-looping until restarted (the restartedAt annotation reaches the container through the downward
 # API): a restart is `improved`.
@@ -201,4 +203,31 @@ spec:
           env:
             - name: CRASH
               valueFrom: { configMapKeyRef: { name: e-switches, key: e-kill, optional: true } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy at 2 replicas. A pod started while the key e-slow in e-switches is "yes" runs for five
+# minutes before its readiness probe passes: it does not crash or restart, it is only not ready. A
+# scale up whose new pod is still starting when the 30 s window ends is `unknown` and is not scaled
+# back.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-slow, namespace: guard-e2e, labels: { app: e-slow } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-slow } }
+  template:
+    metadata: { labels: { app: e-slow } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; [ \"$SLOW\" = yes ] && { echo slow to start; sleep 300 & wait $!; }; touch /tmp/ready; tail -f /dev/null & wait"]
+          env:
+            - name: SLOW
+              valueFrom: { configMapKeyRef: { name: e-switches, key: e-slow, optional: true } }
+          readinessProbe:
+            exec: { command: ["test", "-f", "/tmp/ready"] }
+            periodSeconds: 1
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

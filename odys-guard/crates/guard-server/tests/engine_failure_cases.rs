@@ -221,8 +221,10 @@ async fn row_stop_during_the_window_blocks_the_compensation_and_alerts() {
     assert_eq!(h.executed(), 1);
 }
 
+/// Someone else changes the replica count during the window: the samples no longer show what Guard
+/// left, so the outcome is `unknown` (`replicas_changed`) and no compensation is started.
 #[tokio::test]
-async fn row_a_third_party_replica_change_blocks_the_compensation_as_target_changed() {
+async fn row_a_third_party_replica_change_during_the_window_is_unknown_and_not_compensated() {
     let h = H::on(cluster(), POLICY).await;
     let r = scale_into_a_broken_image(&h).await;
     let n = h.samples(NS, "app");
@@ -233,7 +235,37 @@ async fn row_a_third_party_replica_change_blocks_the_compensation_as_target_chan
     // Someone else scales `app` to 5 during the window.
     h.cluster.st().deployment_mut(NS, "app").unwrap().replicas = 5;
     let r = h.finish_window_of(&r.id, "app", 2).await;
+    assert_eq!(verdict(&r), Some(VerdictView::Unknown), "{r:?}");
+    let outcome = wait_record_of(&h, RecordType::Outcome, Some(&r.id)).await;
+    assert_eq!(outcome.data["why"], "replicas_changed", "{}", outcome.data);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(h.executed(), 1);
+    assert_eq!(h.cluster.st().deployment(NS, "app").unwrap().replicas, 5);
+    let r = h.get(&r.id).await;
+    assert_eq!(compensation_of(&r).1, None, "{r:?}");
+    assert!(
+        !h.records()
+            .iter()
+            .any(|x| x.ty == RecordType::RequestReceived
+                && x.data.get("compensates").is_some_and(|v| !v.is_null())),
+        "a compensation was received"
+    );
+}
+
+/// The replica count changes after the verdict, before the compensation's own snapshot: the pin on
+/// what Guard left behind refuses the compensation with `target_changed`.
+#[tokio::test]
+async fn a_replica_change_between_the_verdict_and_the_compensation_blocks_it_as_target_changed() {
+    let h = H::on(cluster(), POLICY).await;
+    let r = scale_into_a_broken_image(&h).await;
+    // The next snapshot is the compensation's: it takes long enough for the change below.
+    h.cluster.st().fail_next(
+        guard_kube::fake::FakeOp::Snapshot,
+        guard_kube::fake::Fault::Slow(Duration::from_millis(400)),
+    );
+    let r = h.finish_window_of(&r.id, "app", 3).await;
     assert_eq!(verdict(&r), Some(VerdictView::Worsened), "{r:?}");
+    h.cluster.st().deployment_mut(NS, "app").unwrap().replicas = 5;
     blocked_alert_and_event(&h).await;
     let r = h.get(&r.id).await;
     let (state, comp) = compensation_of(&r);

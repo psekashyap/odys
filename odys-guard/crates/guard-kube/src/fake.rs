@@ -829,6 +829,7 @@ impl FakeState {
             restarted_recent: 1,
             not_ready_pods: 0,
             restarts: 0,
+            pod_set: None,
         };
         // Ready: all pods or none. Updated: all pods, or for a stalled update only the first one the
         // controller replaced (which crash-loops, as do the others).
@@ -1053,6 +1054,7 @@ impl FakeState {
                     restarted_recent: 1,
                     not_ready_pods: 0,
                     restarts: 0,
+                    pod_set: None,
                 };
                 self.regenerate_pods(namespace, name, false, problems);
             }

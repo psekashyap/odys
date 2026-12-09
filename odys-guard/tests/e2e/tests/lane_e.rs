@@ -88,6 +88,36 @@ async fn compensation_blocked(e: &E2e, id: &str, code: &str) -> Result<()> {
     Ok(())
 }
 
+/// The `why` of the `outcome` record of `id`.
+async fn outcome_why(e: &E2e, id: &str) -> Result<Option<String>> {
+    let recs = e.audit_since(0).await?;
+    Ok(records_of(&recs, id, "outcome")
+        .first()
+        .and_then(|r| r.pointer("/data/why"))
+        .and_then(Value::as_str)
+        .map(str::to_string))
+}
+
+/// No compensation follows the outcome of `id`: none is linked a while after the verdict, and the
+/// log holds no request that compensates it.
+async fn not_compensated(e: &E2e, id: &str) -> Result<()> {
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let now = e.action(Who::Agent, id).await?;
+    let (state, comp) = compensation(&now);
+    ensure!(
+        state != "executed" && state != "blocked" && comp.is_none(),
+        "{id} was compensated: {now}"
+    );
+    let recs = e.audit_since(0).await?;
+    ensure!(
+        !recs
+            .iter()
+            .any(|r| r.pointer("/data/compensates").and_then(Value::as_str) == Some(id)),
+        "the log holds a compensation of {id}"
+    );
+    Ok(())
+}
+
 /// Row: a restart that clears a crash loop is `improved`.
 #[tokio::test]
 async fn e01_a_restart_that_clears_a_crash_loop_is_improved() -> Result<()> {
@@ -258,10 +288,11 @@ async fn e06_stop_during_the_window_blocks_the_compensation_and_alerts() -> Resu
     Ok(())
 }
 
-/// Row: a third-party replica change during the window leaves the compensation blocked with
-/// `target_changed`; Guard does not undo someone else's change.
+/// Row: a third-party replica change during the window makes the outcome `unknown`
+/// (`replicas_changed`): the samples no longer show what Guard left, so nothing is compensated and
+/// Guard does not undo someone else's change.
 #[tokio::test]
-async fn e07_a_third_party_replica_change_blocks_the_compensation() -> Result<()> {
+async fn e07_a_third_party_replica_change_is_unknown_and_not_compensated() -> Result<()> {
     let Some(e) = start("e07").await? else {
         return Ok(());
     };
@@ -280,12 +311,53 @@ async fn e07_a_third_party_replica_change_blocks_the_compensation() -> Result<()
         .await?;
     ensure!(out.ok(), "third-party scale: {}", out.stderr);
     let done = e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
-    ensure!(verdict(&done) == "worsened", "outcome: {done}");
-    compensation_blocked(&e, &id, "target_changed").await?;
+    ensure!(verdict(&done) == "unknown", "outcome: {done}");
+    ensure!(
+        outcome_why(&e, &id).await?.as_deref() == Some("replicas_changed"),
+        "outcome record of {id}"
+    );
+    not_compensated(&e, &id).await?;
     ensure!(
         e.replicas("e-third").await? == 4,
         "the third party's replicas were changed"
     );
+    Ok(())
+}
+
+/// Row: a scale up whose new pod is not ready when the window ends is `unknown` and is not scaled
+/// back. The third pod of `e-slow` runs and does not restart; its readiness probe fails for five
+/// minutes. The two pods that served before still serve, so nothing is worse than before, although
+/// the scale itself turns the Deployment's `Available` condition False.
+#[tokio::test]
+async fn e10_a_scale_up_whose_new_pod_is_still_starting_is_unknown_and_not_scaled_back()
+-> Result<()> {
+    let Some(e) = start("e10").await? else {
+        return Ok(());
+    };
+    ensure!(
+        e.replicas("e-slow").await? == 2,
+        "e-slow does not start at 2"
+    );
+    e.set_switch("e-slow", true).await?;
+    let body = e.scale_body(Who::Agent, "e-slow", 3);
+    let a = e.submit_when_free(Who::Agent, &body, 2 * MIN).await?;
+    ensure!(
+        a.status == 200 && status(&a.body) == "executed",
+        "scale e-slow to 3: {}",
+        show(&a)
+    );
+    let id = id(&a.body)?;
+    let done = e.wait_outcome(Who::Agent, &id, 2 * MIN).await?;
+    ensure!(verdict(&done) == "unknown", "outcome: {done}");
+    // `not_settled` while the Deployment reports its last rollout as complete, which is what the
+    // controller does for a scale; `rollout_progressing` if it reports progress instead.
+    let why = outcome_why(&e, &id).await?;
+    ensure!(
+        matches!(why.as_deref(), Some("not_settled" | "rollout_progressing")),
+        "outcome record of {id}: why {why:?}"
+    );
+    not_compensated(&e, &id).await?;
+    ensure!(e.replicas("e-slow").await? == 3, "e-slow was scaled back");
     Ok(())
 }
 

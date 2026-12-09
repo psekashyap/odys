@@ -64,6 +64,38 @@ impl Clock for SystemClock {
     }
 }
 
+/// What an outcome watcher knows about its own watch besides the samples (DESIGN.md section 10).
+struct Watched {
+    /// The engine-clock time at which the last sample that could be read was read.
+    last_read_at: Option<UnixMillis>,
+    interval: Duration,
+    /// The window began under an earlier Guard process: this watcher did not see its start.
+    resumed: bool,
+}
+
+impl Watched {
+    /// Why the verdict `judged` from the samples cannot stand, if it cannot: the verdict is then
+    /// `unknown` with this reason, and nothing is compensated.
+    ///
+    /// `unobserved`: the last sample was read more than two intervals before the window ended (the
+    /// reads failed from then on), so the samples do not show the end of the window, whatever they
+    /// say. `window_interrupted`: a watch resumed after a restart never gives `improved`, because
+    /// what the samples before the restart showed (pods that were ready and then restarted) is gone.
+    fn caps(&self, judged: Verdict, window_ends_at: UnixMillis) -> Option<&'static str> {
+        let two_intervals = i64::try_from(self.interval.as_millis().saturating_mul(2));
+        let stale = self.last_read_at.is_some_and(|at| {
+            window_ends_at.0.saturating_sub(at.0) > two_intervals.unwrap_or(i64::MAX)
+        });
+        if stale {
+            Some("unobserved")
+        } else if self.resumed && judged == Verdict::Improved {
+            Some("window_interrupted")
+        } else {
+            None
+        }
+    }
+}
+
 /// What the engine needs besides the cluster, the anchor and the policy.
 #[derive(Clone, Debug)]
 pub struct EngineOptions {
@@ -680,12 +712,13 @@ impl Engine {
             self.write_locked(&mut w, vec![body]).await?;
             drop(w);
             self.alert(AlertKind::ExecutionIndeterminate, Some(id));
-            self.spawn_watch(id.clone());
+            // Its window begins with the result just recorded: this watch sees all of it.
+            self.spawn_watch(id.clone(), false);
         }
         // Ready before the background work starts: a recovery commit checks readiness.
         self.clear_starting();
         for id in &plan.resume_watch {
-            self.spawn_watch(id.clone());
+            self.spawn_watch(id.clone(), true);
         }
         for id in &plan.rejudge_worsened {
             let weak = Arc::downgrade(&self.shell);
@@ -1268,7 +1301,7 @@ impl Engine {
                         | ExecResult::Timeout { .. }
                         | ExecResult::Indeterminate { .. }
                 ) {
-                    self.spawn_watch(id.to_owned());
+                    self.spawn_watch(id.to_owned(), false);
                 }
                 Ok(())
             }
@@ -1291,10 +1324,12 @@ impl Engine {
     // Outcome verification and compensation (DESIGN.md section 10)
     // ---------------------------------------------------------------------------------------------
 
-    fn spawn_watch(&self, id: String) {
+    /// Start the outcome watcher of `id`. `resumed` says that the window began under an earlier
+    /// Guard process (recovery found it open).
+    fn spawn_watch(&self, id: String, resumed: bool) {
         let weak = Arc::downgrade(&self.shell);
         tokio::spawn(async move {
-            if let Err(err) = Engine::watch(weak, &id).await {
+            if let Err(err) = Engine::watch(weak, &id, resumed).await {
                 tracing::error!(action = %id, error = %err, "outcome watch failed");
             }
         });
@@ -1308,7 +1343,7 @@ impl Engine {
 
     /// The outcome watcher. It holds the engine only while it works, never across a sleep, so an
     /// engine whose last handle is dropped stops (and releases the log) without waiting for windows.
-    async fn watch(weak: Weak<Shell>, id: &str) -> Result<(), EngineError> {
+    async fn watch(weak: Weak<Shell>, id: &str, resumed: bool) -> Result<(), EngineError> {
         let Some(e) = Engine::upgrade(&weak) else {
             return Ok(());
         };
@@ -1318,6 +1353,11 @@ impl Engine {
         let interval = e.sample_interval();
         drop(e);
         let mut samples: Vec<Sample> = Vec::new();
+        let mut watched = Watched {
+            last_read_at: None,
+            interval,
+            resumed,
+        };
         loop {
             let Some(e) = Engine::upgrade(&weak) else {
                 return Ok(());
@@ -1327,22 +1367,33 @@ impl Engine {
             if now.0 >= plan.ends_at.0 {
                 break;
             }
-            let left = u64::try_from((plan.ends_at.0 - now.0).max(1)).unwrap_or(1);
-            tokio::time::sleep(interval.min(Duration::from_millis(left))).await;
+            let left =
+                Duration::from_millis(u64::try_from((plan.ends_at.0 - now.0).max(1)).unwrap_or(1));
+            if left < interval / 2 {
+                // Too close to the previous sample to count as a second observation: a blip seen
+                // twice within a moment must not read as two worse samples. Wait out the window.
+                tokio::time::sleep(left).await;
+                continue;
+            }
+            tokio::time::sleep(interval.min(left)).await;
             let Some(e) = Engine::upgrade(&weak) else {
                 return Ok(());
             };
             // A read that failed is skipped, not taken as "the target disappeared": one API hiccup
-            // must not turn a worsened outcome into `unknown` and suppress its compensation.
+            // must not turn a worsened outcome into `unknown` and suppress its compensation. Reads
+            // that fail until the window ends are another matter: see [`Watched::caps`].
             match e.sample_outcome(id, &plan.target).await {
-                Ok(s) => samples.push(s),
+                Ok(s) => {
+                    samples.push(s);
+                    watched.last_read_at = Some(e.now());
+                }
                 Err(err) => tracing::warn!(action = %id, error = %err, "outcome sample failed"),
             }
         }
         let Some(e) = Engine::upgrade(&weak) else {
             return Ok(());
         };
-        e.finish_watch(id, &plan, &samples).await
+        e.finish_watch(id, &plan, &samples, &watched).await
     }
 
     /// One outcome sample of `id`'s target. terminate_db_connections is judged on the database it
@@ -1365,8 +1416,13 @@ impl Engine {
         id: &str,
         plan: &guard_core::kernel::OutcomePlan,
         samples: &[Sample],
+        watched: &Watched,
     ) -> Result<(), EngineError> {
-        let (verdict, why) = guard_core::verdict::judge(&plan.before, samples, plan.desired_after);
+        let judged = guard_core::verdict::judge(&plan.before, samples, plan.desired_after);
+        let (verdict, why) = match watched.caps(judged.0, plan.ends_at) {
+            Some(why) => (Verdict::Unknown, Some(why.to_string())),
+            None => judged,
+        };
         let after = samples.last().cloned().flatten();
         let now = self.now();
         // The ticker may have closed this window as unknown while the watcher was late: one execution
