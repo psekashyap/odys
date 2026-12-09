@@ -177,6 +177,12 @@ not processed as actions.
 | 429 | `rate_limited` | 60 requests per minute per principal; honour `Retry-After`. | |
 | 503 | `not_ready` | Guard cannot decide safely (starting, or recovery mode). Nothing ran; retry later or escalate. | |
 
+A dry run (`options.dry_run: true`, ODYS's SHADOW) that Guard would have executed or sent for approval
+answers HTTP 200 `blocked` with the reason `dry_run`: nothing changed and no approval was opened. Its
+`detail` holds the API server's answer to the same change sent with `dryRun=All`, or, for
+`terminate_db_connections`, `would_select`, the number of sessions Guard would end. Any other answer to a
+dry run is what the real request would have got.
+
 The reasons ODYS will meet most, by action, are in sections 7 to 10; the full list is API.md section 8.
 `reasons[].message` is for humans and may change; act on `code`.
 
@@ -264,8 +270,9 @@ section 6). It sets `kubectl.kubernetes.io/restartedAt` on the pod template, the
 
 **Tier.** ODYS LOW, Guard auto. Guard adds preconditions ODYS does not have:
 
-- The target must be unhealthy now (`actions.restart.when_healthy: block`). A target whose pods are all
-  ready and not crash-looping is `blocked` with `target_healthy`. ODYS restarts on latency or error
+- The target must be unhealthy now (`actions.restart.when_healthy: block`). A target whose replicas
+  are all ready, updated and available, with no container crash-looping or recently OOM-killed, is
+  `blocked` with `target_healthy`. ODYS restarts on latency or error
   rates that Kubernetes does not see ("own processing time rose"), so such a restart is refused by the
   default policy. To let a human decide instead, set `actions.restart.when_healthy: require_approval`.
 - No rollout in progress (`rollout_in_progress`; ODYS checks the same), not paused (`target_paused`),
@@ -488,8 +495,9 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
   "decision_ref": "odys:decision:${DECISION_ID}"
 ```
 
-On a calm database: HTTP 200 `blocked`, reason `target_healthy`. On a saturated one, a dry run first
-shows what would be ended, without opening an approval:
+On a calm database: HTTP 200 `blocked` with `target_healthy`, and with `evidence_contradicted` as
+well, because the `db_connections_saturated` signal claims what Guard does not measure. On a saturated
+one, a dry run first shows what would be ended, without opening an approval:
 
 ```sh
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -515,9 +523,10 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
   "options": { "dry_run": true }
 ```
 
-Answer: HTTP 200 `blocked` with the reason `dry_run` and `detail.would_select` (5 in the test). The
-request without `options` then answers HTTP 202 `pending_approval`, and the flow of section 6 follows;
-the outcome verdict is measured on the database.
+Answer: HTTP 200 `blocked` with the reason `dry_run` and `detail.would_select` (5 in the test), next to
+`approval_required`, which says that the real request would wait for an approval. The request without
+`options` then answers HTTP 202 `pending_approval`, and the flow of section 6 follows; the outcome
+verdict is measured on the database (`improved` in the test: 12 client connections before, 7 after).
 
 ## 11. ODYS actions Guard does not cover
 
