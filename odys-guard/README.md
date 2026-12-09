@@ -134,6 +134,8 @@ switch turns on by default only after the feature's end-to-end and failure tests
 
 - [docs/DEMO.md](docs/DEMO.md): Claude Code connected to Guard on kind, step by step, and `demo/run.sh`.
 - [docs/API.md](docs/API.md): the HTTP API, the MCP tools, `guard kubectl`, approvals, error codes.
+- [docs/ODYS-INTEGRATION.md](docs/ODYS-INTEGRATION.md): how ODYS sends its actions to Guard: the mapping,
+  the tiers on both sides, the approval flow, tested curl examples.
 - [docs/POLICY.md](docs/POLICY.md): the policy file, its defaults and its evaluation order.
 - [docs/SECURITY.md](docs/SECURITY.md): the threat model, the bypass analysis, what Guard does not
   protect against, and a hardening checklist.
