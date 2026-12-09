@@ -98,10 +98,7 @@ impl Report {
             for n in &self.not_checkable {
                 *by_rule.entry(n.rule).or_default() += 1;
             }
-            let parts: Vec<String> = by_rule
-                .iter()
-                .map(|(r, n)| format!("{r} {n}"))
-                .collect();
+            let parts: Vec<String> = by_rule.iter().map(|(r, n)| format!("{r} {n}")).collect();
             s.push_str(&format!(" ({})", parts.join(", ")));
         }
         if let Some(a) = &self.anchor {

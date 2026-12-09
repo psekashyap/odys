@@ -22,7 +22,10 @@ pub fn conforming() -> Log {
     log.at(60).pending("act_2", "api");
     log.at(70);
     let decided = log.decided("act_2", ALICE, true);
-    log.start("act_2", Start::of("rollback", "api").approved(decided, ALICE));
+    log.start(
+        "act_2",
+        Start::of("rollback", "api").approved(decided, ALICE),
+    );
     log.executed("act_2");
     log.at(105).outcome("act_2", "worsened");
     log.at(106).compensation_received("act_3", "act_2", "api");
@@ -109,16 +112,16 @@ fn a_violation_is_one_line_with_the_rule_the_seq_and_the_action() {
         "{text}"
     );
     assert!(
-        text.lines()
-            .next()
-            .unwrap()
-            .starts_with(&format!(
-                "violation: NoActionAfterStop seq={seq} action=act_1: "
-            )),
+        text.lines().next().unwrap().starts_with(&format!(
+            "violation: NoActionAfterStop seq={seq} action=act_1: "
+        )),
         "{text}"
     );
     assert!(
-        text.lines().last().unwrap().starts_with("does not conform: "),
+        text.lines()
+            .last()
+            .unwrap()
+            .starts_with("does not conform: "),
         "{text}"
     );
     assert!(text.contains("1 violation;"), "{text}");

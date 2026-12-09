@@ -81,7 +81,10 @@ fn a_rule_broken_in_the_files_is_reported() {
     log.at(20).auto_start("act_1", "web");
     let tmp = tempfile::tempdir().unwrap();
     write_dir(tmp.path(), &log.records, 3);
-    only(&check_path(tmp.path(), None).unwrap(), Rule::NoActionAfterStop);
+    only(
+        &check_path(tmp.path(), None).unwrap(),
+        Rule::NoActionAfterStop,
+    );
 }
 
 #[test]
@@ -113,7 +116,11 @@ fn a_line_that_is_not_canonical_json_does_not_read() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("one.jsonl");
     let pretty = serde_json::to_string(&log.records[0]).unwrap() + "\n";
-    assert_ne!(pretty, lines(&log.records[..1]), "serde's field order is not canonical");
+    assert_ne!(
+        pretty,
+        lines(&log.records[..1]),
+        "serde's field order is not canonical"
+    );
     std::fs::write(&file, pretty).unwrap();
     let v = only(&check_path(&file, None).unwrap(), Rule::HashChain);
     assert_eq!(v.seq, 0);
@@ -167,8 +174,16 @@ fn a_path_that_cannot_be_read_or_holds_no_log_is_an_error_not_a_pass() {
 fn a_gap_in_the_file_numbering_does_not_read() {
     let log = small_log();
     let tmp = tempfile::tempdir().unwrap();
-    std::fs::write(tmp.path().join("audit-000001.jsonl"), lines(&log.records[..3])).unwrap();
-    std::fs::write(tmp.path().join("audit-000003.jsonl"), lines(&log.records[3..])).unwrap();
+    std::fs::write(
+        tmp.path().join("audit-000001.jsonl"),
+        lines(&log.records[..3]),
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("audit-000003.jsonl"),
+        lines(&log.records[3..]),
+    )
+    .unwrap();
     let report = check_path(tmp.path(), None).unwrap();
     assert_breaks(&report, &[Rule::HashChain]);
 }

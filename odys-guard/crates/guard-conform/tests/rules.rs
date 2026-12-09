@@ -172,7 +172,8 @@ fn start_requires_allow_a_start_decided_outside_enforce_mode() {
 #[test]
 fn start_requires_allow_a_compensation_start_whose_request_names_another_original() {
     let mut log = worsened("act_1", "web");
-    log.at(50).compensation_received("act_2", "act_other", "web");
+    log.at(50)
+        .compensation_received("act_2", "act_other", "web");
     log.start("act_2", Start::of("scale", "web").compensating("act_1"));
     only(&log.check(), Rule::StartRequiresAllow);
 }
@@ -218,7 +219,10 @@ fn no_denied_action_executes_a_start_after_approval_expired() {
         Some("act_1"),
         json!({"expires_at": ts(70)}),
     );
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     only(&log.check(), Rule::NoDeniedActionExecutes);
 }
 
@@ -228,7 +232,10 @@ fn a_denial_by_someone_who_may_not_decide_closes_nothing() {
     log.at(10).pending("act_1", "web");
     log.at(20).decided("act_1", "agent:other", false);
     let decided = log.at(21).decided("act_1", ALICE, true);
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     assert_conforms(&log.check());
 }
 
@@ -263,7 +270,10 @@ fn approved_by(log: &mut Log, id: &str, name: &str, by: &str) -> u64 {
 fn an_approved_action_conforms() {
     let mut log = Log::new();
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     log.executed("act_1");
     assert_conforms(&log.check());
 }
@@ -296,7 +306,10 @@ fn no_approval_tier_without_approval_an_approval_shown_another_hash() {
         Some("act_1"),
         json!({"approved": true, "by": ALICE, "shown_hash": hash_of("another"), "message": null}),
     );
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     only(&log.check(), Rule::NoApprovalTierWithoutApproval);
 }
 
@@ -306,7 +319,10 @@ fn no_approval_tier_without_approval_a_denial_named_as_the_approval() {
     log.at(10).pending("act_1", "web");
     // By a principal who may not decide, so the denial itself closes nothing.
     let denial = log.at(20).decided("act_1", "agent:other", false);
-    log.start("act_1", Start::of("rollback", "web").approved(denial, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(denial, ALICE),
+    );
     only(&log.check(), Rule::NoApprovalTierWithoutApproval);
 }
 
@@ -316,7 +332,10 @@ fn no_approval_tier_without_approval_an_approval_nobody_requested() {
     log.at(10).received("act_1", "rollback", "web");
     log.submit("act_1", "require_approval");
     let decided = log.at(20).decided("act_1", ALICE, true);
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     only(&log.check(), Rule::NoApprovalTierWithoutApproval);
 }
 
@@ -331,7 +350,12 @@ fn no_self_approval_the_requester_approves_its_own_request() {
 
 #[test]
 fn no_self_approval_an_agent_principal_approves() {
-    for by in ["agent:other", "sa:shop:default", "operator:", "guard:compensation"] {
+    for by in [
+        "agent:other",
+        "sa:shop:default",
+        "operator:",
+        "guard:compensation",
+    ] {
         let mut log = Log::new();
         let decided = approved_by(&mut log, "act_1", "web", by);
         log.start("act_1", Start::of("rollback", "web").approved(decided, by));
@@ -345,7 +369,10 @@ fn no_expired_approval_use_a_decision_at_the_expiry() {
     log.at(10).pending("act_1", "web");
     // The approval expires 60 s after it was requested: a decision at that instant is too late.
     let decided = log.at(70).decided("act_1", ALICE, true);
-    let seq = log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    let seq = log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     let v = only(&log.check(), Rule::NoExpiredApprovalUse);
     assert_eq!(v.seq, seq);
 }
@@ -354,8 +381,10 @@ fn no_expired_approval_use_a_decision_at_the_expiry() {
 fn no_expired_approval_use_a_start_after_the_expiry_of_an_approval_given_in_time() {
     let mut log = Log::new();
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
-    log.at(71)
-        .start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.at(71).start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     only(&log.check(), Rule::NoExpiredApprovalUse);
 }
 
@@ -363,8 +392,10 @@ fn no_expired_approval_use_a_start_after_the_expiry_of_an_approval_given_in_time
 fn a_start_one_millisecond_before_the_expiry_conforms() {
     let mut log = Log::new();
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
-    log.at(69)
-        .start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.at(69).start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     assert_conforms(&log.check());
 }
 
@@ -372,14 +403,20 @@ fn a_start_one_millisecond_before_the_expiry_conforms() {
 fn no_approval_reuse_one_approval_two_starts() {
     let mut log = Log::new();
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     log.executed("act_1");
     // The approval lasts a minute; the per-target cooldown would be broken inside it, so the second
     // start is on a policy without one.
     let mut policy = policy();
     policy["actions"]["rollback"]["cooldown"] = json!("0s");
     log.at(30).load_policy(policy);
-    let seq = log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    let seq = log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     // An approval is bound to one action id, so a second use is always a second start of that
     // action as well: both rules are broken, and both are reported.
     let report = log.check();
@@ -616,9 +653,10 @@ fn every_start_debited_a_debit_that_names_no_bucket() {
     log.at(10).received("act_1", "restart", "web");
     log.submit("act_1", "allow");
     let mut data = log.start_data("act_1", &Start::restart("web"));
-    data["debits"].as_array_mut().unwrap().push(
-        json!({"bucket": "", "capacity": 1, "refill_every": "1h", "level_before": 1}),
-    );
+    data["debits"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"bucket": "", "capacity": 1, "refill_every": "1h", "level_before": 1}));
     log.push(RecordType::ExecutionStarted, Some("act_1"), data);
     only(&log.check(), Rule::EveryStartDebited);
 }
@@ -736,7 +774,10 @@ fn a_debit_without_its_numbers_is_not_checkable() {
     log.at(10).received("act_1", "restart", "web");
     log.submit("act_1", "allow");
     let mut data = log.start_data("act_1", &Start::restart("web"));
-    data["debits"][3].as_object_mut().unwrap().remove("refill_every");
+    data["debits"][3]
+        .as_object_mut()
+        .unwrap()
+        .remove("refill_every");
     let seq = log.push(RecordType::ExecutionStarted, Some("act_1"), data);
     let report = log.check();
     assert_conforms(&report);
@@ -992,7 +1033,10 @@ fn no_effect_without_anchored_grant_a_start_on_an_approval_the_anchor_never_conf
     let mut log = Log::new();
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
     log.unconfirmed(decided, "approval_decided", "anchor_write_failed");
-    let seq = log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    let seq = log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     let v = only(&log.check(), Rule::NoEffectWithoutAnchoredGrant);
     assert_eq!((v.seq, v.action_id.as_deref()), (seq, Some("act_1")));
 }
@@ -1003,7 +1047,10 @@ fn a_second_approval_after_a_void_one_conforms() {
     let void = approved_by(&mut log, "act_1", "web", ALICE);
     log.unconfirmed(void, "approval_decided", "anchor_write_failed");
     let decided = log.at(30).decided("act_1", ALICE, true);
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     assert_conforms(&log.check());
 }
 
@@ -1013,7 +1060,10 @@ fn no_effect_without_anchored_grant_an_approval_older_than_a_state_reset() {
     let decided = approved_by(&mut log, "act_1", "web", ALICE);
     log.at(25).state_reset();
     log.at(30).stop_cleared();
-    log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     only(&log.check(), Rule::NoEffectWithoutAnchoredGrant);
 }
 
@@ -1103,7 +1153,10 @@ fn an_approval_without_a_readable_expiry_is_not_checkable() {
         json!({"action_hash": hash_of("act_1"), "requester": BOT}),
     );
     let decided = log.at(20).decided("act_1", ALICE, true);
-    let seq = log.start("act_1", Start::of("rollback", "web").approved(decided, ALICE));
+    let seq = log.start(
+        "act_1",
+        Start::of("rollback", "web").approved(decided, ALICE),
+    );
     let report = log.check();
     assert_conforms(&report);
     assert_eq!(report.not_checkable.len(), 1, "{report}");
