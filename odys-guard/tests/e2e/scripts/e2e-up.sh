@@ -49,7 +49,7 @@ for d in e-roll e-grow e-stop e-third e-gone e-kill; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
 # The crash-looping StatefulSets and DaemonSet: wait until each has its pods.
-for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable e-fixable e-stuck; do
+for app in db-fixable db-ordered db-ondelete agent-broken agent-fixable e-fixable e-stuck e-relapse; do
   for _ in $(seq 1 90); do
     [ -n "$(kc -n guard-e2e get pods -l "app=${app}" -o name 2>/dev/null)" ] && break
     sleep 2

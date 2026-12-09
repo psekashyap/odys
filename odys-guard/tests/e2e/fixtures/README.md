@@ -118,6 +118,7 @@ then gets its second revision (`set env REVISION=2`). Every one has `progressDea
 |---|---|---|
 | `e-fixable` | crash-looping until a restart sets `restartedAt`, 2 replicas | a restart is `improved` |
 | `e-stuck` | always crash-looping, 1 replica, Recreate | a restart is `no_change` |
+| `e-relapse` | crash-looping until a restart sets `restartedAt`; after it each container runs 14 s and exits 1 | a rollout that completes and then crash-loops is never `improved` (`unknown`, why `relapsed`) |
 | `e-roll` | revision 1 crash-loops, revision 2 runs | an approved rollback is `worsened` and rolled forward |
 | `e-grow`, `e-stop`, `e-third`, `e-gone`, `e-kill` | healthy at 2 replicas; pods started while their key in the ConfigMap `e-switches` is `yes` crash-loop | scale up `worsened` and scaled back; STOP blocks the scale-back; a third-party change blocks it (`target_changed`); a deleted target is `unknown`; Guard killed in the window acts once |
 

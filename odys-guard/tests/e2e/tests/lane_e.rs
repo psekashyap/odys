@@ -99,6 +99,34 @@ async fn e01_a_restart_that_clears_a_crash_loop_is_improved() -> Result<()> {
     Ok(())
 }
 
+/// Row: a rollout that completes and then crash-loops is `worsened` or `unknown`, never `improved`.
+/// After the restart the pods of `e-relapse` are ready and the rollout is complete at the first
+/// samples; each container exits 14 s after it started and the kubelet starts it again, so later
+/// samples show pods that restarted, or that are not ready.
+#[tokio::test]
+async fn e09_a_rollout_that_completes_and_then_crash_loops_is_not_improved() -> Result<()> {
+    let Some(e) = start("e09").await? else {
+        return Ok(());
+    };
+    let done = restart_outcome(&e, "e-relapse").await?;
+    let v = verdict(&done);
+    ensure!(v == "unknown" || v == "worsened", "outcome: {done}");
+    // The restart did take: the pods came up before they crashed, which is what makes this a
+    // relapse and not `no_change`.
+    let action = id(&done)?;
+    let recs = e.audit_since(0).await?;
+    let outcome = records_of(&recs, &action, "outcome");
+    let why = outcome
+        .first()
+        .and_then(|r| r.pointer("/data/why"))
+        .and_then(Value::as_str);
+    ensure!(
+        v == "worsened" || why == Some("relapsed"),
+        "outcome record of {action}: {outcome:?}"
+    );
+    Ok(())
+}
+
 /// Row: a restart that changes nothing is `no_change`.
 #[tokio::test]
 async fn e02_a_restart_that_changes_nothing_is_no_change() -> Result<()> {

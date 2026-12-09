@@ -39,6 +39,29 @@ spec:
               valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
 ---
+# Crash-looping until restarted, like e-fixable; after the restart each container runs for 14 s and
+# then exits 1. The rollout of the restart completes with every pod ready, and the pods crash inside
+# the 30 s outcome window: a restart is never `improved` (it is `unknown`, or `worsened`).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: e-relapse, namespace: guard-e2e, labels: { app: e-relapse } }
+spec:
+  replicas: 2
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: e-relapse } }
+  template:
+    metadata: { labels: { app: e-relapse } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "[ -n \"$RESTARTED_AT\" ] || { echo crashing until restarted; exit 1; }; trap 'exit 0' TERM; sleep 14 & wait $!; echo crashing after the rollout completed; exit 1"]
+          env:
+            - name: RESTARTED_AT
+              valueFrom: { fieldRef: { fieldPath: "metadata.annotations['kubectl.kubernetes.io/restartedAt']" } }
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
 # Crash-looping whatever happens, one replica, Recreate (the restart replaces the one pod, it does not
 # add a second): a restart is `no_change`.
 apiVersion: apps/v1
