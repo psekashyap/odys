@@ -36,7 +36,9 @@
 (* Every guard is one line with a name (`\* GUARD: <name>`); a rule that   *)
 (* the code checks in several places carries the same name on each line.   *)
 (* mutants.json removes each guard in turn and names the invariant TLC     *)
-(* must then violate; check.sh runs them.                                  *)
+(* must then violate; check.sh runs them. A check of the code that has no  *)
+(* tag here is one whose removal alone TLC does not notice, because a      *)
+(* named guard stands behind it; README.md lists them.                     *)
 (*                                                                         *)
 (* The invariants are judged by a monitor, as in OdysSafety: a step that   *)
 (* would break one adds its name to `bad`, computed from the state the     *)
@@ -237,7 +239,7 @@ ApplyResult(st, r) ==
 \* outcome (r.ok: the verdict is worsened). An outcome belongs to a change that was sent, never to a void start.
 ApplyOutcome(st, r, g) ==
     LET e == st.acts[r.a]
-        compensate == /\ r.ok                                  \* verdict worsened (see README: redundant behind comp-live-verdict)
+        compensate == /\ r.ok                                  \* the verdict is worsened (no tag: behind comp-live-verdict)
                       /\ e.compOf = 0                          \* GUARD: comp-not-of-compensation (apply.rs outcome)
                       /\ e.exec.compensate                     \* GUARD: comp-inverse-kind (apply.rs outcome)
     IN
@@ -247,7 +249,8 @@ ApplyOutcome(st, r, g) ==
     ELSE CloseAct(st, r.a)
 
 \* request_received with `compensates` (apply_received): a new action r.a for the compensation of r.orig, and the
-\* link from the original, which apply sets whatever it held before.
+\* link from the original, which apply sets whatever it held before. With such a record forged, that is how a
+\* second compensation starts for one original: GuardKernelForgedCompensation.cfg and README.md, "Finding".
 ApplyCompRequest(st, r) ==
     LET o == st.acts[r.orig] IN
     [st EXCEPT !.n = r.a,
@@ -346,10 +349,10 @@ CommitOK(st, a) ==
         approved == e.step = "Approved"
     IN
     /\ e.step \in {"Allowed", "Approved"}                      \* GUARD: commit-step
-    /\ e.compOf = 0
+    /\ e.compOf = 0                                            \* a compensation commits on its own path (no tag: behind commit-step)
     /\ Gates(st, a)
     /\ (approved => /\ now < e.appr.exp                        \* GUARD: approval-expiry (commit)
-                    /\ e.appr.state = "approved" /\ ~e.appr.consumed
+                    /\ e.appr.state = "approved" /\ ~e.appr.consumed   \* unused (no tag: behind commit-step)
                     /\ e.appr.by \in Operators                 \* GUARD: approver-is-operator (commit by_ok)
                     /\ e.appr.by /= e.req)                     \* GUARD: no-self-approval (commit by_ok)
     /\ (~approved => Tier(e.kind) /= "approval")               \* GUARD: approval-tier (commit approval_now_required)
@@ -522,7 +525,7 @@ CompGates(st, c) ==
     IN
     /\ o /= 0
     /\ e.step = "Received"                                     \* GUARD: comp-commit-step
-    /\ st.acts[o].step = "Compensating"
+    /\ st.acts[o].step = "Compensating"                        \* (no tag: implied by the other checks here)
     /\ st.acts[o].compId = c                                   \* GUARD: comp-once (commit_compensation)
     /\ st.acts[o].exec.confirmed                               \* GUARD: void-start-counts-nothing (commit_compensation)
     /\ ~st.stop                                                \* GUARD: comp-stop
