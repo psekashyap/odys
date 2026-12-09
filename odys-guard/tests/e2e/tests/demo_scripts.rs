@@ -5,7 +5,14 @@
 use guard_e2e::workspace_dir;
 use std::process::Command;
 
-const SCRIPTS: [&str; 4] = ["lib.sh", "up.sh", "run.sh", "down.sh"];
+const SCRIPTS: [&str; 6] = [
+    "lib.sh",
+    "up.sh",
+    "run.sh",
+    "down.sh",
+    "clip/scenes.sh",
+    "clip/record.sh",
+];
 
 #[test]
 fn demo_scripts_parse() {
@@ -32,7 +39,13 @@ fn demo_md_and_readme_name_the_scripts() {
         std::fs::read_to_string(workspace_dir().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
     };
     let demo = read("docs/DEMO.md");
-    for s in ["up.sh", "run.sh", "down.sh"] {
+    for s in [
+        "up.sh",
+        "run.sh",
+        "down.sh",
+        "clip/record.sh",
+        "clip/scenes.sh",
+    ] {
         assert!(
             demo.contains(&format!("demo/{s}")),
             "DEMO.md does not name demo/{s}"
