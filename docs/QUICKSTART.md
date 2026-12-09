@@ -186,7 +186,7 @@ start that does not finish deletes the cluster again only when its own `kind cre
 
 ### `odys run`
 
-`./odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+`./odys run <NAME>|--all [--profile small-sparse|small-dense|medium|large-sparse|large-dense] [--mode auto|observe]
 [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]`, or
 `./odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]`
 

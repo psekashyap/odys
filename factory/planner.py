@@ -179,7 +179,8 @@ CONTROL_SURGE_S = 300               # episodeharness.SurgeDuration
 CONTROL_SURGE_MULTIPLIER = 2        # healthycontrol.SurgeReplicas: the traffic driver at 2 replicas
 # `odys run --profile`: (profile id in profiles/, worldgen regime). large-sparse has no envelope of its own; it is judged
 # under the large-dense envelope, an upper bound (large_sparse worlds have 80-150 services, large_dense 120-200).
-RUN_PROFILES = {'small-sparse': ('small-sparse', 'small_sparse'), 'medium': ('medium-mixed', 'medium_mixed'),
+RUN_PROFILES = {'small-sparse': ('small-sparse', 'small_sparse'), 'small-dense': ('small-dense', 'small_dense'),
+                'medium': ('medium-mixed', 'medium_mixed'),
                 'large-sparse': ('large-dense', 'large_sparse'), 'large-dense': ('large-dense', 'large_dense')}
 DEFAULT_RUN_PROFILE = 'small-sparse'
 

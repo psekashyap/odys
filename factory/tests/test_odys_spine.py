@@ -475,10 +475,10 @@ class F06Images(Tmp):
 
 
 class RunProfiles(Tmp):
-    def test_the_offer_is_the_fourteen_scenarios_and_the_four_profiles(self):
+    def test_the_offer_is_the_fourteen_scenarios_and_the_five_profiles(self):
         self.assertEqual(list(planner.OFFERED), SCENARIOS)
         self.assertEqual(le.scenario_ids(), SCENARIOS)
-        self.assertEqual(sorted(planner.RUN_PROFILES), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
+        self.assertEqual(sorted(planner.RUN_PROFILES), ['large-dense', 'large-sparse', 'medium', 'small-dense', 'small-sparse'])
         self.assertEqual(planner.DEFAULT_RUN_PROFILE, 'small-sparse')
 
     def test_odys_scenarios_lists_name_alias_and_what_each_injects(self):
@@ -558,6 +558,7 @@ class RunByName(Tmp):
 
     def test_a_profile_selects_the_scenario_profile_and_the_world_regime(self):
         self.assertEqual(planner.run_profile(None), ('small-sparse', 'small_sparse'))
+        self.assertEqual(planner.run_profile('small-dense'), ('small-dense', 'small_dense'))
         self.assertEqual(planner.run_profile('medium'), ('medium-mixed', 'medium_mixed'))
         self.assertEqual(planner.run_profile('large-sparse'), ('large-dense', 'large_sparse'))
         self.assertEqual(planner.run_profile('large-dense'), ('large-dense', 'large_dense'))

@@ -106,7 +106,7 @@ class Cli(unittest.TestCase):
         return dict(self.env, ODYS_PYTHON=rec, ODYS_MODELS_PYTHON=rec), calls
 
     # ------------------------------------------------------------------------------------------------ the spine: up, run, stop, down
-    def test_scenarios_offers_the_fourteen_scenarios_and_the_four_profiles(self):
+    def test_scenarios_offers_the_fourteen_scenarios_and_the_five_profiles(self):
         rc, out = self.odys('scenarios', '--json')
         self.assertEqual(rc, 0, out)
         s = json.loads(out)
@@ -118,7 +118,7 @@ class Cli(unittest.TestCase):
         self.assertEqual([e['alias'] for e in s['scenario_details']],
                          ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2',
                           'HC-1', 'HC-2', 'HC-3'])
-        self.assertEqual(sorted(s['profiles']), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
+        self.assertEqual(sorted(s['profiles']), ['large-dense', 'large-sparse', 'medium', 'small-dense', 'small-sparse'])
         rc, out = self.odys('scenarios')
         self.assertEqual(rc, 0, out)
         for e in s['scenario_details']:
@@ -429,7 +429,7 @@ class Cli(unittest.TestCase):
                      'odys ui', 'odys demo', 'odys package', 'odys security check', 'odys doctor', 'odys report', 'odys replay', 'odys evaluate science',
                      'odys evaluate models', 'odys evaluate replay', 'odys govern', 'odys learn', 'odys pending', 'odys deny', 'odys check', 'odys approvals-root',
                      'odys models parity agreement', 'odys models parity reference', 'odys models parity shadow-check', 'odys help',
-                     '--profile small-sparse|medium|large-sparse|large-dense', '--clusters N', '--models [PATH]'):
+                     '--profile small-sparse|small-dense|medium|large-sparse|large-dense', '--clusters N', '--models [PATH]'):
             self.assertIn(word, out)
         self.assertIn('There is no approval step: `odys run` is the request', out)
         for word in ('odys local', 'odys lab', 'odys plan', 'odys m5', 'release candidate', 'LAB-SCOPE'):

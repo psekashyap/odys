@@ -32,7 +32,7 @@
 #                                  (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis). Cluster i: odys-local or odys-local-<i+1>,
 #                                  its own home under ODYS_LOCAL_HOME (kubeconfig, writer lock, STOP latch) and its own
 #                                  Prometheus port 19092+i. It never touches ~/.kube/config or a cluster it did not create
-#   odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+#   odys run <NAME>|--all [--profile small-sparse|small-dense|medium|large-sparse|large-dense] [--mode auto|observe]
 #            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
 #   odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
 #                                  a campaign: each scenario as one bounded Factory episode on cluster I (default 0), or

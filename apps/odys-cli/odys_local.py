@@ -2,7 +2,7 @@
 
     odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
             [--no-observability] [--no-preload] [--mode auto|observe] [--json]
-    odys run <NAME>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+    odys run <NAME>|--all [--profile small-sparse|small-dense|medium|large-sparse|large-dense] [--mode auto|observe]
             [--approve-high auto] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
             [--modcache DIR] [--json]
     odys run --resume CAMPAIGN [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH] [--modcache DIR] [--json]
