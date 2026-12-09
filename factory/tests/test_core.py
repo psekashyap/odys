@@ -178,10 +178,11 @@ class TestScale(unittest.TestCase):
     """docs/SCALE.md: the 32-vCPU caps, and modelled-usage admission of every built-in profile on them (the resource guard
     stays the safety net: caps, host gate and guard are unchanged)."""
 
-    # (cores, GiB, pods) admission needs on the 32-vCPU caps (docs/SCALE.md "Admission per profile")
-    NEED = {'small-sparse': (7.5, 10.92, 51), 'small-dense': (8.009, 13.2, 83), 'medium-mixed': (11.5, 17.5, 139),
-            'large-dense': (29.375, 40.78, 354)}
-    MODELED = ('small-dense', 'medium-mixed', 'large-dense')
+    # (cores, GiB, pods) admission needs on the 32-vCPU caps (docs/SCALE.md "Admission per profile"); large-dense is refused
+    NEED = {'small-sparse': (7.5, 10.92, 51), 'small-dense': (9.567, 20.53, 83), 'medium-mixed': (16.846, 36.15, 139)}
+    CALIBRATED = {'small-dense': 'CALIBRATED_LIVE', 'medium-mixed': 'CALIBRATED_LIVE', 'large-dense': 'CALIBRATED_EXTRAPOLATED'}
+    # the 2026-12-09 24-vCPU sweep: worker p95 2.81 cores and a 6.03 GiB host peak at 38 services, x 1.5 headroom
+    PER_SERVICE = (2.81 / 38 * 1.5, 6.03 / 38 * 1.5)
 
     def test_the_32_vcpu_caps_are_the_capacity_the_go_scale_test_materializes_against(self):
         from factory import local_env
@@ -192,17 +193,18 @@ class TestScale(unittest.TestCase):
         self.assertEqual((round(sum(n['allocatable']['cpu'] for n in w) * 1000), sum(n['allocatable']['memory'] for n in w) >> 20,
                           sum(n['allocatable']['pods'] for n in w)), (30940, 63436, 500))
 
-    def test_the_unmeasured_profiles_admit_on_modelled_usage(self):
+    def test_the_larger_profiles_carry_the_live_per_service_calibration(self):
         b = profile.builtin_profiles()
-        for pid in self.MODELED:
+        cpu, gib = self.PER_SERVICE
+        for pid, status in self.CALIBRATED.items():
             with self.subTest(pid):
-                env_ = b[pid]['resource_envelope']
-                ss = b['small-sparse']['resource_envelope']
-                self.assertEqual(b[pid]['envelope_evidence']['usage']['status'], 'MODELED')
-                # memory: the measured small-sparse usage scaled by pods; CPU: at least the measured small-sparse usage
-                self.assertAlmostEqual(env_['usage_memory_bytes'], ss['usage_memory_bytes'] * env_['pods'] / ss['pods'], delta=1)
-                self.assertGreater(env_['usage_cpu_cores'], ss['usage_cpu_cores'])
-                # the fault amplification 1.5 applies to the modelled usage; requests are not amplified (the request model)
+                env_, ev = b[pid]['resource_envelope'], b[pid]['envelope_evidence']
+                n = ev['usage']['services_max']
+                self.assertEqual(n, ev['requests']['services']['max'])
+                self.assertEqual(ev['usage']['status'], status)
+                self.assertAlmostEqual(env_['usage_cpu_cores'], n * cpu, places=3)
+                self.assertAlmostEqual(env_['usage_memory_bytes'] / (1 << 30), n * gib, places=3)
+                # the fault amplification 1.5 still applies to usage; requests and their prior floor are unchanged
                 self.assertEqual((env_['fault_amplification'], env_['safety_margin']), (1.5, 0.25))
                 self.assertEqual((env_['prior']['cpu_cores'], env_['prior']['memory_bytes'], env_['prior']['fault_amplification']),
                                  (env_['cpu_cores'], env_['memory_bytes'], 1.0))
@@ -210,7 +212,7 @@ class TestScale(unittest.TestCase):
         self.assertEqual(b['small-sparse']['envelope_evidence']['usage']['status'], 'MEASURED_LIVE', 'small-sparse usage is measured')
         self.assertEqual(ss['prior']['fault_amplification'], 1.5, 'and keeps its tighten-only v1 floor')
 
-    def test_every_profile_admits_on_the_32_vcpu_caps(self):
+    def test_the_calibrated_profiles_on_the_32_vcpu_caps(self):
         from factory import local_env
         host = host_workers(local_env.LARGE_WORLD_LIMITS)
         for pid, (cpu, gib, pods) in self.NEED.items():
@@ -219,21 +221,36 @@ class TestScale(unittest.TestCase):
                 self.assertEqual(a['verdict'], 'OK', a['shortfalls'])
                 self.assertEqual((round(a['need']['cpu'], 3), round(a['need']['memory'] / (1 << 30), 2), a['need']['pods']),
                                  (cpu, gib, pods))
-        env_ = profile.builtin_profiles()['large-dense']['resource_envelope']
-        # large-dense: max(requests x 1.0, modelled usage x 1.5) x 1.25 = 23.5 x 1.25 cores, inside the 30.94 a world gets
-        self.assertAlmostEqual(resources.assess(host, profile.builtin_profiles()['large-dense'])['need']['cpu'], env_['cpu_cores'] * 1.25)
+        a = resources.assess(host, profile.builtin_profiles()['large-dense'])
+        self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED', 'a 201-service world needs 201 x 0.111 x 1.5 x 1.25 = 41.8 cores')
+        self.assertEqual([s['dimension'] for s in a['shortfalls']], ['cpu', 'memory'])
+        self.assertAlmostEqual(a['need']['cpu'], 201 * self.PER_SERVICE[0] * 1.5 * 1.25, places=3)
+
+    def test_the_largest_calibrated_world_on_the_24_vcpu_sweep_caps(self):
+        """`odys up --cpus 20 --memory-gib 72 --max-pods 250` (the sweep's caps): a world gets 18.94 CPUs, 69.94 GiB and 500
+        pods; one service needs 0.111 x 1.5 x 1.25 = 0.208 cores and 0.238 x 1.5 x 1.25 = 0.446 GiB, so CPU binds at 91."""
+        from factory import local_env
+        host = host_workers(dict(local_env.LARGE_WORLD_LIMITS, cpus=20, memory_gib=72, max_pods=250))
+        for pid in self.CALIBRATED:
+            with self.subTest(pid):
+                m = resources.calibrated_max_services(host, profile.builtin_profiles()[pid])
+                self.assertEqual((m['services'], m['binding']), (91, 'cpu'))
+                self.assertEqual(m['per_service_need']['cpu_cores'], round(self.PER_SERVICE[0] * 1.5 * 1.25, 4))
+        m = resources.calibrated_max_services(host_workers(local_env.LARGE_WORLD_LIMITS), profile.builtin_profiles()['large-dense'])
+        self.assertEqual((m['services'], m['binding']), (138, 'memory'), 'on the 32-vCPU caps memory binds first')
 
     def test_the_guard_still_refuses_below_the_need(self):
         from factory import local_env
-        ld = profile.builtin_profiles()['large-dense']
-        for k, less in (('cpus', 30), ('memory_gib', 40), ('max_pods', 170)):
+        ld = profile.builtin_profiles()['medium-mixed']
+        for k, less in (('cpus', 17), ('memory_gib', 36), ('max_pods', 69)):
             with self.subTest(k):
                 a = resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, **{k: less})), ld)
                 self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED')
         busy = host_workers(local_env.LARGE_WORLD_LIMITS)
         busy['pods'] = [{'node': busy['nodes'][0]['name'], 'phase': 'Running', 'namespace': 'other',
-                         'containers': [{'requests': {'cpu': 2.0, 'memory': 0}}]}]
+                         'containers': [{'requests': {'cpu': 15.0, 'memory': 0}}]}]
         self.assertEqual(resources.assess(busy, ld)['verdict'], 'RESOURCE_BLOCKED', 'what already runs counts against it')
+        self.assertEqual(resources.assess(host_workers(local_env.LARGE_WORLD_LIMITS), ld)['verdict'], 'OK')
 
 
 class TestSpec(unittest.TestCase):

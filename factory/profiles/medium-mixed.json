@@ -71,11 +71,12 @@
    "arena/internal/liveworld/scale_test.go",
    "docs/SCALE.md"
   ],
-  "status": "PARTIAL (requests DERIVED_OFFLINE; usage MODELED; fault amplification NO_EVIDENCE)",
+  "status": "PARTIAL (requests DERIVED_OFFLINE; usage CALIBRATED_LIVE; fault amplification NO_EVIDENCE)",
   "usage": {
-   "method": "usage_cpu = 2.9618 cores (small-sparse measured p95) x modelled arena-node CPU 2.655 / 2.547 + 0.025 cores per pod beyond the 39 small-sparse pods; usage_memory = 1906311168 bytes (small-sparse measured p95) x pods / 39. The modelled arena-node CPU is the world safe-peak span rate (bounded by the trace sink at ~1,672 spans/s) times each execution's generated work plus 0.5 ms; it barely grows with services, so the per-pod term carries the idle cost of the extra datastores",
-   "reason": "no live medium_mixed world has been run: no kubelet resource evidence exists",
-   "status": "MODELED"
+   "method": "usage = services_max x the largest measured per-service usage of the 2026-12-09 24-vCPU sweep x 1.5 headroom: CPU 0.0739 cores/service (worker-node docker stats p95, hc-1.6 ep-598f565c612db9e74762, 38 services: 2.81 cores; hc-1.62 ep-f4efa96301c1575c141c, 55 services: 3.55 cores, 0.0645/service), memory 0.1587 GiB/service (host MemAvailable drop at the world peak, capacity/CALIBRATION.json: 6.03 GiB at 38 services; 5.19 GiB at 55). Node totals include datastores, brokers, the OTel collector, the trace sink, kubelet and containerd, so the per-service figure over-counts a service; requests and their prior floor are unchanged (docs/SCALE.md Measured)",
+   "reason": "measured on live small_dense (38 services) and medium_mixed (55 services) worlds",
+   "status": "CALIBRATED_LIVE",
+   "services_max": 81
   }
  },
  "profile_id": "medium-mixed",
@@ -97,8 +98,8 @@
    "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
   },
   "safety_margin": 0.25,
-  "usage_cpu_cores": 4.8874,
-  "usage_memory_bytes": 5425654863
+  "usage_cpu_cores": 8.9846,
+  "usage_memory_bytes": 20701883649
  },
  "scheduling": {
   "max_concurrent_worlds": 1,

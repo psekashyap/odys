@@ -113,6 +113,34 @@ def used_resources(environment, cap, usage=None, namespace_usage=None):
             max(mem, cap['requested']['memory'], (usage or {}).get('memory_bytes') or 0))
 
 
+def calibrated_max_services(environment, profile, families=None):
+    """The largest service count n for which a world of this profile, scaled per service, fits the environment's free
+    capacity under assess()'s own rule: need(n) = max(requests per service x n x pods amplification, usage per service x n
+    x fault amplification) x (1 + margin), per dimension, with pods at 1.2 n + 5 (the profile's topology floor). Per-service
+    figures are the profile's envelope over its services_max (envelope_evidence.usage.services_max, else
+    envelope_evidence.requests.services.max). A report for docs/SCALE.md and the planner's explanations: admission itself
+    is still assess() on the selected world's profile."""
+    env = profile['resource_envelope']
+    ev = profile.get('envelope_evidence') or {}
+    n_max = (ev.get('usage') or {}).get('services_max') or ((ev.get('requests') or {}).get('services') or {}).get('max')
+    if not n_max:
+        return None
+    cap = node_capacity(environment)
+    amp, _ = fault_amplification(profile, families)
+    margin = float(env.get('safety_margin', 0.25))
+    used_cpu, used_mem = used_resources(environment, cap)
+    free = {'cpu': cap['allocatable']['cpu'] - used_cpu, 'memory': cap['allocatable']['memory'] - used_mem,
+            'pods': cap['allocatable']['pods'] - cap['requested']['pods']}
+    per = {}
+    for d, ek, uk in (('cpu', 'cpu_cores', 'usage_cpu_cores'), ('memory', 'memory_bytes', 'usage_memory_bytes')):
+        per[d] = max(env[ek] * amp['pods'], (env.get(uk) or 0) * amp[d]) * (1 + margin) / float(n_max)
+    best = {d: int(free[d] // per[d]) for d in per}
+    best['pods'] = int((free['pods'] - 5) // 1.2)
+    binding = min(best, key=best.get)
+    return {'services': max(0, best[binding]), 'binding': binding, 'by_dimension': best,
+            'per_service_need': {'cpu_cores': round(per['cpu'], 4), 'memory_gib': round(per['memory'] / (1 << 30), 4)}}
+
+
 def assess(environment, profile, concurrency=1, usage=None, observability_overhead=None, host=None, namespace_usage=None,
            families=None):
     """Return {verdict: OK|RESOURCE_BLOCKED, free, need, shortfalls[], sources}.
