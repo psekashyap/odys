@@ -1,4 +1,4 @@
-# cargo-deny configuration (DESIGN.md section 14). Run from odys-guard/: `cargo deny check`.
+# cargo-deny configuration (DESIGN.md section 14). Run from the repository root: `cargo deny check`.
 
 [graph]
 # The targets Guard ships for: the static musl binary (x86_64; aarch64 best effort) and the developer

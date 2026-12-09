@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Guard image from odys-guard/Dockerfile and load it into the kind cluster.
+# Build the Guard image from the Dockerfile at the repository root and load it into the kind cluster.
 # DOCKER_BUILD_ARGS adds arguments to `docker build` (for example --build-arg BUILDER_IMAGE=<mirror>).
 # SKIP_BUILD=1 only loads an image that is already built.
 set -euo pipefail

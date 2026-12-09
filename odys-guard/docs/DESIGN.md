@@ -1248,8 +1248,8 @@ argument hash, single use, expiry, an approver who is not the requester, budgets
 rule, freezes, kill switches, a check after the change with a bounded automatic revert, and an admission
 policy that bounds its own writer. Guard's design claims none of those mechanisms as new. A hash-chained
 audit log is common as well and is not one of the five. Each item below says what Guard does and which
-test fails if it stops being true. For 12.1 the checks are the TLC runs of `formal/check.sh`, made by
-hand and by no CI job, and the conformance tests; 12.1 also says which parts of its plan are not built.
+test fails if it stops being true. For 12.1 the checks are the TLC runs of `formal/check.sh`, made on
+every push by the CI job `tlc`, and the conformance tests; 12.1 also says which parts of its plan are not built.
 Where others are ahead of the v0.1 design
 (approver groups, a flapping rule, signed receipts and transparency logs, an impact preview),
 PRIOR-ART.md section 6 says so; section 16 lists what v0.1 leaves for later, a flapping rule among it.
@@ -1260,8 +1260,8 @@ kube-handrail runs on AWS services for Amazon EKS.
 
 *Status: built in part.* In the tree: `formal/` (the TLA+ specification `GuardKernel.tla`, eight TLC
 configurations, the 42 mutants of `mutants.json`, and `check.sh`, which runs TLC and checks
-traceability), the crate `guard-conform`, and the command `guard audit conform`. Not built: a CI job
-for TLC (`check.sh` is run by hand), the link from guard names to conformance rule ids, the rollout,
+traceability), the crate `guard-conform`, the command `guard audit conform`, and the CI job `tlc`, which runs
+`check.sh` on every push. Not built: the link from guard names to conformance rule ids, the rollout,
 namespace and liveness parts of the model, conformance in property tests and against sabotaged
 kernels, and graph-walk conformance. Each paragraph below says what exists and what does not.
 `formal/README.md` has the bounds, the results, what is not modelled and where the model is weaker
@@ -1330,9 +1330,9 @@ line, when a mutant names an invariant the specification does not define or its 
 check, and when a mutant survives or violates another invariant first. A rule checked at Submit and
 again at Commit carries the same guard name on both lines, and
 its mutant removes every line with that name. Removing the Submit line alone violates nothing, because
-the Commit line still holds, as the ODYS mutants found. The script is run by hand
-(`TLA2TOOLS_JAR=... odys-guard/formal/check.sh`, or `check.sh --trace` for this check alone, without
-TLC); no CI job runs it.
+the Commit line still holds, as the ODYS mutants found. CI runs the script on
+every push (job `tlc`); by hand: `TLA2TOOLS_JAR=... formal/check.sh`, or `check.sh --trace` for this
+check alone, without TLC.
 
 Two parts of the rule as it was planned are not built. The guard names are not rule ids of
 `guard-conform`: its rules are named after invariants, 13 of its 21 rule ids are names of model
@@ -1392,9 +1392,10 @@ crash, or a refill followed by a second exhaustion of a bucket is outside every 
 
 *Cost.* `check.sh` with no argument (the fast, budget and compensation configurations, the 42 mutants
 and the traceability check) takes about 4 minutes; `check.sh --medium` runs the medium configuration
-alone and takes 8 to 12 minutes. The split that was planned for CI (the fast configuration and every
-mutant on every push, the medium configuration nightly and before a release) is not set up: no CI job
-runs TLC (section 14). For comparison, the sizing data from the ODYS specification that the plan
+alone and takes 8 to 12 minutes. Of the split that was planned for CI (the fast configuration and every
+mutant on every push, the medium configuration nightly and before a release), the first half is set
+up: the job `tlc` runs `check.sh` with no argument on every push; no job runs the medium
+configuration (section 14). For comparison, the sizing data from the ODYS specification that the plan
 started from: its fast configuration explored about 1.66 million distinct states in under a minute on
 four cores, its medium configuration about 39 million in about half an hour, and all 20 of its mutants
 were killed.
@@ -1742,7 +1743,7 @@ Audit]`, and with the ConfigMap absent it is not.
 One Cargo workspace, one binary.
 
 ```
-odys-guard/
+<repository root>/
 ├── Cargo.toml                  workspace, shared lints, dependency versions (exact pins in Cargo.lock)
 ├── rust-toolchain.toml         a pinned stable toolchain, Rust 1.95 or later
 ├── deny.toml                   licences, sources, banned crates (below)
@@ -1765,7 +1766,7 @@ odys-guard/
 │   │                           format and not on `guard-core`.
 │   └── guard/                  the binary: clap CLI wiring everything together
 ├── formal/                     the TLA+ model of the kernel, its TLC configurations, mutants.json and
-│                               check.sh (section 12.1). Run by hand; not part of the build or of CI.
+│                               check.sh (section 12.1). Not part of the cargo build; CI's `tlc` job runs it.
 ├── redteam/cases/              the attack corpus
 ├── deploy/
 │   ├── helm/odys-guard/        chart
@@ -1889,26 +1890,25 @@ Notes on these choices:
   `admissionregistration.k8s.io/v1` since 1.30, so the admission policies need nothing newer. v0.1 CI
   tests 1.37 only; 1.33 to 1.36 are untested in v0.1, and the documentation says so wherever the range
   is given.
-- **CI** (`.github/workflows/guard.yml`, filtered to `odys-guard/**` while the project lives in the ODYS
-  repository; it moves with the project at release). Jobs on every push: `fmt` (`cargo fmt --check`);
+- **CI** (`.github/workflows/ci.yml`). Jobs on every push and pull request: `fmt` (`cargo fmt --check`);
   `clippy` (`-D warnings`); `test` (`cargo test --workspace`); `audit` (`cargo audit`); `deny`
   (`cargo deny check`); `chart` (`helm lint`, and the plain admission manifests kept in step with the
-  chart); `e2e` (the musl image, every `guard-e2e` suite and the red-team suite on kind, with the
+  chart); `tlc` (`formal/check.sh`: TLC on the model, the mutants, the traceability check); `e2e`
+  (the musl image, every `guard-e2e` suite and the red-team suite on kind, with the
   scorecard and the collected audit log as artifacts, then the `guard-kube` kind tests); `image-arm64`
-  (best effort). Of section 12.1, CI runs the conformance checker only: `test` runs the `guard-conform`
-  tests and the engine conformance tests, and `e2e` runs `tests/e2e/tests/zz_conform.rs`, which replays
-  the log the kind run left with `guard audit conform`. No job runs TLC, the mutants or the
-  traceability check: `formal/check.sh` is run by hand. Planned (v0.2 or later): a job that runs
-  `check.sh` on every push and the medium configuration nightly, and `guard audit verify` and `guard
-  audit conform` over every log the jobs produce.
+  (best effort). Of section 12.1: `tlc` runs `formal/check.sh` with no argument; `test` runs the
+  `guard-conform` tests and the engine conformance tests, and `e2e` runs
+  `tests/e2e/tests/zz_conform.rs`, which replays the log the kind run left with `guard audit conform`.
+  Planned (v0.2 or later): the medium configuration nightly, and `guard audit verify` and `guard audit
+  conform` over every log the jobs produce.
 - **CI tool versions**, current at design time: runner `ubuntu-24.04`, named explicitly and not
   `ubuntu-latest`; `cargo-deny` through `EmbarkStudios/cargo-deny-action@v2`, with the action's
   `rust-version` input set to the project toolchain because its image carries an older one;
   `cargo-audit`; kind through `helm/kind-action` with node image `kindest/node:v1.37.0`. Actions are
-  pinned by commit SHA. No job runs TLC yet. When one is added (section 12.1), `tla2tools.jar` is to be
-  pinned by SHA-256 and cached by that hash, so an upstream rebuild of the release asset fails the job
-  instead of running an unpinned jar. The jar is not in the repository; `formal/README.md` records the
-  SHA-256 of the one used for the run it reports.
+  pinned by commit SHA. The `tlc` job downloads `tla2tools.jar` of the TLA+ tools release v1.7.4 and
+  checks it against its SHA-256 (in the workflow and in `formal/README.md`), so an upstream rebuild of
+  the release asset fails the job instead of running an unpinned jar; Java 21 is the runner image's
+  (`JAVA_HOME_21_X64`). The jar is not in the repository.
 
 ## 15. What is ported from ODYS, changed, or dropped
 
@@ -2020,8 +2020,8 @@ Not in v0.1 (v0.2 or later). This list agrees with the README's "Feature status"
   never writes `policy_rejected` (section 7).
 - TLS on the agent listener (`listen.agent_tls`); Guard refuses to start when it is set.
 - Of section 12.1 (the TLA+ model with its mutants and traceability script, `guard-conform` and `guard
-  audit conform` are in the tree): a CI job that runs TLC, the mutants and the traceability check
-  (`formal/check.sh` is run by hand); the link from guard names to conformance rule ids; the rollout,
+  audit conform` are in the tree, and CI runs `formal/check.sh`): a CI run of the medium
+  configuration; the link from guard names to conformance rule ids; the rollout,
   namespace and liveness parts of the model; conformance in property tests and against sabotaged
   kernels; and graph-walk conformance.
 - Rollback of StatefulSets and DaemonSets; v0.1 denies it with `kind_not_supported`.
@@ -2156,7 +2156,7 @@ listed as v0.2 in the README. A half-working safety feature is never shipped ena
 **Working method.** Phase 1 starts with a compiling workspace skeleton that fixes every shared type and
 trait (records, policy, requests, snapshots, kernel inputs and outputs, the `Cluster` trait). Lanes then
 fill in one crate or module each, test first, in their own worktrees, and are merged by the integrator.
-CI (`.github/workflows/guard.yml`, path filter `odys-guard/**`): `cargo fmt --check`, `cargo clippy -D
+CI (`.github/workflows/ci.yml`): `cargo fmt --check`, `cargo clippy -D
 warnings`, `cargo test`, `cargo audit`, `cargo deny check`, the kind end-to-end and red-team jobs on one
 Kubernetes version, a musl build and the image; arm64 best effort.
 

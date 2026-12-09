@@ -25,7 +25,7 @@ sends them with curl and checks every answer.
 - A kind cluster without another Guard install. The kind end-to-end tests use the same release name
   (`odys-guard`), the same namespaces and the same cluster-scoped admission policies; `demo/up.sh` stops
   when it finds them, and `tests/e2e/scripts/down.sh` removes them.
-- The image, built once from this directory (`odys-guard/`). It compiles Guard from source in a Rust
+- The image, built once from the repository root. It compiles Guard from source in a Rust
   container, so the first build takes many minutes:
 
   ```sh
@@ -104,7 +104,7 @@ Start `claude` in the same directory and check `/mcp`: `odys-guard` offers ten t
 `guard_terminate_db_connections`, `guard_status`, `guard_list_pending` and `guard_get_action`. None of
 them approves anything. Claude Code asks you before it calls a tool unless you have allowed it.
 
-Open a second terminal for the operator, in `odys-guard/`:
+Open a second terminal for the operator, at the repository root:
 
 ```sh
 export GUARD_SERVER=http://127.0.0.1:18081 GUARD_TOKEN_FILE=demo/out/tokens/operator.token

@@ -2,7 +2,7 @@
 #
 # ODYS Guard image (DESIGN.md section 14): one static musl binary on distroless static, non-root, no shell.
 #
-#   docker build -t odys-guard:dev odys-guard/
+#   docker build -t odys-guard:dev .
 #
 # The build runs natively for the target architecture (TARGETARCH amd64 or arm64; arm64 is built on an arm64
 # runner and is best effort in v0.1). `ring` needs a C compiler for the musl target, hence musl-tools.
