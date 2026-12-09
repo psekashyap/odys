@@ -16,6 +16,23 @@ pub(crate) fn child(parent: &str, seg: &str) -> String {
     format!("{parent}/{}", pointer_seg(seg))
 }
 
+/// The pointer of a member whose name is the agent's own text, for a problem that is recorded: the
+/// name goes through the redactor first (as a whole, before it is cut or escaped, or a credential in
+/// it would no longer be recognised), and a long one is cut, so that a problem stays small whatever
+/// the request holds.
+pub(crate) fn agent_member(parent: &str, name: &str) -> String {
+    const MAX_NAME_BYTES: usize = 64;
+    let (name, _) = guard_audit::redact::redact_str(name);
+    if name.len() <= MAX_NAME_BYTES {
+        return child(parent, &name);
+    }
+    let mut cut = MAX_NAME_BYTES;
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    child(parent, &format!("{}...", &name[..cut]))
+}
+
 pub(crate) fn parse(body: &[u8]) -> Result<Value, RequestError> {
     if body.len() > limits::BODY_BYTES {
         return Err(RequestError::InvalidJson(format!(

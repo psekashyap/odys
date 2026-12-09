@@ -1,7 +1,7 @@
 //! Params per action (API.md section 6): typed, ranged, defaults filled in, unknown keys refused, every
 //! problem collected. Any problem is `invalid_params`, a decision, never an HTTP error.
 
-use super::strict::child;
+use super::strict::agent_member;
 use super::{DbSessionState, FieldProblem, Params};
 use crate::action::ActionName;
 use serde_json::{Map, Value, json};
@@ -40,18 +40,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The pointer of a member of `params`. The name is the agent's: a long one is cut, so that a
-    /// problem stays small whatever the request holds.
+    /// The pointer of a member of `params`. The name is the agent's: redacted, and a long one cut.
     fn path(key: &str) -> String {
-        const MAX_NAME_BYTES: usize = 64;
-        if key.len() <= MAX_NAME_BYTES {
-            return child("/params", key);
-        }
-        let mut cut = MAX_NAME_BYTES;
-        while !key.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        child("/params", &format!("{}...", &key[..cut]))
+        agent_member("/params", key)
     }
 
     fn problem(&mut self, key: &str, text: impl Into<String>) {

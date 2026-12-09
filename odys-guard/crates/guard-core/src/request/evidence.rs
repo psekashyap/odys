@@ -2,7 +2,7 @@
 //! is never trusted: this module only checks its shape. The section 2 size limits are HTTP errors;
 //! every other violation is a decision (`evidence_missing`, `evidence_invalid`).
 
-use super::strict::child;
+use super::strict::{agent_member, child};
 use super::{Evidence, EvidenceCheck, FieldProblem, Signal, SignalType, SignalValue, limits};
 use guard_audit::UnixMillis;
 use regex::Regex;
@@ -61,19 +61,32 @@ fn signal_type(s: &str) -> Option<SignalType> {
     })
 }
 
+/// The most problems of one evidence object that are kept (and recorded).
+const MAX_PROBLEMS: usize = 32;
+
 struct Checker {
     problems: Vec<FieldProblem>,
 }
 
 impl Checker {
+    /// At most [`MAX_PROBLEMS`] are kept, then one line that says the list was cut: evidence is the
+    /// agent's, and one problem per element of a long array would be recorded as many times the
+    /// request.
     fn problem(&mut self, path: &str, text: impl Into<String>) {
-        self.problems.push(FieldProblem::new(path, text));
+        match self.problems.len() {
+            n if n < MAX_PROBLEMS => self.problems.push(FieldProblem::new(path, text)),
+            MAX_PROBLEMS => self.problems.push(FieldProblem::new(
+                "/evidence",
+                format!("more than {MAX_PROBLEMS} problems; the rest is not listed"),
+            )),
+            _ => {}
+        }
     }
 
     fn unknown_keys(&mut self, m: &Map<String, Value>, path: &str, allowed: &[&str]) {
         for k in m.keys() {
             if !allowed.contains(&k.as_str()) {
-                self.problem(&child(path, k), "unknown field");
+                self.problem(&agent_member(path, k), "unknown field");
             }
         }
     }
