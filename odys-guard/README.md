@@ -146,6 +146,7 @@ switch turns on by default only after the feature's end-to-end and failure tests
 - [docs/SAFETY-SCORECARD.md](docs/SAFETY-SCORECARD.md): the result of the last red-team run.
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md): the independent review before v0.1: findings
   fixed, and findings still open.
+- [RELEASE-NOTES.md](RELEASE-NOTES.md): what v0.1.0 contains, its evidence and its known limits.
 
 ## License
 
