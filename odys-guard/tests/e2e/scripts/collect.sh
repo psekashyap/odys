@@ -20,13 +20,21 @@ kc -n "${GUARD_NAMESPACE}" logs "deploy/${GUARD_RELEASE}" --all-containers --tim
   > "${dest}/guard-previous.log" 2>&1
 kc get events -A --sort-by=.lastTimestamp > "${dest}/events.txt" 2>&1
 
-# local-path names a volume directory <pv>_<namespace>_<claim>.
-node="${CLUSTER_NAME}-control-plane"
-dir="$(docker exec "${node}" sh -c \
-  "ls -d /var/local-path-provisioner/*_${GUARD_NAMESPACE}_${GUARD_RELEASE}-audit 2>/dev/null | head -n1")"
-if [[ -n "${dir}" ]]; then
-  docker cp "${node}:${dir}/." "${dest}/audit" && log "audit log copied from ${node}:${dir}"
+# local-path names a volume directory <pv>_<namespace>_<claim>, on the node the pod was scheduled to.
+found=""
+for node in $(kind get nodes --name "${CLUSTER_NAME}" 2>/dev/null); do
+  dir="$(docker exec "${node}" sh -c \
+    "ls -d /var/local-path-provisioner/*_${GUARD_NAMESPACE}_${GUARD_RELEASE}-audit 2>/dev/null | head -n1")"
+  if [[ -n "${dir}" ]]; then
+    rm -rf "${dest}/audit"
+    docker cp "${node}:${dir}/." "${dest}/audit" && log "audit log copied from ${node}:${dir}"
+    found="${node}"
+    break
+  fi
+done
+if [[ -z "${found}" ]]; then
+  echo "no audit volume found on any node of ${CLUSTER_NAME}" | tee "${dest}/audit-missing.txt" >&2
 else
-  echo "no audit volume found on ${node}" | tee "${dest}/audit-missing.txt" >&2
+  rm -f "${dest}/audit-missing.txt"
 fi
 exit 0
