@@ -1,0 +1,79 @@
+# The workloads of the ODYS examples (scripts/odys-examples.sh, docs/ODYS-INTEGRATION.md), applied by
+# scripts/e2e-up.sh on every run after workloads.yaml (which creates the protected namespace), then
+# `kubectl -n guard-e2e set env deployment/odys-roll REVISION=2` gives odys-roll its second revision.
+# Only the ODYS examples touch them. Every pod carries app=<deployment name>.
+---
+# Crash-looping (restart example: automatic). progressDeadlineSeconds is short so the rollout reads as
+# stalled within seconds: rollout suppression blocks a restart while a rollout progresses.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: odys-crash, namespace: guard-e2e, labels: { app: odys-crash } }
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 15
+  selector: { matchLabels: { app: odys-crash } }
+  template:
+    metadata: { labels: { app: odys-crash } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "echo crashing; exit 1"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy, 1 replica, no PodDisruptionBudget, no autoscaler (scale example: up automatically, back
+# down after an approval). The apply of every run sets it back to 1 replica.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: odys-scale, namespace: guard-e2e, labels: { app: odys-scale } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: odys-scale } }
+  template:
+    metadata: { labels: { app: odys-scale } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy, two revisions after `set env REVISION=2` (rollback example: the approval flow). Every
+# rollback makes a new revision, so a later run still has a previous revision to go back to.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: odys-roll, namespace: guard-e2e, labels: { app: odys-roll } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: odys-roll } }
+  template:
+    metadata: { labels: { app: odys-roll } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          env: [ { name: REVISION, value: "1" } ]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy and never changed (restart example: the request ODYS sends for an error-rate or latency
+# incident, on pods Kubernetes sees as healthy, is blocked with target_healthy; nothing runs).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: odys-steady, namespace: guard-e2e, labels: { app: odys-steady } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: odys-steady } }
+  template:
+    metadata: { labels: { app: odys-steady } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

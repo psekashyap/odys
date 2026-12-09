@@ -20,3 +20,8 @@ anyhow.workspace = true
 guard-redteam.workspace = true
 # Forged records for the anchor scenarios (src/state.rs): sealed so their hash chain verifies.
 guard-audit.workspace = true
+
+[dev-dependencies]
+# The policy snippet of docs/ODYS-INTEGRATION.md is loaded with Guard's own policy loader
+# (tests/odys_integration.rs).
+guard-core.workspace = true
