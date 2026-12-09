@@ -146,6 +146,10 @@ pub struct PodProblems {
     pub restarted_recent: i64,
     /// Pods not ready.
     pub not_ready_pods: i64,
+    /// Container restarts (`restartCount`), summed over the pods that are not terminating. The
+    /// outcome verdict compares it between samples (DESIGN.md section 10).
+    #[serde(default)]
+    pub restarts: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

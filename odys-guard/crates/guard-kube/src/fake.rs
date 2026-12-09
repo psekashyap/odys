@@ -816,6 +816,7 @@ impl FakeState {
                 }),
                 problems: problems.clone(),
                 created_at: Some(self.now),
+                terminating: false,
             });
         }
     }
@@ -827,6 +828,7 @@ impl FakeState {
             oom_killed_recent: 0,
             restarted_recent: 1,
             not_ready_pods: 0,
+            restarts: 0,
         };
         // Ready: all pods or none. Updated: all pods, or for a stalled update only the first one the
         // controller replaced (which crash-loops, as do the others).
@@ -1000,6 +1002,7 @@ impl FakeState {
                 }),
                 problems: problems.clone(),
                 created_at: Some(self.now),
+                terminating: false,
             });
         }
     }
@@ -1049,6 +1052,7 @@ impl FakeState {
                     oom_killed_recent: 0,
                     restarted_recent: 1,
                     not_ready_pods: 0,
+                    restarts: 0,
                 };
                 self.regenerate_pods(namespace, name, false, problems);
             }

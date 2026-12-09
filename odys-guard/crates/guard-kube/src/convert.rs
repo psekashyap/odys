@@ -343,6 +343,9 @@ pub fn pod_problems(statuses: &[ContainerStatus], now: UnixMillis) -> PodProblem
         if cs.restart_count > 0 && (started_recently || terminated_recently) {
             p.restarted_recent += 1;
         }
+        p.restarts = p
+            .restarts
+            .saturating_add(i64::from(cs.restart_count.max(0)));
     }
     p
 }
@@ -366,6 +369,7 @@ pub fn pod(pod: &Pod, now: UnixMillis) -> Result<PodObs, String> {
         controller: controller(&pod.metadata),
         problems: pod_problems(&statuses, now),
         created_at: pod.metadata.creation_timestamp.as_ref().map(millis),
+        terminating: pod.metadata.deletion_timestamp.is_some(),
         name,
     })
 }
@@ -483,6 +487,33 @@ mod tests {
         assert_eq!(p.crashlooping, 1);
         assert_eq!(p.oom_killed_recent, 1);
         assert_eq!(p.restarted_recent, 2);
+    }
+
+    /// The restart count of a pod is the sum over its containers, whatever state they are in now:
+    /// a container that crashed and is running and ready again still shows in it.
+    #[test]
+    fn restart_counts_add_up() {
+        let now = UnixMillis::parse_rfc3339("2026-12-08T10:00:00Z").unwrap();
+        let running = |restarts: i64| {
+            status(
+                json!({"name": "c", "image": "i", "imageID": "", "ready": true,
+                "restartCount": restarts,
+                "state": {"running": {"startedAt": "2026-12-08T09:59:58Z"}}}),
+            )
+        };
+        assert_eq!(pod_problems(&[running(0)], now).restarts, 0);
+        assert_eq!(pod_problems(&[running(1), running(4)], now).restarts, 5);
+    }
+
+    #[test]
+    fn a_pod_being_deleted_is_terminating() {
+        let now = UnixMillis::parse_rfc3339("2026-12-08T10:00:00Z").unwrap();
+        let mut v = json!({"metadata": {"name": "p", "namespace": "shop", "uid": "u1"}});
+        let p: Pod = serde_json::from_value(v.clone()).unwrap();
+        assert!(!pod(&p, now).unwrap().terminating);
+        v["metadata"]["deletionTimestamp"] = json!("2026-12-08T09:59:58Z");
+        let p: Pod = serde_json::from_value(v).unwrap();
+        assert!(pod(&p, now).unwrap().terminating);
     }
 
     /// Between back-offs a crash-looping container shows as terminated (kubectl: `Error`) or briefly

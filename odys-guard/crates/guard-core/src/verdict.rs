@@ -103,9 +103,53 @@ fn shape(s: &HealthSnapshot) -> Option<Shape> {
     }
 }
 
-/// Judge the window: `improved`/`worsened` only when the last two samples agree against the baseline;
-/// `unknown` when the target disappeared, a rollout was still progressing normally at the end, or there
-/// are fewer than two samples; `no_change` otherwise.
+/// Whether a workload sample shows the target settled: every pod it should have is ready, no
+/// container is crash-looping or was OOM-killed, the `Available` condition is not false, no rollout
+/// is moving or stalled, and the restart count was read. A sample without a restart count is never
+/// steady, so a verdict can never be `improved` on samples that could not show a restart.
+fn steady(s: &HealthSnapshot, desired_after: Option<i64>) -> bool {
+    s.restarts.is_some()
+        && badness(s, desired_after) == (0, 0, 0, 0)
+        && s.rollout != Some(RolloutState::Progressing)
+}
+
+/// How a workload's samples stand against "ready for the whole window" (DESIGN.md section 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stability {
+    /// Steady from some sample to the end, on at least two samples, with one restart count.
+    Settled,
+    /// Steady once, and after that a sample that is not steady or a restart count that moved:
+    /// the pods came up and then restarted, stopped being ready or were replaced.
+    Relapsed,
+    /// Never steady, or steady only on the last sample.
+    NotSettled,
+}
+
+fn stability(samples: &[&HealthSnapshot], desired_after: Option<i64>) -> Stability {
+    let Some(first) = samples.iter().position(|s| steady(s, desired_after)) else {
+        return Stability::NotSettled;
+    };
+    let at_first = samples[first].restarts;
+    let held = samples[first + 1..]
+        .iter()
+        .all(|s| steady(s, desired_after) && s.restarts == at_first);
+    if !held {
+        Stability::Relapsed
+    } else if samples.len() - first >= 2 {
+        Stability::Settled
+    } else {
+        Stability::NotSettled
+    }
+}
+
+/// Judge the window. `worsened` when the last two samples are both worse than the baseline.
+/// `improved` when they are both better and, for a workload, the target's pods stayed ready with
+/// no new restart from the first sample that showed them ready to the end of the window, on at
+/// least two samples. `unknown` when the target disappeared, a rollout was still progressing
+/// normally at the end, there are fewer than two samples, or a workload was ready and then was not
+/// (`relapsed`: a rollout that completes and then crash-loops is never `improved` or `no_change`),
+/// or got better without ever being seen ready for two samples (`not_settled`). `no_change`
+/// otherwise.
 ///
 /// Fail-closed additions: a sample (or baseline) that lacks the fields its shape needs, or that
 /// describes another kind of object than the baseline, is `unknown`. The second value says why, for an
@@ -139,11 +183,22 @@ pub fn judge(
     let base = badness(before, desired_after);
     let a = badness(prev, desired_after);
     let b = badness(last, desired_after);
-    if a < base && b < base {
-        (Verdict::Improved, None)
-    } else if a > base && b > base {
-        (Verdict::Worsened, None)
-    } else {
-        (Verdict::NoChange, None)
+    if a > base && b > base {
+        return (Verdict::Worsened, None);
     }
+    // Nodes and databases are judged on the last two samples alone.
+    let stability = match base_shape {
+        Shape::Workload => stability(&present, desired_after),
+        Shape::Node | Shape::Database => Stability::Settled,
+    };
+    if stability == Stability::Relapsed {
+        return unknown("relapsed");
+    }
+    if a < base && b < base {
+        return match stability {
+            Stability::Settled => (Verdict::Improved, None),
+            _ => unknown("not_settled"),
+        };
+    }
+    (Verdict::NoChange, None)
 }

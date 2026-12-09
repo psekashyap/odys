@@ -129,6 +129,7 @@ async fn pod_of_a_bare_replicaset_has_owner_facts() {
         }),
         problems: Default::default(),
         created_at: None,
+        terminating: false,
     });
     let s = snapshot(&c, TargetKind::Pod, "batch-x").await;
     let TargetState::Pod(p) = &s.target else {

@@ -12,6 +12,7 @@ fn wl(desired: i64, ready: i64, crash: i64, available: bool) -> HealthSnapshot {
         updated: Some(desired),
         crashlooping: Some(crash),
         oom_killed: Some(0),
+        restarts: Some(0),
         available_condition: Some(available),
         rollout: Some(RolloutState::Complete),
         revision: Some(2),
@@ -96,16 +97,16 @@ fn verdict_table() {
             NoChange,
         ),
         (
-            "last two disagree the other way",
+            "ready, then back to the baseline (a relapse)",
             bad(),
             vec![Some(good()), Some(bad())],
-            NoChange,
+            Unknown,
         ),
         (
-            "one better one worse",
+            "ready, then worse on one sample (a relapse)",
             bad(),
             vec![Some(good()), Some(worse())],
-            NoChange,
+            Unknown,
         ),
         ("one sample only", bad(), vec![Some(good())], Unknown),
         ("no samples", bad(), vec![], Unknown),
@@ -317,4 +318,125 @@ fn a_database_sample_without_its_threshold_is_unknown() {
         (v, why.as_deref()),
         (Verdict::Unknown, Some("sample_inconsistent"))
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// `improved` needs the target's pods Ready, with no new restart, from the first sample that shows
+// them ready to the end of the window (DESIGN.md section 10).
+// ---------------------------------------------------------------------------------------------
+
+fn restarted(n: i64) -> HealthSnapshot {
+    HealthSnapshot {
+        restarts: Some(n),
+        ..good()
+    }
+}
+
+fn why(before: HealthSnapshot, samples: Vec<Option<HealthSnapshot>>) -> (Verdict, Option<String>) {
+    judge(&before, &samples, None)
+}
+
+#[test]
+fn a_rollout_that_completes_and_then_restarts_is_not_improved() {
+    // Every sample shows 3 of 3 ready and no crash loop: the containers crashed and came back
+    // between the samples. Only the restart count shows it.
+    let (v, w) = why(
+        bad(),
+        vec![Some(restarted(0)), Some(restarted(0)), Some(restarted(3))],
+    );
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+}
+
+#[test]
+fn a_restart_between_the_last_two_ready_samples_is_not_improved() {
+    let (v, w) = why(bad(), vec![Some(restarted(0)), Some(restarted(1))]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+}
+
+#[test]
+fn ready_then_crashing_then_ready_again_is_not_improved() {
+    // The last two samples are both better than the baseline; the dip before them is the relapse.
+    let (v, w) = why(
+        bad(),
+        vec![
+            Some(restarted(0)),
+            Some(bad()),
+            Some(restarted(2)),
+            Some(restarted(2)),
+        ],
+    );
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+}
+
+#[test]
+fn a_rollout_that_completes_and_then_crash_loops_is_worsened_or_unknown() {
+    // Back to the baseline at the end: not `no_change`, the target was ready in between.
+    let (v, w) = why(bad(), vec![Some(good()), Some(bad()), Some(bad())]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+    // Worse than the baseline on the last two samples: worsened, as before.
+    let (v, _) = why(bad(), vec![Some(good()), Some(worse()), Some(worse())]);
+    assert_eq!(v, Verdict::Worsened);
+    // One bad sample at the very end is a relapse too.
+    let (v, w) = why(bad(), vec![Some(good()), Some(good()), Some(worse())]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+}
+
+#[test]
+fn restarts_before_the_target_was_ready_do_not_count() {
+    // A new pod that restarted while it came up, and has been ready with the same count since.
+    let (v, _) = why(
+        bad(),
+        vec![Some(bad()), Some(restarted(1)), Some(restarted(1))],
+    );
+    assert_eq!(v, Verdict::Improved);
+}
+
+#[test]
+fn better_but_never_fully_ready_is_not_improved() {
+    // 1 of 3 ready and two crash loops before; 2 of 3 ready and one crash loop after.
+    let partly = wl(3, 2, 1, true);
+    let (v, w) = why(bad(), vec![Some(partly.clone()), Some(partly)]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("not_settled"));
+}
+
+#[test]
+fn ready_only_at_the_last_sample_is_not_improved() {
+    // One better-but-not-ready sample, then one ready sample: nothing shows it stays ready.
+    let partly = wl(3, 2, 1, true);
+    let (v, w) = why(bad(), vec![Some(partly), Some(good())]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("not_settled"));
+}
+
+#[test]
+fn a_sample_without_a_restart_count_cannot_be_improved() {
+    let blind = HealthSnapshot {
+        restarts: None,
+        ..good()
+    };
+    let (v, w) = why(bad(), vec![Some(blind.clone()), Some(blind)]);
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("not_settled"));
+}
+
+#[test]
+fn a_scale_up_whose_new_pods_restart_after_becoming_ready_is_not_improved() {
+    let before = good();
+    let at = |restarts: i64| HealthSnapshot {
+        desired: Some(5),
+        ready: Some(5),
+        restarts: Some(restarts),
+        ..good()
+    };
+    let (v, w) = judge(&before, &[Some(at(0)), Some(at(0)), Some(at(2))], Some(5));
+    assert_eq!(v, Verdict::Unknown);
+    assert_eq!(w.as_deref(), Some("relapsed"));
+    let (v, _) = judge(&before, &[Some(at(0)), Some(at(0)), Some(at(0))], Some(5));
+    assert_eq!(v, Verdict::Improved);
 }

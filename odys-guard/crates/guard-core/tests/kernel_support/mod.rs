@@ -388,6 +388,7 @@ pub fn workload(name: &str, desired: i64, healthy: bool) -> WorkloadFacts {
             oom_killed_recent: 0,
             restarted_recent: if healthy { 0 } else { 2 },
             not_ready_pods: if healthy { 0 } else { 2 },
+            restarts: 0,
         },
         hpa: false,
         gitops: GitopsOwner::None,

@@ -26,6 +26,11 @@ pub struct HealthSnapshot {
     pub crashlooping: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oom_killed: Option<i64>,
+    /// Container restarts, summed over the target's pods that are not terminating. The outcome
+    /// verdict compares it between samples: a count that moves after the target became ready is a
+    /// new restart (or a replaced pod), and the outcome is then not `improved` (DESIGN.md section 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available_condition: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,6 +109,7 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
         updated: Some(w.updated),
         crashlooping: Some(w.problems.crashlooping),
         oom_killed: Some(w.problems.oom_killed_recent),
+        restarts: Some(w.problems.restarts),
         available_condition: w.available_condition,
         rollout: Some(w.rollout),
         revision: w.revision,
@@ -139,6 +145,7 @@ pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
         available: Some(ready),
         crashlooping: Some(p.problems.crashlooping),
         oom_killed: Some(p.problems.oom_killed_recent),
+        restarts: Some(p.problems.restarts),
         ..HealthSnapshot::default()
     }
 }

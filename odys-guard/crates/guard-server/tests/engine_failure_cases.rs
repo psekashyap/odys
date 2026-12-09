@@ -78,6 +78,33 @@ async fn row_restart_that_clears_a_crash_loop_is_improved() {
     assert_eq!(h.executed(), 1);
 }
 
+/// The rollout of the restart completes, the pods are ready, and then their containers crash and
+/// come back between two samples: every sample shows a healthy Deployment, only the restart count
+/// moved. That is not `improved`.
+#[tokio::test]
+async fn row_restart_whose_pods_come_up_and_then_restart_is_not_improved() {
+    let h = H::new().await;
+    h.cluster
+        .st()
+        .after_samples(NS, "web", 1, HealthChange::Healthy);
+    let r = h.restart_web().await;
+    let n = h.samples(NS, "web");
+    h.until("two samples", Duration::from_secs(3), |h| {
+        h.samples(NS, "web") >= n + 2
+    })
+    .await;
+    {
+        let mut st = h.cluster.st();
+        for name in st.pods_of(NS, "web") {
+            st.pod_mut(NS, &name).unwrap().problems.restarts += 1;
+        }
+    }
+    let r = h.finish_window(&r.id, 2).await;
+    assert_eq!(verdict(&r), Some(VerdictView::Unknown), "{r:?}");
+    assert_eq!(compensation_of(&r).0, CompensationState::None);
+    assert_eq!(h.executed(), 1);
+}
+
 #[tokio::test]
 async fn row_restart_that_changes_nothing_is_no_change() {
     let h = H::new().await;

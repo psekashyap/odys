@@ -252,6 +252,8 @@ pub struct PodObs {
     pub problems: PodProblems,
     /// `metadata.creationTimestamp`: when the controller last replaced this pod.
     pub created_at: Option<UnixMillis>,
+    /// `metadata.deletionTimestamp` is set: the pod is on its way out.
+    pub terminating: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -403,6 +405,10 @@ fn sum_problems(pods: &[&PodObs]) -> PodProblems {
         p.oom_killed_recent += pod.problems.oom_killed_recent;
         p.restarted_recent += pod.problems.restarted_recent;
         p.not_ready_pods += i64::from(!pod.ready);
+        // A pod on its way out is left out, so that its disappearance does not move the count.
+        if !pod.terminating {
+            p.restarts = p.restarts.saturating_add(pod.problems.restarts);
+        }
     }
     p
 }

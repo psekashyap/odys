@@ -586,6 +586,28 @@ async fn pod_problems_add_up() {
     assert_eq!(w.problems.restarted_recent, 2);
 }
 
+/// The restart count a sample carries: the sum over the workload's pods that are not being
+/// deleted. An old pod on its way out must not move the count when it finally disappears.
+#[tokio::test]
+async fn restarts_add_up_over_pods_that_are_not_terminating() {
+    let c = FakeCluster::new();
+    c.st().add_deployment("shop", "web", 3);
+    let t = dep("shop", "web");
+    assert_eq!(c.sample(&t).await.unwrap().unwrap().restarts, Some(0));
+    {
+        let mut st = c.st();
+        let names = st.pods_of("shop", "web");
+        st.pod_mut("shop", &names[0]).unwrap().problems.restarts = 2;
+        st.pod_mut("shop", &names[1]).unwrap().problems.restarts = 3;
+        let leaving = st.pod_mut("shop", &names[2]).unwrap();
+        leaving.problems.restarts = 40;
+        leaving.terminating = true;
+    }
+    let w = workload(&c, "shop", "web", false).await;
+    assert_eq!(w.problems.restarts, 5);
+    assert_eq!(c.sample(&t).await.unwrap().unwrap().restarts, Some(5));
+}
+
 #[tokio::test]
 async fn events_and_dry_runs_are_recorded() {
     let c = FakeCluster::new();

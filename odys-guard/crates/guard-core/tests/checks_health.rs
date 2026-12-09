@@ -143,13 +143,19 @@ fn snapshots() {
             updated: Some(3),
             crashlooping: Some(2),
             oom_killed: Some(0),
+            restarts: Some(0),
             available_condition: Some(false),
             rollout: Some(RolloutState::Complete),
             revision: Some(2),
             ..HealthSnapshot::default()
         }
     );
+    // The restart count of the pods reaches the snapshot the outcome verdict compares.
+    let mut restarted = crashing_deploy();
+    restarted.problems.restarts = 7;
+    assert_eq!(workload_snapshot(&restarted).restarts, Some(7));
     let p = crashing_pod();
+    assert_eq!(pod_snapshot(&p).restarts, Some(p.problems.restarts));
     let s = pod_snapshot(&p);
     assert_eq!(s.desired, Some(1));
     assert_eq!(s.ready, Some(0));
