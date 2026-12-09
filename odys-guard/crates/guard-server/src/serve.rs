@@ -7,7 +7,7 @@ use crate::admin::{self, AdminState};
 use crate::auth::{Authenticator, TokenReviewStatus, TokenReviewer};
 use crate::config::{AnchorKind, ServerConfig};
 use crate::engine::{Engine, EngineOptions, SystemClock};
-use crate::http_api::{self, AgentState};
+use crate::http_api::{self, AgentState, ConnLimits};
 use crate::mcp;
 use crate::notifier::{Notifier, Notify};
 use async_trait::async_trait;
@@ -202,8 +202,8 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
     tracing::info!(%agent_addr, %admin_addr, "guard is serving");
 
     tokio::select! {
-        r = http_api::serve(agent_l, agent_router) => r.map_err(|e| format!("agent listener: {e}")),
-        r = http_api::serve(admin_l, admin_router) => r.map_err(|e| format!("admin listener: {e}")),
+        r = http_api::serve(agent_l, agent_router, ConnLimits::AGENT) => r.map_err(|e| format!("agent listener: {e}")),
+        r = http_api::serve(admin_l, admin_router, ConnLimits::ADMIN) => r.map_err(|e| format!("admin listener: {e}")),
         _ = shutdown() => {
             tracing::info!("shutting down");
             Ok(())

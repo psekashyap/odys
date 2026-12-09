@@ -571,13 +571,136 @@ async fn metrics(State(st): State<AgentState>) -> Response {
         .into_response()
 }
 
-/// Serve a router on a listener with the peer address available to the failed-authentication limit.
-pub async fn serve(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
+/// The bounds on one listener's connections. Everything here applies before authentication.
+#[derive(Debug, Clone, Copy)]
+pub struct ConnLimits {
+    /// Connections served at one time. Further connections wait in the kernel's accept queue.
+    pub max_connections: usize,
+    /// Connections served at one time from one source address. One over it is closed at once.
+    pub max_per_source: usize,
+    /// How long a connection may take to send a whole request head, counted from the moment the
+    /// server starts waiting for one (so an idle connection is closed after this long too).
+    pub head_timeout: std::time::Duration,
+    /// The largest request head (request line and headers) in bytes.
+    pub max_head_bytes: usize,
+}
+
+impl ConnLimits {
+    /// The agent listener.
+    pub const AGENT: Self = Self {
+        max_connections: 256,
+        max_per_source: 64,
+        head_timeout: std::time::Duration::from_secs(10),
+        max_head_bytes: 64 * 1024,
+    };
+    /// The loopback admin listener: its own bound, which the agent listener cannot use up. Every
+    /// connection comes from a loopback address, so there is no separate share per source.
+    pub const ADMIN: Self = Self {
+        max_connections: 32,
+        max_per_source: 32,
+        head_timeout: std::time::Duration::from_secs(10),
+        max_head_bytes: 64 * 1024,
+    };
+}
+
+/// Serve a router on a listener, within `limits`, with the peer address available to the
+/// failed-authentication limit.
+///
+/// Every bound here applies before authentication (SECURITY.md section 8): a peer cannot hold more
+/// than its share of connections, a connection that does not send a whole request head in
+/// `head_timeout` is closed (an idle one too), and a head over `max_head_bytes` is refused. Each
+/// listener has its own bound, so the agent listener cannot use up the descriptors the admin
+/// listener needs for `guard stop`. A response may take as long as it needs: the timeout covers
+/// only the wait for a request head.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    limits: ConnLimits,
+) -> std::io::Result<()> {
+    use hyper_util::rt::{TokioIo, TokioTimer};
+    use tower::Service;
+
+    let slots = Arc::new(tokio::sync::Semaphore::new(limits.max_connections));
+    let sources = Arc::new(Sources::default());
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(limits.head_timeout)
+        .max_buf_size(limits.max_head_bytes);
+    loop {
+        // The slot is taken before the accept: over the bound, connections wait in the kernel's
+        // queue and cost this process nothing.
+        let Ok(slot) = slots.clone().acquire_owned().await else {
+            return Ok(());
+        };
+        let (stream, peer) = match listener.accept().await {
+            Ok(x) => x,
+            Err(e) => {
+                // A connection that failed before it was accepted is the peer's matter. Anything
+                // else (out of descriptors, for one) is waited out; the listener stays.
+                if !matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::ConnectionReset
+                ) {
+                    tracing::warn!(error = %e, "accept failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+                continue;
+            }
+        };
+        let Some(share) = sources.take(peer.ip(), limits.max_per_source) else {
+            continue;
+        };
+        let router = router.clone();
+        let service = hyper::service::service_fn(move |mut req: Request<hyper::body::Incoming>| {
+            req.extensions_mut().insert(ConnectInfo(peer));
+            router.clone().call(req.map(Body::new))
+        });
+        let conn = http.serve_connection(TokioIo::new(stream), service);
+        tokio::spawn(async move {
+            // An error here is the peer's: a timeout, a head over the limit, a reset.
+            let _ = conn.await;
+            drop((slot, share));
+        });
+    }
+}
+
+/// How many connections each source address has open on one listener.
+#[derive(Default)]
+struct Sources(std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>);
+
+/// One connection's place in its source address's share; given back when dropped.
+struct SourceShare {
+    sources: Arc<Sources>,
+    ip: std::net::IpAddr,
+}
+
+impl Sources {
+    fn take(self: &Arc<Self>, ip: std::net::IpAddr, max: usize) -> Option<SourceShare> {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let n = open.entry(ip).or_insert(0);
+        if *n >= max {
+            return None;
+        }
+        *n += 1;
+        Some(SourceShare {
+            sources: self.clone(),
+            ip,
+        })
+    }
+}
+
+impl Drop for SourceShare {
+    fn drop(&mut self) {
+        let mut open = self.sources.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = open.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                open.remove(&self.ip);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

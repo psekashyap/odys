@@ -988,6 +988,8 @@ dependencies = [
  "hex",
  "hmac",
  "http",
+ "hyper",
+ "hyper-util",
  "proptest",
  "rand 0.9.5",
  "reqwest",
