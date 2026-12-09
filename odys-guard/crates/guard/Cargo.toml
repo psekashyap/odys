@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 guard-core.workspace = true
 guard-audit.workspace = true
+guard-conform.workspace = true
 guard-kube.workspace = true
 guard-server.workspace = true
 guard-redteam.workspace = true
