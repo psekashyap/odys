@@ -38,8 +38,9 @@ With Guard, ODYS keeps deciding and screening, and stops writing to the cluster.
 executor step it sends one typed request to Guard's agent API with a Guard token. Guard checks the
 request against its own policy and the live cluster, executes it with its own credentials, asks a
 human operator first where its policy says so, records everything in its audit log, and watches the
-outcome. ODYS then needs no Kubernetes credential that can write, no `pods/exec` and no database
-password. Guard does not trust ODYS's checks and ODYS should not rely on Guard's: both run.
+outcome. Run in the cluster (section 3), ODYS then needs no Kubernetes credential at all: none that
+can write, no `pods/exec` and no database password. Guard does not trust ODYS's checks and ODYS
+should not rely on Guard's: both run.
 
 ## 2. The actions at a glance
 
@@ -49,7 +50,7 @@ remediation policy. "Approval" in Guard means an operator approves that exact ac
 
 | ODYS action | ODYS tier | Guard action | Guard tier, default policy | match |
 |---|---|---|---|---|
-| `restart` | LOW | `restart` | auto; `blocked` (`target_healthy`) when the target is healthy | partial: see section 7 |
+| `restart` | LOW | `restart` | auto; `blocked` (`target_healthy`) when the target is healthy, the usual case for an ODYS restart | partial: see section 7 |
 | `scale` | LOW | `scale` | auto for an increase, approval for a decrease | partial: a decrease waits for a human |
 | `rollback` | HIGH (floor) | `rollback` | approval (floor) | yes |
 | `terminate_db_connections` | HIGH (floor) | `terminate_db_connections` | off: `denied`; approval (floor) once switched on | partial: see section 10 |
@@ -101,17 +102,23 @@ a namespace per world (`arena-<episode>`); each new world namespace is therefore
 `helm upgrade` (which also creates Guard's Role and RoleBinding there) and a restart of Guard before
 Guard can act in it. Until then the answer is `denied` with `namespace_not_allowed`. Reuse a fixed set
 of world namespaces, or add the namespace before the episode starts. Guard does not read ODYS's
-ownership labels on a namespace; its allow-list and RBAC replace that check. The four system namespaces
-and Guard's own are refused whatever is listed.
+ownership labels on a namespace; its allow-list and RBAC replace that check. The three system namespaces
+(`kube-system`, `kube-public`, `kube-node-lease`) and Guard's own are refused whatever is listed.
 
 `GET /v1/policy` returns the effective policy as it applies to the caller (tiers, bounds, namespaces),
 so ODYS can read the tiers instead of assuming them.
 
 **Network.** The agent listener is plain HTTP on port 8080 in v0.1 (TLS is planned for v0.2). In the
 cluster it is the Service `http://<release>.<namespace>.svc:8080`, and the chart's NetworkPolicy admits
-only pods labelled `guard.odys.dev/agent: "true"`. From outside the cluster (ODYS's local shape), reach
-it through `kubectl port-forward` to the Guard pod, as the end-to-end suite does. The examples use
-`${GUARD_URL}` for that URL.
+only pods labelled `guard.odys.dev/agent: "true"`. Run ODYS as such a pod: that is the shape in which
+it holds no Kubernetes credential. The examples use `${GUARD_URL}` for the URL.
+
+From outside the cluster (ODYS's local shape) the only way in is `kubectl port-forward` to the Guard
+pod, as the end-to-end suite does. That needs a Kubernetes credential with `create` on `pods/portforward`
+in Guard's namespace, and a tunnel made with it reaches every port of the pod, the admin listener (8081,
+where operators approve) included. ODYS then holds a credential that can reach the approval API, and
+only the separation of the token classes (an agent token is refused there) keeps it from approving.
+Use this shape for development, not to run ODYS against a cluster that matters.
 
 ## 4. The request: what ODYS sends today and what Guard needs
 
@@ -128,10 +135,10 @@ ODYS today builds a `brain-request.v1` for its connector. This is where each fie
 | `decision_id` | `decision_ref` (recorded, at most 256 bytes) and the `Idempotency-Key` header (below). |
 | `idempotency_key` (`action_key`: incident, kind, target) | Do not use it as the `Idempotency-Key`: it stays the same across reassessments of one incident, and Guard returns a stored answer, `blocked` included, for the same key for 24 hours. |
 | `correlation.incident_id`, `experiment_id` | `requester.session` (a self-reported label, recorded, never authorised on). |
-| `effect_observed_at`, the decision's evidence | `evidence`: `observed_at` and at least one signal (section 4.1). Required for every mutating action. |
+| `effect_observed_at`, the decision's evidence | `evidence`: `observed_at` and at least one signal (section 4.1). Required for every mutating action. Not `effect_observed_at` as `observed_at`: ODYS sets it to the incident's `opened_at`, the first time the effect was seen, which is usually older than `evidence.max_age` by the time ODYS acts. `observed_at` is when ODYS last read the signals it sends. |
 | the Brain's rationale | `reason`: required free text. Recorded and shown to the approver as untrusted text; it never changes a decision. |
 | `evidence_ref`, `trace_ref` | `evidence.links` (at most 8 URL strings, shown as text, never fetched) or the `evidence.summary`. |
-| `requested_mode` `SHADOW` | `options.dry_run: true`: everything is evaluated and nothing changes. `OBSERVE`: do not call Guard. A request can only make Guard stricter. |
+| `requested_mode` | `AUTO_RECOVER` (ODYS's live mode): a request without `options`; Guard's tiers then decide whether it runs, waits for an approval or is refused. `SHADOW`: `options.dry_run: true`, everything is evaluated and nothing changes. `OBSERVE`: do not call Guard. A request can only make Guard stricter. |
 | `ttl_s` | No per-request TTL. An approval expires after the policy's `approvals.ttl` (default 15 minutes, 1 minute to 24 hours); evidence is judged once, against `evidence.max_age`. |
 | `authorization_context.principal` | The token's principal (section 3). |
 | `authorization_context.approval_ref` | None. Guard's approvals are Guard's own (section 6). |
@@ -148,9 +155,11 @@ Guard uses evidence for freshness and consistency and trusts none of it (API.md 
 
 - `evidence.observed_at` and every signal's `observed_at` must be no older than `evidence.max_age`
   (default 5 minutes, 30 seconds to 1 hour) when Guard receives the request: older is `blocked` with
-  `evidence_stale`. ODYS waits `min_effect_observed_s` (90 s) before acting and lets a decision live
-  `decision_ttl_s` (600 s); a decision submitted more than 5 minutes after its data was observed needs
-  fresh observations or a larger `max_age`.
+  `evidence_stale`. Set them to the time ODYS last read the signal, not to the incident's
+  `effect_observed_at` (its `opened_at`): ODYS waits `min_effect_observed_s` (90 s) before acting and
+  lets a decision live `decision_ttl_s` (600 s), so a request stamped with the opening time is stale
+  whenever ODYS acts more than 5 minutes after the incident opened. A decision submitted more than 5
+  minutes after its data was read needs fresh observations or a larger `max_age`.
 - Signals of a type Guard can check against the cluster (`pods_crashlooping`, `pods_not_ready`,
   `pod_oom_killed`, `deployment_unavailable`, `rollout_stalled`, `db_connections_saturated`, two node
   types) must agree with what Guard sees, or the request is `blocked` with `evidence_contradicted`.
@@ -270,11 +279,18 @@ section 6). It sets `kubectl.kubernetes.io/restartedAt` on the pod template, the
 
 **Tier.** ODYS LOW, Guard auto. Guard adds preconditions ODYS does not have:
 
-- The target must be unhealthy now (`actions.restart.when_healthy: block`). A target whose replicas
-  are all ready, updated and available, with no container crash-looping or recently OOM-killed, is
-  `blocked` with `target_healthy`. ODYS restarts on latency or error
-  rates that Kubernetes does not see ("own processing time rose"), so such a restart is refused by the
-  default policy. To let a human decide instead, set `actions.restart.when_healthy: require_approval`.
+- The target must be unhealthy now (`actions.restart.when_healthy: block`). A target is healthy when
+  its controller has observed its current generation, its replicas are all ready, updated and available
+  (for a Deployment, its `Available` condition is true), and none of its containers is crash-looping,
+  was recently OOM-killed or restarted within the last ten minutes. A healthy target is `blocked` with
+  `target_healthy`.
+- That is the answer ODYS will usually get. ODYS selects a restart for an error-rate or a latency
+  incident ("errors originate in the workload itself", "own processing time rose"), measured outside
+  Kubernetes, while the pods are usually ready; for crashing pods (its `POD_CRASH` mechanism) it
+  escalates instead and rejects the restart, because the controller already restarts crashed pods. So
+  under the default policy most ODYS restarts are refused. To let a human decide them instead, set
+  `actions.restart.when_healthy: require_approval`; the answer is then HTTP 202 `pending_approval` and
+  the flow of section 6.
 - No rollout in progress (`rollout_in_progress`; ODYS checks the same), not paused (`target_paused`),
   at most `max_pods` pods (default 20), the namespace and per-target cooldowns (default 1 minute and 10
   minutes) and budgets (`cooldown_active`, `budget_exhausted`, with `retry_after_seconds`).
@@ -544,7 +560,10 @@ verdict is measured on the database (`improved` in the test: 12 client connectio
 
 ## 12. MCP instead of HTTP
 
-The same actions are MCP tools on `${GUARD_URL}/mcp` (streamable HTTP, the same bearer token):
+The same actions are MCP tools on `${GUARD_URL}/mcp` (streamable HTTP, the same bearer token). The MCP
+endpoint checks the `Host` header against the chart's Service names only; through a port-forward
+(`127.0.0.1`, `localhost`) it refuses every request unless the chart value
+`server.extraMcpAllowedHosts` lists those names. The tools are
 `guard_restart`, `guard_scale`, `guard_rollback`, `guard_terminate_db_connections`, `guard_status`,
 `guard_list_pending` and `guard_get_action` for polling. The tool result carries the same action
 resource as structured content. There is no approval tool. For a service like ODYS the HTTP API is the
