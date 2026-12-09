@@ -242,8 +242,8 @@
    "config": "GuardKernelBudgetGlobal.cfg",
    "edits": [
     {
-     "old": "[level |-> IF void THEN Max(0, r.level - 1) ELSE r.level - 1, last |-> r.last]   \\* GUARD: void-debit-clamp",
-     "new": "[level |-> r.level - 1, last |-> r.last]"
+     "old": "ELSE [level |-> Max(0, b.level - 1), last |-> Max(b.last, now)]                  \\* GUARD: void-debit-clamp",
+     "new": "ELSE [level |-> b.level - 1, last |-> Max(b.last, now)]"
     }
    ]
   },
@@ -422,6 +422,18 @@
    ]
   },
   {
+   "name": "comp-link-once",
+   "description": "a request_received that names an original it compensates is linked to it whatever the original's step and whatever compensation it already names, so a forged request after the anchor is resumed at recovery and starts a second compensation (apply.rs apply_received)",
+   "violates": "CompensationBounded",
+   "config": "GuardKernelForgedCompensation.cfg",
+   "edits": [
+    {
+     "old": "ELSE IF j = r.orig /\\ o.step = \"Compensating\" /\\ o.compId = 0 THEN [o EXCEPT !.compId = r.a]   \\* GUARD: comp-link-once",
+     "new": "ELSE IF j = r.orig THEN [o EXCEPT !.compId = r.a]"
+    }
+   ]
+  },
+  {
    "name": "comp-live-verdict",
    "description": "a compensation starts on a replayed outcome record, without a verdict Guard computed itself",
    "violates": "CompensationBounded",
@@ -531,13 +543,6 @@
    ]
   }
  ],
- "findings_about": "Configurations in which the unmodified spec violates an invariant, because the kernel as implemented allows the behaviour (formal/README.md, \"Finding\"). check.sh requires that each still does; when the kernel and the spec are fixed, the entry goes and the configuration joins the ones that must pass.",
- "findings": [
-  {
-   "name": "forged-compensation-request",
-   "description": "a request_received with `compensates`, appended after the anchor while Guard is down, replaces the original's compensation_id; recovery resumes it and, on a verdict that is still worsened, commit_compensation starts a second compensation for one original (apply.rs apply_received; recover.rs resume_compensation; steps.rs commit_compensation)",
-   "config": "GuardKernelForgedCompensation.cfg",
-   "violates": "CompensationBounded"
-  }
- ]
+ "findings_about": "Configurations in which the unmodified spec violates an invariant, because the kernel as implemented allows the behaviour. check.sh requires that each still does; when the kernel and the spec are fixed, the entry goes and the configuration joins the ones that must pass. There is none at present: the one finding of the first run (formal/README.md, \"Finding\") is fixed in the kernel, and its rule is the guard comp-link-once.",
+ "findings": []
 }

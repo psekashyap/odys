@@ -9,15 +9,16 @@ names violated.
 **What this is, and is not.** This is a model check, within stated bounds, of a model. It is not a proof
 of the Rust code. The specification was written by reading `crates/guard-core/src/kernel/` and the part
 of `crates/guard-server/src/engine.rs` that orders a record, its anchor and its effect, at commit
-6ba2f85. Nothing ties the two together mechanically. The conformance checker (`crates/guard-conform`,
-written on another branch while this was) replays real logs against rules that carry the names of these
-invariants, which is a link by name between a log and the invariants, not between the code and this
-specification. A passing run says that the rules, as modelled here, keep the invariants in every
+6ba2f85, and was then changed by hand for the kernel changes that followed its first run (listed under
+"Changes since the first run"). Nothing ties the two together mechanically. The conformance checker
+(`crates/guard-conform`) replays real logs against rules that carry the names of these invariants, which
+is a link by name between a log and the invariants, not between the code and this specification. A passing run says that the rules, as modelled here, keep the invariants in every
 behaviour of at most the configured size. It says nothing about larger behaviours, about what the model
 leaves out (listed below), or about a place where the code differs from the model.
 
-The run recorded here found one behaviour in which the kernel, as implemented, breaks an invariant. It
-is described under "Finding" and kept as a configuration that `check.sh` requires to fail.
+The first run found one behaviour in which the kernel, as implemented then, broke an invariant. The
+kernel was changed for it. It is described under "Finding"; its rule is now a guard of the specification
+with a mutant, and the configuration that showed it is one that must pass.
 
 ## Files
 
@@ -28,10 +29,9 @@ is described under "Finding" and kept as a configuration that `check.sh` require
 | `GuardKernelMedium.cfg` | The medium configuration: the fast one with 2 crashes and 2 forged records instead of 1 of each. |
 | `GuardKernelBudgetAction.cfg`, `...BudgetTarget.cfg`, `...BudgetRequester.cfg`, `...BudgetGlobal.cfg` | The budget family: in each, one of the four token buckets is the binding limit (capacity 1, the others 2). |
 | `GuardKernelCompensation.cfg` | One target, three actions: an action, its compensation, and room for one more. |
-| `GuardKernelForgedCompensation.cfg` | The finding: the unmodified specification violates `CompensationBounded` here. |
-| `mutants.json` | One mutant per guard name: the exact text of each tagged line, its replacement, the invariant TLC must then violate and the configuration to use. Also the list of findings. |
+| `GuardKernelForgedCompensation.cfg` | The compensation configuration with forged compensation requests: the one in which the first run found the finding. |
+| `mutants.json` | One mutant per guard name: the exact text of each tagged line, its replacement, the invariant TLC must then violate and the configuration to use. Also the list of open findings, which is empty. |
 | `check.sh` | Runs all of it. |
-| `finding_forged_compensation.rs` | The finding as a test against the real kernel. Not part of any crate: its header says how to run it. |
 
 ## How to run
 
@@ -48,11 +48,12 @@ odys-guard/formal/check.sh --trace                                         # tra
 In order, `check.sh`:
 
 1. runs TLC on the unmodified specification with the fast configuration and with every other
-   configuration a mutant names (the budget family and the compensation configuration), and requires
-   that each ends with no error;
+   configuration a mutant names (the budget family and the two compensation configurations), and
+   requires that each ends with no error;
 2. applies each mutant to a temporary copy of the specification, runs TLC, and requires a violation of
    exactly the invariant the mutant names;
-3. runs each finding and requires that it still reproduces;
+3. runs each open finding of `mutants.json` (a configuration in which the unmodified specification is
+   known to violate an invariant) and requires that it still reproduces; there is none at present;
 4. checks traceability: every `GUARD:` tag has a mutant of the same name, that mutant edits every line
    that carries the tag and no other, every `old` text occurs exactly once, and every mutant and finding
    names an invariant the specification defines and its configuration checks.
@@ -121,19 +122,22 @@ A behaviour interleaves these steps, in any order the guards allow:
 - **An attacker who appends records while Guard is down** (`Forge`): well formed, with valid hashes,
   after the anchor. The types are a forged approval (by an operator who is not the requester, for the
   right hash), `stop_cleared`, `freeze_cleared`, `execution_started`, an `execution_result` that claims
-  the change was made, an `outcome` that claims it made things worse, and, in the finding's
-  configuration only, a `request_received` that names an action as the original it compensates. Time
-  may pass while Guard is down, which is the forger's choice of timestamp.
+  the change was made, an `outcome` that claims it made things worse, and, in
+  `GuardKernelForgedCompensation.cfg` only, a `request_received` that names an action as the original
+  it compensates. Time may pass while Guard is down, which is the forger's choice of timestamp.
 - **Outcome and compensation** (`Observe`, `Rejudge`, `Compensate`, `CommitComp`, `CommitCompRefuse`,
   `CompExpire`; `engine.rs` finish_watch, rejudge_worsened, `steps.rs` wants_compensation,
   commit_compensation): a verdict of worsened for a confirmed start of a kind that has a compensating
   action leaves the action waiting for its compensation. The compensation is a new action with its own
   anchored start, without budget, cooldown, freeze or approval, blocked by STOP. After a restart Guard
   compensates only on a verdict it computes again.
-- **The two rules for a void start** (a start after the anchored sequence number): nothing after it
+- **The rules for a void start** (a start after the anchored sequence number): nothing after it
   counts, so its `execution_result` and `outcome` are ignored, it is not watched and no compensation is
-  started for it; and it still debits, one token per bucket against the policy's own numbers and never
-  below zero, and still begins its cooldown, while nothing is sent.
+  started for it; it still debits, one token per bucket, never below zero and with no refill, and still
+  begins its cooldown, while nothing is sent; and one that names an action which already has its
+  execution, or is closed, leaves that action as it is.
+- **The link between an original and its compensation request** (`ApplyCompRequest`; `apply.rs`
+  apply_received): set only while the original waits for its compensation and names none.
 
 ## Invariants
 
@@ -167,7 +171,7 @@ for the two rules for a void start. `RolloutSuppressionRespected` and the livene
 
 ### The invariants and the rules of `guard-conform`
 
-`crates/guard-conform/src/rule.rs` (branch `guard-work`) has 21 rule ids. Thirteen are names of
+`crates/guard-conform/src/rule.rs` has 21 rule ids. Thirteen are names of
 invariants here: `NoDeniedActionExecutes`, `NoDuplicateExecutionAfterCrash`,
 `NoApprovalTierWithoutApproval`, `NoSelfApproval`, `NoExpiredApprovalUse`, `NoApprovalReuse`,
 `NoActionAfterStop`, `NoActionDuringFreeze`, `BudgetNeverNegative`, `CooldownRespected`,
@@ -200,24 +204,27 @@ principal classes exclude, so that the self-approval rule is not hidden behind t
 
 | configuration | constants | states generated | distinct states | depth | time |
 |---|---|---|---|---|---|
-| `Fast` | Requesters {a1, x1}, Operators {x1}, Targets {t1, t2}; kinds: restart (auto), scale (approval, has a compensation), delete_pod (deny); MaxActions 2, MaxTime 3, MaxCrashes 1, MaxForged 1 of any type but a compensation request; ApprovalTTL 2, CooldownTarget 2, CooldownGlobal 1; every capacity 2, RefillInterval 2 | 5,338,555 | 2,043,219 | 27 | 69 s (69 to 92 s over four runs) |
-| `Medium` | as `Fast`, with MaxCrashes 2 and MaxForged 2 | 35,941,793 | 13,234,755 | 31 | 7 min 53 s, and 11 min 51 s in a second run while other jobs loaded the machine |
-| `BudgetAction` | Requesters {a1, a2}, no operator, Targets {t1, t2}; kinds: restart and scale, both auto, no compensation; MaxActions 2, MaxTime 1, MaxCrashes 1, MaxForged 1 (`execution_started`); no cooldown; CapAction 1, the other capacities 2; RefillInterval 2, so no refill inside the bounds | 420,349 | 161,260 | 19 | 6 to 12 s |
-| `BudgetTarget` | the same with CapTarget 1 and the others 2 | 436,265 | 165,752 | 18 | 7 to 14 s |
-| `BudgetRequester` | the same with CapRequester 1 and the others 2 | 420,349 | 161,260 | 19 | 7 to 12 s |
-| `BudgetGlobal` | the same with CapGlobal 1 and the others 2 | 238,441 | 89,332 | 14 | 6 to 10 s |
-| `Compensation` | Requesters {a1}, no operator, Targets {t1}; one kind, scale (auto, has a compensation); MaxActions 3, MaxTime 1, MaxCrashes 1, MaxForged 3 (`execution_started`, `execution_result`, `outcome`); no cooldown; every capacity 3, RefillInterval 2 | 1,477,056 | 523,986 | 30 | 19 to 36 s |
-| `ForgedCompensation` (the finding) | as `Compensation`, with MaxForged 1 and the one forged type a compensation request | `CompensationBounded` violated after 80,963 states generated (one worker) | 38,042 | trace of 15 states | 3 s |
+| `Fast` | Requesters {a1, x1}, Operators {x1}, Targets {t1, t2}; kinds: restart (auto), scale (approval, has a compensation), delete_pod (deny); MaxActions 2, MaxTime 3, MaxCrashes 1, MaxForged 1 of any type but a compensation request; ApprovalTTL 2, CooldownTarget 2, CooldownGlobal 1; every capacity 2, RefillInterval 2 | 6,755,212 | 2,637,030 | 27 | 87 s |
+| `Medium` | as `Fast`, with MaxCrashes 2 and MaxForged 2 | 47,313,333 | 16,749,037 | 31 | 11 min 21 s, while other jobs loaded the machine |
+| `BudgetAction` | Requesters {a1, a2}, no operator, Targets {t1, t2}; kinds: restart and scale, both auto, no compensation; MaxActions 2, MaxTime 1, MaxCrashes 1, MaxForged 1 (`execution_started`); no cooldown; CapAction 1, the other capacities 2; RefillInterval 2, so no refill inside the bounds | 561,509 | 230,316 | 19 | 9 s |
+| `BudgetTarget` | the same with CapTarget 1 and the others 2 | 593,197 | 241,572 | 19 | 10 s |
+| `BudgetRequester` | the same with CapRequester 1 and the others 2 | 561,509 | 230,316 | 19 | 9 s |
+| `BudgetGlobal` | the same with CapGlobal 1 and the others 2 | 319,917 | 131,268 | 16 | 6 s |
+| `Compensation` | Requesters {a1}, no operator, Targets {t1}; one kind, scale (auto, has a compensation); MaxActions 3, MaxTime 1, MaxCrashes 1, MaxForged 3 (`execution_started`, `execution_result`, `outcome`); no cooldown; every capacity 3, RefillInterval 2 | 1,003,721 | 362,285 | 30 | 16 s |
+| `ForgedCompensation` | as `Compensation`, with MaxForged 2 and a fourth forged type, a compensation request | 958,056 | 351,082 | 29 | 15 s |
 
-Every run of the first seven rows ended with "Model checking completed. No error has been found."
+Every run ended with "Model checking completed. No error has been found." The numbers are those of the
+specification as it stands (after "Changes since the first run"). At the first run, against the kernel
+at commit 6ba2f85, `Fast` had 2,043,219 distinct states and `Compensation` 523,986, and the
+configuration with one forged compensation request violated `CompensationBounded` after 80,963 states.
 
 `Targets` are declared symmetric in every configuration with more than one. Times are wall-clock with
 two workers on a machine shared with other jobs, so they vary by some seconds from run to run.
 
 ## Guards and mutants
 
-The specification has 41 guard names on 56 lines. Each has one mutant in `mutants.json`, which removes
-or weakens the guard on every line that carries its name. In the run recorded here TLC caught all 41:
+The specification has 42 guard names on 57 lines. Each has one mutant in `mutants.json`, which removes
+or weakens the guard on every line that carries its name. In the run recorded here TLC caught all 42:
 each mutant violated the invariant named, and no other first. "Lines" is the number of tagged lines the
 mutant edits.
 
@@ -256,6 +263,7 @@ mutant edits.
 | `recover-indeterminate` | Recovery gives an interrupted confirmed start its result: indeterminate. (`recover.rs`; `engine.rs` recovery) | 1 | `EveryExecutionAudited` | fast |
 | `never-retry` | Recovery never sends the mutation of an interrupted execution again. (`engine.rs` recovery) | 1 | `NoDuplicateExecutionAfterCrash` | fast |
 | `comp-once` | At most one compensation is submitted and committed for one action. (`steps.rs` wants_compensation, commit_compensation) | 2 | `CompensationBounded` | compensation |
+| `comp-link-once` | A compensation request is linked to its original only while the original waits for its compensation and names none. (`apply.rs` apply_received) | 1 | `CompensationBounded` | forged compensation |
 | `comp-live-verdict` | A compensation is submitted and committed only on a verdict of worsened that this Guard process computed. (`engine.rs` finish_watch, rejudge_worsened) | 2 | `CompensationBounded` | compensation |
 | `comp-not-of-compensation` | A compensation is never compensated. (`steps.rs` commit_compensation (`compensate: false`), wants_compensation; `apply.rs` outcome) | 3 | `CompensationBounded` | compensation |
 | `comp-inverse-kind` | Only an action of a kind that has a compensating action is compensated. (`steps.rs` commit (`compensate` in the start record); `apply.rs` outcome) | 2 | `CompensationBounded` | fast |
@@ -284,6 +292,8 @@ untagged lines as covered.
 | the re-judgement acts only while the compensation has not started (`operator.rs` outcome_plan) | survives (compensation) | `comp-once` and `comp-commit-step`. |
 | the wait for a compensation ends only if none was submitted (`CompExpire`) | survives (compensation) | Closing the original early starts nothing. |
 | recovery closes what was received or allowed and not started (`recover.rs`) | survives (fast) | Such an action would be committed later with every gate judged again. The rule that an auto-tier action is never committed at recovery has no invariant here. |
+| a void start leaves an action that has its execution, or is closed, as it is (`apply.rs` apply_started; `inert` in the specification) | survives (compensation, forged compensation) | Without it the void start replaces the execution entry and recovery closes the action as `not_anchored`: nothing is sent, so no invariant fails. What is lost is the verification or the compensation of a real change, which no invariant here states. |
+| the original waits for its compensation, in `comp-link-once` (the `step` half of the line) | survives (forged compensation) | A request linked to an original in another step is never committed: `commit_compensation` needs a verdict Guard computed for an original that waits. What the half stops in the code is a forged request that keeps Guard's own compensation from being submitted later, which no invariant here states. The `compId` half alone, removed, violates `CompensationBounded`. |
 
 **`NoApprovalReuse` has no single-guard mutant.** Reuse of an approval is blocked three times over: a
 decision is accepted only while the action waits for one (`decide-pending`), commit accepts only an
@@ -294,12 +304,12 @@ cooldown, no crash: a trace of 9 states), which is how the invariant was shown n
 experiment is not part of `check.sh`, because a mutant there removes one guard. DESIGN.md section 12.1
 lists "allow approval reuse" as a mutant; this is why it is not one.
 
-## Finding: a forged compensation request starts a second compensation
+## Finding: a forged compensation request started a second compensation (fixed)
 
-`GuardKernelForgedCompensation.cfg` is `GuardKernelCompensation.cfg` with one forged record of the type
-the other configurations leave out: a `request_received` with `compensates`, appended after the anchor
-while Guard is down. TLC violates `CompensationBounded` on the unmodified specification with a trace of
-15 states:
+The first run of this model, against the kernel at commit 6ba2f85, found one behaviour in which the
+kernel broke an invariant. With one forged record of a type the other configurations left out, a
+`request_received` with `compensates` appended after the anchor while Guard is down, TLC violated
+`CompensationBounded` on the unmodified specification with a trace of 15 states:
 
 1. `Submit`, `Commit`, `AnchorOkStart`, `Send`, `Finish`: action 1, a scale, is executed.
 2. `Observe(1, worsened)`: Guard itself finds it worsened; the action waits for its compensation.
@@ -312,54 +322,33 @@ while Guard is down. TLC violates `CompensationBounded` on the unmodified specif
    resumes it.
 7. `Rejudge(1, still worsened)`, `CommitComp(3)`: a second compensation starts for action 1.
 
-The kernel does the same. `apply.rs` `apply_received` sets the original's `compensation_id` to the new
-action whatever it held before; `recover.rs` then lists the pair under `resume_compensation`, because
-the original is `Compensating` and names the new action; `engine.rs` `rejudge_worsened` commits it if
-two live samples still say worsened; and `steps.rs` `commit_compensation` accepts it, because its checks
-on the kernel's state (the compensation is `Received`, the original is `Compensating`, names this
-compensation and has a confirmed start) all hold.
+The kernel did the same: `apply_received` set the original's `compensation_id` to the new action
+whatever it held before, `recover` listed the pair under `resume_compensation`, `rejudge_worsened`
+committed it if two live samples still said worsened, and `commit_compensation` accepted it. The pins on
+what Guard left behind (`left_as_guard_left_it`), which the model does not have, stood in the way only
+when the first compensation's call had landed.
 
-To reproduce it in Rust: `finding_forged_compensation.rs` in this directory follows the trace above
-with the kernel's own test support. Copy it to `crates/guard-core/tests/` and run
-`cargo test -p guard-core --test finding_forged_compensation -- --nocapture`. Against the kernel at
-commit 6ba2f85 it passes, which means the behaviour is there: it ends with two `execution_started`
-records that compensate one original. In steps, with `Shell` from `tests/kernel_support`:
+The kernel now links an original to a compensation request only while the original waits for its
+compensation and names none (`apply.rs` `apply_received`). A request that names an original in any other
+state stays unlinked: recovery closes it and `commit_compensation` refuses it. The regression tests are
+in `crates/guard-core/tests/kernel_forged_compensation.rs`; the first follows the trace above and failed
+before the change. In the specification the rule is the guard `comp-link-once` of `ApplyCompRequest`.
+`GuardKernelForgedCompensation.cfg`, now with two forged records of four types (`execution_started`,
+`execution_result`, `outcome` and a compensation request), passes on the unmodified specification, and
+the mutant that removes the guard violates `CompensationBounded` there.
 
-1. submit a scale and let it execute; write `observed(id, Worsened)`; `wants_compensation(id)` is true;
-2. write `compensation_received(id, c1)`; `commit_compensation(c1, ..)` returns `Committed::Start`;
-   write that record and take its sequence number as the anchor;
-3. write `compensation_received(id, c2)`: the forged record, after the anchor;
-4. `Kernel::replay(&log, Some(anchor))`, then `recover(now)`: `indeterminate` is `[c1]` and
-   `resume_compensation` is `[(id, c2)]`; write `interrupted_result(c1, None, now)`;
-5. `commit_compensation(c2, ..)`, with a snapshot in which the target is still as the original left it,
-   returns `Committed::Start` again.
+## Changes since the first run
 
-By its description, the `CompensationBounded` rule of `guard-conform` ("has no other compensation
-start") would reject a log in which this happened; that was not run.
+The specification was written against the kernel at commit 6ba2f85. These kernel changes followed, and
+the specification was changed by hand for each:
 
-What stands in the way is outside the kernel's state: the pins on what Guard left behind
-(`left_as_guard_left_it`), which the model does not have. The second compensation is refused if the
-target is no longer as the original action left it, which is the case once the first compensation's
-call has landed. It goes through when that call was never sent or did not land, and when someone put
-the target back. The mutation is planned from the original's own record, so the forger does not choose
-what is sent; STOP, the mode, the tier and the namespace are checked as for any compensation. So the
-effect is a compensation sent again after an interrupted one, by someone who can write the volume, with
-no operator involved. Two statements in the documents do not hold as written because of it: "one
-original, at most one compensation" (DESIGN.md section 10) and "by the design as it stands a forged one
-grants nothing and starts nothing by itself" for records of a type that is not anchored (SECURITY.md
-section 8 item 11).
-
-One change closes it in the model: link an original to a compensation request only when it names no
-compensation yet (`ApplyCompRequest` sets `compId` only where it is 0). With that edit, made on a copy,
-the finding's configuration passes (99,299 distinct states), and so does the same configuration with
-two forged records of any of `execution_started`, `execution_result`, `outcome` and a compensation
-request (448,057 distinct states). The specification in this directory does not have the edit: it
-follows the code. Where the kernel should refuse the second request (`apply_received`, `recover` or
-`commit_compensation`) is for whoever changes the kernel to decide.
-
-`check.sh` runs this configuration and requires the violation. When the kernel changes, the
-specification's `ApplyCompRequest` changes with it, the entry leaves the `findings` list of
-`mutants.json`, and forged compensation requests join the other configurations.
+| kernel change | in the specification |
+|---|---|
+| A compensation request is linked to its original only while the original waits for its compensation and names none (the finding above). | `ApplyCompRequest`, guard `comp-link-once`. |
+| A void start refills nothing: a bucket with a level loses one token, never below zero, and its refill clock starts again at the record; a bucket never debited stands at the policy's capacity less one. Before, the bucket was refilled first with the policy's interval, and a forged `policy_loaded` could choose that interval. | `Take`. The model has no policy records, so the attack itself is not in the model; the change keeps `Take` equal to the code. |
+| A void start that names an action which already has its execution, or is closed, changes nothing but its debit and its cooldown. Before, it replaced the execution entry and recovery closed the action as `not_anchored`. | `ApplyStarted` (`inert`), untagged: see "Checks that carry no guard name". |
+| An `unconfirmed` record counts only if it names an earlier record of an anchored type, and never takes back a start the anchor covers. | Not modelled: the forger writes no `unconfirmed` records here. |
+| A compensation whose own start the anchor did not confirm is closed at recovery with an alert for its original. | The close is `recover-not-anchored`; alerts are not modelled. |
 
 ## Not modelled
 
@@ -380,7 +369,8 @@ specification's `ApplyCompRequest` changes with it, the entry leaves the `findin
   put back to an older value, recovery mode, `state_reset` and `guard audit accept-loss`.
 - Forged records of other types: `request_received`, `decision` and `approval_requested` for an
   ordinary request (the case SECURITY.md says an operator must stop), `stop_set`, `freeze_set`, a
-  denial, `unconfirmed`, `approval_expired`, and a forged start that names an approval it does not have.
+  denial, `unconfirmed`, `approval_expired`, `policy_loaded`, and a forged start that names an approval
+  it does not have.
 - Policy: reloads, policy-file freezes, a freeze's `until` and scope, per-kind cooldowns and budgets
   (one value for every kind), the STOP ConfigMap (STOP is the recorded latch only).
 - Liveness. Only safety is checked: the model says nothing about whether anything ever happens.
@@ -400,13 +390,15 @@ specification's `ApplyCompRequest` changes with it, the entry leaves the `findin
 3. **`resume` and `unfreeze` take only the writer lock**, while `stop` and `freeze` take the action
    lock. In the model all four wait for the commit critical section to end, so a clear that lands
    during a commit is not explored. It commutes with the commit: the gates were judged before it.
-4. **A forged void start reopens any action.** `apply_started` checks nothing about the step the action
-   is in, and the model follows it: a void start appended for an action that is being verified, or that
-   waits for its compensation, replaces its execution entry, and recovery then closes the action as
-   `not_anchored`. That is the safe direction for the invariants (nothing is sent), but it lets someone
-   who can write the volume make Guard drop the verification or the compensation of a real change. It
-   is of a kind with what SECURITY.md already says about records taken from the tail as written.
-5. **A forged `unconfirmed` record** that names a confirmed start or grant would void it. Not modelled.
+4. **A forged void start for an action that has not started.** A void start appended for an action
+   that is only received, allowed or awaiting approval still moves it to executing on an unconfirmed
+   start, and recovery closes it as `not_anchored`. Nothing is sent. (At the first run a void start
+   also replaced the execution of an action that was being verified or waited for its compensation;
+   the kernel and the model no longer allow that: "Changes since the first run".)
+5. **A forged `unconfirmed` record.** The kernel ignores one that names a later record or a record of a
+   type the anchor does not cover, and one after the anchor that names a start the anchor covers. One
+   that names an approval or a clear takes the grant back, which is the restricting direction. None of
+   this is modelled.
 6. **The marker for a void start.** The model tracks missing `unconfirmed` markers for grants only. A
    void start is closed at recovery, and whether its marker exists changes nothing in the model.
 7. **Approximations that add behaviours.** An allowed or approved action may wait any length of time
@@ -442,7 +434,7 @@ less than it may seem to:
 - The forger appends well-formed records of seven types (list under "Not modelled" for the others) and
   never a record the kernel would refuse (`replay_failed`).
 - The pins at a compensation's commit, the evidence gate and the live preconditions are absent, so the
-  model cannot show that they hold, only (as in the finding) what happens without them.
+  model cannot show that they hold, only (as in the finding of the first run) what happens without them.
 - `NoApprovalReuse` is not shown non-vacuous by `check.sh` (see above), and the untagged checks listed
   above are redundant in the model, which means the model would not notice the removal of one of them
   from the code either.
@@ -458,7 +450,7 @@ have:
 - the `Liveness` configuration and `ApprovalEventuallyResolved`;
 - the "allow approval reuse" mutant (see above);
 - the half of the traceability rule that ties each guard name to a conformance rule id and a reason
-  code: `guard-conform` exists on another branch, its rule ids are invariant names (table above), and
-  `check.sh` does not read it;
+  code: the rule ids of `guard-conform` are invariant names (table above), and `check.sh` does not read
+  it;
 - graph-walk conformance;
 - a CI job. `check.sh` is written to be one.

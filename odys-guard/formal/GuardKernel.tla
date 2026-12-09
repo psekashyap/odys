@@ -154,11 +154,13 @@ Refill(b, cap) ==
              lv == Min(cap, b.level + n)
          IN [level |-> lv, last |-> IF lv >= cap THEN now ELSE b.last + n * RefillInterval]
 
-\* One token leaves a bucket (apply.rs apply_started). A void start is not trusted for the level it names: the bucket
-\* loses one token against the policy's own numbers and never goes below zero.
+\* One token leaves a bucket (apply.rs apply_started). A void start is not trusted for the level it names, and it
+\* refills nothing: a bucket with a level loses one token, never below zero, and its refill clock starts again at
+\* the record; a bucket never debited stands at the policy's capacity less one.
 Take(b, cap, void) ==
-    LET r == Refill(b, cap) IN
-    [level |-> IF void THEN Max(0, r.level - 1) ELSE r.level - 1, last |-> r.last]   \* GUARD: void-debit-clamp
+    IF ~void THEN LET r == Refill(b, cap) IN [level |-> r.level - 1, last |-> r.last]
+    ELSE IF b.last = None THEN [level |-> cap - 1, last |-> now]
+    ELSE [level |-> Max(0, b.level - 1), last |-> Max(b.last, now)]                  \* GUARD: void-debit-clamp
 
 \* buckets_for: action:<name>, target:<key>, requester:<principal>, global
 DebitAll(bk, e, void) ==
@@ -209,10 +211,13 @@ ApplyFreezeCleared(st, void, g) ==
 
 \* execution_started (apply_started). The debits and the cooldown stand whatever happens next, also when the start
 \* is void; the approval is consumed in this record; a void start is recorded as not confirmed: nothing was sent.
-\* A compensation's start debits nothing and begins no cooldown.
+\* A compensation's start debits nothing and begins no cooldown. A void start for an action that already has its
+\* execution, or is closed, is not Guard's: its debit and its cooldown stand and the action is left as it is
+\* (`inert`; no tag: removed alone, no invariant fails, README.md "Checks that carry no guard name").
 ApplyStarted(st, r, void, g) ==
     LET e == st.acts[r.a]
         isComp == e.compOf /= 0
+        inert == void /\ (e.exec.has \/ e.step = "Closed")
         bk1 == IF isComp THEN st.bk ELSE DebitAll(st.bk, e, void)                        \* GUARD: void-start-debits
         ls1 == IF isComp THEN st.lastStart ELSE [st.lastStart EXCEPT ![e.tgt] = now]     \* GUARD: void-start-cooldown
         e1 == [e EXCEPT !.step = "Executing",
@@ -223,9 +228,10 @@ ApplyStarted(st, r, void, g) ==
                                                  /\ ~isComp,                             \* GUARD: comp-not-of-compensation (commit_compensation: compensate false)
                                   ganch |-> g]]
     IN [st EXCEPT !.bk = bk1, !.lastStart = ls1,
-                  !.acts = [j \in Ids |-> IF j = r.a THEN e1
-                                          ELSE IF isComp /\ j = e.compOf THEN [st.acts[j] EXCEPT !.compId = r.a]
-                                          ELSE st.acts[j]]]
+                  !.acts = IF inert THEN st.acts
+                           ELSE [j \in Ids |-> IF j = r.a THEN e1
+                                               ELSE IF isComp /\ j = e.compOf THEN [st.acts[j] EXCEPT !.compId = r.a]
+                                               ELSE st.acts[j]]]
 
 \* execution_result (r.ok: executed, timeout or indeterminate, so the outcome is watched; otherwise failed).
 \* Nothing was sent for a void start: a result that claims more is not applied.
@@ -248,16 +254,18 @@ ApplyOutcome(st, r, g) ==
     ELSE IF compensate THEN [st EXCEPT !.acts[r.a].step = "Compensating", !.acts[r.a].vw = g /\ r.ok]
     ELSE CloseAct(st, r.a)
 
-\* request_received with `compensates` (apply_received): a new action r.a for the compensation of r.orig, and the
-\* link from the original, which apply sets whatever it held before. With such a record forged, that is how a
-\* second compensation starts for one original: GuardKernelForgedCompensation.cfg and README.md, "Finding".
+\* request_received with `compensates` (apply_received): a new action r.a for the compensation of r.orig. The
+\* original is linked to it only where Guard itself writes such a request: it waits for its compensation and names
+\* none yet. Any other request that names an original (a forged one) stays unlinked: recovery closes it and
+\* commit_compensation refuses it. Without the rule a forged request starts a second compensation for one
+\* original (README.md, "Finding").
 ApplyCompRequest(st, r) ==
     LET o == st.acts[r.orig] IN
     [st EXCEPT !.n = r.a,
                !.acts = [j \in Ids |->
                    IF j = r.a THEN [NoEntry EXCEPT !.step = "Received", !.req = "guard:compensation", !.kind = o.kind,
                                                    !.tgt = o.tgt, !.compOf = r.orig]
-                   ELSE IF j = r.orig THEN [o EXCEPT !.compId = r.a]
+                   ELSE IF j = r.orig /\ o.step = "Compensating" /\ o.compId = 0 THEN [o EXCEPT !.compId = r.a]   \* GUARD: comp-link-once
                    ELSE st.acts[j]]]
 
 \* g is ghost: the record is Guard's own and, for an anchored type, the anchor confirmed it before it took effect.
