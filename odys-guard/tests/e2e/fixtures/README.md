@@ -85,6 +85,12 @@ budgets except for `agent:e2e2`, whose requester budget is one action per hour.
 (`tests/lane_c.rs`), applied with `workloads.yaml`; the fixture policy turns
 `experimental.statefulset_daemonset` on for them (POLICY.md section 21).
 
+`db-fixable`, `agent-fixable` and `e-fixable` crash-loop only until their first restart. On a cluster
+that has already run the suite they are healthy, and `c01`, `c02` and `e01` then end in
+`target_healthy`: remove the `kubectl.kubernetes.io/restartedAt` annotation from the three pod templates
+(as an exempt identity while the admission policies enforce) before a second run. CI starts from a new
+cluster.
+
 | workload | state | used by |
 |---|---|---|
 | StatefulSet `db-web` | healthy, 2 replicas, Parallel, headless Service `sts`, no volumes | healthy restart refused, scale up and approved scale down, status |
