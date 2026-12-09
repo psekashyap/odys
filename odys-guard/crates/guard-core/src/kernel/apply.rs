@@ -229,8 +229,13 @@ fn apply_received(st: &mut State, r: &Record) -> Result<(), ApplyError> {
         st.idempotency
             .insert(d.clone(), (id.clone(), rr.action_hash.clone()));
     }
+    // An original is linked to a compensation only where Guard itself writes one: it is waiting for its
+    // compensation and names none yet. Any other request that claims to compensate it (a record
+    // appended by hand) stays an unlinked request, which recovery closes and the commit refuses.
     if let Some(orig) = &rr.compensates
         && let Some(o) = st.actions.get_mut(orig)
+        && o.step == Step::Compensating
+        && o.compensation_id.is_none()
     {
         o.compensation_id = Some(id.clone());
     }
