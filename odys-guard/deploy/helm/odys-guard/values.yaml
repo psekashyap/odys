@@ -3,7 +3,7 @@
 # values.schema.json is closed: an unknown key is an error, so a typo cannot turn a setting off.
 
 image:
-  repository: ghcr.io/odys-dev/odys-guard
+  repository: ghcr.io/psekashyap/odys-guard
   # Defaults to the chart's appVersion.
   tag: ""
   # When set, the image is pulled by digest ("sha256:..."), and the tag is ignored.

@@ -44,7 +44,7 @@ FROM ${RUNTIME_IMAGE}
 LABEL org.opencontainers.image.title="odys-guard" \
       org.opencontainers.image.description="ODYS Guard: typed, approved, audited Kubernetes actions for AI agents" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.source="https://github.com/odys-dev/odys-guard"
+      org.opencontainers.image.source="https://github.com/psekashyap/odys-guard"
 COPY --from=build /out/guard /usr/local/bin/guard
 # distroless "nonroot": uid and gid 65532.
 USER 65532:65532
