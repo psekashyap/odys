@@ -1,6 +1,6 @@
 //! `apply`: the only state transition. Folds one written record into the state.
 
-use super::buckets::{config_of, refill};
+use super::buckets::{config_of, level_at, refill};
 use super::codec::{reasons_from_wire, request_from_record, target_json};
 use super::state::{
     ActionEntry, ApprovalEntry, ExecutionEntry, OutcomeEntry, RuntimeFreeze, StartFact, State,
@@ -515,6 +515,13 @@ fn apply_action(st: &mut State, r: &Record, void: bool) -> Result<(), ApplyError
                     x.code.as_deref(),
                     Some("execution_timeout") | Some("execution_indeterminate")
                 );
+            // Nothing was sent for a void start, so it has no result that could be watched: the
+            // only one Guard writes for it is the failure that says its anchor write failed. A
+            // record that claims more (appended to the volume, or left by an anchor that was put
+            // back) is not applied; start-up closes the action as never sent.
+            if watched && e.execution.as_ref().is_none_or(|ex| !ex.confirmed) {
+                return Ok(());
+            }
             let status = if x.status == "executed" {
                 Status::Executed
             } else {
@@ -551,6 +558,10 @@ fn apply_action(st: &mut State, r: &Record, void: bool) -> Result<(), ApplyError
             if e.step != Step::Verifying {
                 return Ok(());
             }
+            // An outcome belongs to a change that was sent: never to a void start.
+            if e.execution.as_ref().is_none_or(|ex| !ex.confirmed) {
+                return Ok(());
+            }
             e.outcome = Some(OutcomeEntry {
                 verdict: o.verdict.clone(),
                 after: o.after.clone(),
@@ -582,7 +593,28 @@ fn apply_started(st: &mut State, r: &Record, id: &str, void: bool) -> Result<(),
     let ts = r.ts;
     // Consumption is final: the debits and the cooldown stand whatever happens next (also when the
     // start is void: then nothing was sent, but the debit was taken).
-    for d in &x.debits {
+    //
+    // A void start is not trusted for more than that. Its record may have been appended to the
+    // volume, so the capacity, the interval and the level it names are not used: each bucket it
+    // names that the policy knows loses one token against the policy's own numbers, and no level
+    // is ever raised by it.
+    if void {
+        let policy = st.policy.clone();
+        for d in &x.debits {
+            let Some(cfg) = policy.as_deref().and_then(|p| config_of(p, &d.bucket)) else {
+                continue;
+            };
+            let b = level_at(st.buckets.get(&d.bucket), cfg, ts);
+            st.buckets.insert(
+                d.bucket.clone(),
+                BucketState {
+                    level: b.level.saturating_sub(1).max(0),
+                    last: b.last,
+                },
+            );
+        }
+    }
+    for d in x.debits.iter().filter(|_| !void) {
         let cur = st.buckets.get(&d.bucket).copied().unwrap_or(BucketState {
             level: d.capacity,
             last: ts,

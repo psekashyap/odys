@@ -898,7 +898,8 @@ impl Kernel {
                 && e.compensation_id.is_none()
                 && e.compensates.is_none()
                 && e.outcome.as_ref().is_some_and(|o| o.verdict == "worsened")
-                && e.execution.as_ref().is_some_and(|x| x.compensate)
+                // Only a change that was sent is undone: never a start the anchor did not confirm.
+                && e.execution.as_ref().is_some_and(|x| x.compensate && x.confirmed)
                 && ActionName::parse(&e.action).is_some_and(|a| a.compensation().is_some())
                 && e.compensation_deadline
                     .is_some_and(|d| self.state.high_ts < d)
@@ -1012,6 +1013,8 @@ impl Kernel {
         if e.step != Step::Received
             || orig.step != Step::Compensating
             || orig.compensation_id.as_deref() != Some(comp_id)
+            // Only a change that was sent is undone: never a start the anchor did not confirm.
+            || orig.execution.as_ref().is_none_or(|x| !x.confirmed)
         {
             return close(vec![
                 reason(

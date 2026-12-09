@@ -47,7 +47,9 @@ impl Kernel {
         if !watching {
             return None;
         }
-        let x = e.execution.as_ref()?;
+        // Nothing was sent for a start the anchor did not confirm: there is nothing to watch, and
+        // its baseline is not Guard's own reading.
+        let x = e.execution.as_ref().filter(|x| x.confirmed)?;
         let before: HealthSnapshot = serde_json::from_value(x.before.clone()).ok()?;
         let target = e.req.as_ref().and_then(|r| match &r.target {
             crate::request::TargetSel::Known { target } => Some(target.clone()),
