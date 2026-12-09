@@ -177,7 +177,7 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
 | Executed application remediation | **None from `odys run`; 0 of 14 scenarios verified** | [remediation capability](docs/SCENARIOS.md#remediation-capability) |
 | macOS | **Not verified.** The `odys` entry point and the local cluster commands avoid Linux-only tools; the demonstration has not been tried there | [docs/QUICKSTART.md](docs/QUICKSTART.md#installing-the-prerequisites) |
-| Worlds up to 200 services | Admission calibrated on live usage; largest operated live: 84 services with a fault, an executed restart and a credited recovery, 55 services healthy (24-vCPU host, 2026-12-09); large-dense refused by the guard's traffic ceilings | [docs/SCALE.md](docs/SCALE.md#measured-2026-12-09-one-24-vcpu--96-gib-host) |
+| Large worlds | Admission calibrated on live usage; largest operated live: 84 services with a fault, an executed restart and a credited recovery, 55 services healthy (24-vCPU host, 2026-12-09); large-dense refused by the guard's traffic ceilings | [docs/SCALE.md](docs/SCALE.md#measured-2026-12-09-one-24-vcpu--96-gib-host) |
 | Windows, hosted Mission Control | Unsupported | |
 
 ## What is automated

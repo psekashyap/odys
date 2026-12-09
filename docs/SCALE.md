@@ -250,10 +250,12 @@ joined, there are no scrape gaps, and the plane covers the window. The cause is 
 bucket's error rate needs at least 5 requests (`baseline_observer.MIN_REQ`). svc-000 carried 0.30 rps, 4.5 requests per
 bucket, so the buckets alternated 5 and 4 and three measured buckets never fell in a row.
 
-This is not a platform defect, so no rule was changed. The owner's options:
+This is not a platform defect. The owner chose a planner floor, and the bucket size and credit rules are unchanged:
+`planner.MIN_TARGET_RPS = 0.34` (at least `MIN_REQ / BUCKET_S`, 5 requests per 15 s bucket). A fault target that carries
+less at the executed rate is refused, so f03.297 would now be refused.
 
-- Measure the recovery window in 30 s buckets. On that episode this gives RECOVERED in 60 s, credited.
-- Refuse single-fault worlds whose target carries less than about 0.33 rps.
+Re-checked on the same 64 keys per regime (on the sweep's host): F01 and F03 are unchanged (19 / 9 / 1 / 0). F04 loses
+its only world in small_dense (1 to 0) and in medium_mixed (1 to 0), and F09 drops from 8 to 7 in small_dense.
 
 The 84-service world's target carried more traffic, and its recovery was measured and credited.
 

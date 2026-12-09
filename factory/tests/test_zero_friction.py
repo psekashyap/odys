@@ -283,6 +283,21 @@ class Planner(Base):
                                'too close to the 3.0 rps guard ceiling', 'does not fit this host')):
             self.assertIn(rx, w)
 
+    def test_a_fault_target_carries_enough_traffic_for_the_recovery_buckets(self):
+        """f03.297 (ep-ba7d66ecf2a323ebccc3): svc-000 carried 0.30 rps, 4.5 requests per 15 s evaluator bucket, and its
+        credited-recovery window measured 7 of 12 buckets. A target below MIN_TARGET_RPS (5 per 15 s) is refused."""
+        from factory import baseline_observer as bo
+        self.assertGreaterEqual(pl.MIN_TARGET_RPS, bo.MIN_REQ / bo.BUCKET_S)
+        self.calibrate()
+        thin = world(8181500185381580186, services=20, rps=306, facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=0.306)])
+        ok, why, _ = pl.judge_candidate('F03', thin, self.policy, self.store, host(60.0))
+        self.assertFalse(ok)
+        self.assertIn('svc-000: carries 0.306 rps at the executed rate, below the 0.34 rps', why)
+        ok, why, choice = pl.judge_candidate('F03', world(5, services=20, rps=440, facts=[fact('svc-000', 'SERVICE_ERROR', expected_rps=0.44)]),
+                                             self.policy, self.store, host(60.0))
+        self.assertTrue(ok, why)
+        self.assertEqual(choice['fact']['service'], 'svc-000')
+
     def test_front_door_is_the_executed_episode_rate(self):
         """The rate the executor drives. A bare single fault (E2 v0) runs as the FactoryFaultVersion backstop overlay of its
         world's own load-profile plan (arena-gate factoryBackstopScenario, since 2026-12-07): f03.297

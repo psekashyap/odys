@@ -248,6 +248,12 @@ FAULT_WINDOW_S = E2_BACKSTOP_S     # the longest a fault stays in effect (held t
 EFFECT_WINDOW_S = 240              # the effect-evidence window the target-ops floor is judged over (unchanged: never loosened)
 RECOVERY_GRACE_S = 180             # E2 recovery grace
 MIN_TARGET_OPS = 20                # V1 effect receipts need 10-20 affected operations
+# The executed-recovery evaluator reads a target's HTTP error rate / latency in 15 s buckets (baseline_observer.BUCKET_S) and
+# leaves a bucket with fewer than baseline_observer.MIN_REQ = 5 requests UNMEASURED; RECOVERED needs 3 measured in-band
+# buckets in a row. f03.297 (ep-ba7d66ecf2a323ebccc3): its target carried 0.30 rps (4.5 per bucket), buckets alternated
+# 5 / 4 and the credited-recovery window measured 7 of 12 (INCONCLUSIVE). A fault target must carry at least this rate at
+# the executed front door (owner decision 2026-12-09: a planner floor; bucket size and credit rules unchanged).
+MIN_TARGET_RPS = 0.34              # >= MIN_REQ / BUCKET_S = 0.333 rps
 # DC-1 v2 D-2 pre-sign baseline bound (tests: factory/tests/test_presign_cache_bound.py). B_pred = executed rps x HTTP per request
 # uses each cache-aside origin call's CONFIGURED miss fraction (worldgen request_amplification: factor 1 - hit_ratio); the
 # measured miss fraction is a random draw around it. Evidence (sealed baseline telemetry of 21 worlds, one single-caller
@@ -1399,6 +1405,10 @@ def _fact_problem(family, f, rec, rps, scale, lim):
         ops = float(f.get('expected_rps') or 0) * scale * EFFECT_WINDOW_S
         if ops < MIN_TARGET_OPS:
             return '%s: only %.0f requests in the fault window at the executed rate (an effect needs %d)' % (f['service'], ops, MIN_TARGET_OPS)
+        target_rps = float(f.get('expected_rps') or 0) * scale
+        if target_rps < MIN_TARGET_RPS:
+            return ('%s: carries %.3f rps at the executed rate, below the %.2f rps the recovery evaluator needs (5 requests per '
+                    '15 s bucket)' % (f['service'], target_rps, MIN_TARGET_RPS))
     if family == 'F02':
         # the executor's gate (B x A x stress < internal ceiling) evaluated on the predicted baseline with the rule's
         # raise-only floors: a world that cannot pass it even at the floor is never offered
