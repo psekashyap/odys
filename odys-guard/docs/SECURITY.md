@@ -314,7 +314,7 @@ shown as written, which is why section 5.6 still says to treat the volume as sen
 | Edit, delete or reorder records | Hash chain; `guard audit verify`; a Guard whose chain does not verify at start-up starts in recovery mode (below the table) and evaluates nothing. | Detects, does not prevent. A chain alone cannot show that its newest records were removed, and it has no key; the next rows are for those two gaps. |
 | Cut off the tail, or restore an older snapshot of the volume. The log is also the state store, so replay then yields an older state: a consumed approval looks unconsumed, spent budget looks unspent, an engaged STOP looks clear. | The in-cluster head anchor, the ConfigMap `guard-anchor` in Guard's namespace (DESIGN.md section 7 has the mechanism). Seven record types are anchored: `execution_started`, `approval_decided`, `stop_set`, `stop_cleared`, `freeze_set`, `freeze_cleared` and `state_reset`. They are written one at a time under the action lock, so the anchor always names the newest and confirms every earlier one. Each is written and fsynced, then its `{seq, hash}` is written to the ConfigMap, and only then does it take effect; for `execution_started` that means the Kubernetes change is sent only after the anchor write, inside the commit critical section. If that write fails the change is not attempted: the action ends `failed` / `execution_error` with `detail.reason: anchor_unavailable`, and the debit stands. `guard approve`, `guard resume` and `guard unfreeze` fail with a clear error when the anchor cannot be written. `guard stop` takes effect at once and repeats its anchor write outside the action lock, with an alert, until it succeeds, because STOP must not depend on the API server. A denial and a `freeze_set` are honoured whether or not their anchor write succeeded. The anchor only moves forward, except for the compare-and-swap of `guard audit accept-loss`: an update carries the resourceVersion Guard last saw and never a lower sequence number, and a write with no definite answer counts as failed, with Guard reading the anchor back before it answers (DESIGN.md section 7). At start-up Guard reads the anchor; if its log holds no record with that sequence number and hash ("state rollback detected"), or the anchor cannot be read, it starts in recovery mode. The published anchors in the next row are the second line. | A rollback to a point after the last anchored record is not detected. It loses no execution start (and so no approval consumption, debit or cooldown), no approval, no `stop_cleared` and no `freeze_cleared`, because each is anchored before it takes effect. It can lose what was written since and is not anchored: a result, an outcome, a decision (the commit-time one that closed an approved action included), an `unconfirmed` marker, and a restriction (a denial, a `stop_set`, a `freeze_set`) whose anchor write had not yet succeeded. Two consequences: an approved action closed at its re-check may then be committed once more before its TTL, and a grant whose anchor write was reported failed but had reached the API server (an approval, a `stop_cleared`, a `freeze_cleared`; the read-back failed too) counts after the next start. Commit still re-checks every gate. Whoever holds Guard's ServiceAccount token, or may otherwise update that ConfigMap, can move the anchor as well. Off by default in the local shape (section 6.4). |
 | Rewrite everything from some point and recompute the hashes | Published anchors: the head is published regularly to places the log's writer does not control (standard output collected by cluster logging, the notifier as the event `anchor_published`, a Kubernetes Event in Guard's own namespace). `guard audit verify --anchor <seq>:<hash>` compares. A rewrite that reaches back past the last anchored record also changes that record's hash, so the start-up check above puts Guard in recovery mode at the next start. | Detects only when someone compares, afterwards. Only as strong as the retention and integrity of where the anchors go. Records after the last anchor an attacker lets through are unprotected. |
-| Append well-formed records at the tail while Guard is not running, for example a forged `approval_decided: approved` or a forged `stop_cleared`. The chain has no key, so whoever can write the volume can compute valid hashes, and the log still contains the anchored record. | The anchor is the commit point for records that grant something. At start-up a record of an anchored type that sits after the anchored sequence number is unconfirmed, and replay treats it in the safe direction. `execution_started`: the change was never sent, and the action is closed `blocked` / `interrupted` with `detail.reason: not_anchored` (the debit and the cooldown stand). `approval_decided: approved`: ignored, and the request is pending again until its TTL. `approval_decided: denied`: honoured. `stop_set`: honoured. `stop_cleared`: ignored, and STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored, and the freeze stays. `state_reset`: recovery mode. For each grant it voids this way, Guard appends an `unconfirmed` record that names its sequence number, so it stays void after the anchor later moves past it. A crash between the fsync and the anchor write lands in the same cases, with at most one record, and loses nothing that matters. So appending to the volume grants nothing; that also takes `update` on the ConfigMap, which means Guard's ServiceAccount token or cluster administration. The STOP ConfigMap is not in the log at all, and an approval, forged or real, satisfies only the approval requirement: commit still decides everything else afresh. | Guard cannot tell a forged record from one a crash left unanchored; the ones that would grant something do not count. That holds only with the in-cluster anchor: with `audit.anchor: none` a forged approval, `stop_cleared` or `freeze_cleared` takes effect. Someone with both the volume and `update` on the ConfigMap can forge and confirm. Records of the other types are taken from the tail as written. One case needs a human to stop it: a forged `request_received`, `decision` and `approval_requested` appear after a restart as a pending request from whatever listed requester the forger named, and it runs if an operator approves it and commit passes (section 8 item 11). Two bounds apply to the rest. A replayed `outcome` record never causes an effect: after a restart Guard compensates only on a verdict it computes again from live state against the recorded before-snapshot, and the compensation is an action with its own anchored `execution_started`. A newest record whose timestamp is too far ahead of the wall clock means recovery mode (below the table), and so does a record the kernel refuses to apply (`replay_failed`; accept-loss cuts the log there). Section 8 item 11 has what remains. A keyed (HMAC) chain and signed checkpoints are later items. |
+| Append well-formed records at the tail while Guard is not running, for example a forged `approval_decided: approved` or a forged `stop_cleared`. The chain has no key, so whoever can write the volume can compute valid hashes, and the log still contains the anchored record. | The anchor is the commit point for records that grant something. At start-up a record of an anchored type that sits after the anchored sequence number is unconfirmed, and replay treats it in the safe direction. `execution_started`: the change was never sent, and the action is closed `blocked` / `interrupted` with `detail.reason: not_anchored`. Nothing that follows a void start counts: an `execution_result` or an `outcome` recorded for it is ignored, so a forged `outcome: worsened` starts no compensation. Its debit and its cooldown stand, but the debit is taken from the bucket as the policy configures it, one token per bucket the policy knows; the levels and capacities the record itself names are not read, so a forged start cannot refill a spent budget. `approval_decided: approved`: ignored, and the request is pending again until its TTL. `approval_decided: denied`: honoured. `stop_set`: honoured. `stop_cleared`: ignored, and STOP stays set. `freeze_set`: honoured. `freeze_cleared`: ignored, and the freeze stays. `state_reset`: recovery mode. For each grant it voids this way, Guard appends an `unconfirmed` record that names its sequence number, so it stays void after the anchor later moves past it. A crash between the fsync and the anchor write lands in the same cases, with at most one record, and loses nothing that matters. So appending to the volume grants nothing; that also takes `update` on the ConfigMap, which means Guard's ServiceAccount token or cluster administration. The STOP ConfigMap is not in the log at all, and an approval, forged or real, satisfies only the approval requirement: commit still decides everything else afresh. | Guard cannot tell a forged record from one a crash left unanchored; the ones that would grant something do not count. That holds only with the in-cluster anchor: with `audit.anchor: none` a forged approval, `stop_cleared` or `freeze_cleared` takes effect. Someone with both the volume and `update` on the ConfigMap can forge and confirm. Records of the other types are taken from the tail as written. One case needs a human to stop it: a forged `request_received`, `decision` and `approval_requested` appear after a restart as a pending request from whatever listed requester the forger named, and it runs if an operator approves it and commit passes (section 8 item 11). Two bounds apply to the rest. A replayed `outcome` record never causes an effect: after a restart Guard compensates only on a verdict it computes again from live state against the recorded before-snapshot, and the compensation is an action with its own anchored `execution_started`. A newest record whose timestamp is too far ahead of the wall clock means recovery mode (below the table), and so does a record the kernel refuses to apply (`replay_failed`; accept-loss cuts the log there). Section 8 item 11 has what remains. A keyed (HMAC) chain and signed checkpoints are later items. |
 | Deny that something happened | The log records the requester, the decision, the operator who approved, and the result. Every Kubernetes request Guard sends for an action carries the User-Agent `odys-guard/<version> (<action id>)`, and every write that takes a field manager carries `fieldManager=odys-guard`, so the API server audit log, which Guard cannot write, can be joined to Guard's log by action id. | Operator identity is a bearer token, not a signature. The join needs API server audit logging to be on and retained, which is the cluster's configuration. One exception to the field manager: a restart of a Flux-owned target is sent as `flux-client-side-apply` (section 8); its User-Agent is unchanged. |
 | Leak through the log | Credential-shaped strings in agent-written text are redacted before the record is stored (section 5.2). | Redaction is pattern matching. The log still contains agent-supplied text, which may include anything the agent saw. Treat the volume as sensitive. |
 
@@ -417,6 +417,13 @@ says. Because a fresh install only observes with the other three, Guard's start-
 - in the group `apps`: CREATE, UPDATE and DELETE on `deployments`, `statefulsets`, `daemonsets`,
   `replicasets`, `deployments/scale`, `statefulsets/scale` and `replicasets/scale` (a PATCH reaches
   admission as an UPDATE);
+- in the `apps` group: UPDATE on the status subresources `deployments/status`, `statefulsets/status`,
+  `daemonsets/status` and `replicasets/status`. The API server's status strategies for these kinds reset
+  only `spec` (and, for a Deployment, the labels), so a write through `/status` carries
+  `metadata.ownerReferences`, finalizers and annotations through; a dangling ownerReference written
+  there makes the garbage collector, which is exempt, delete the workload. Their regular writers are
+  the four workload controllers, which are exempt already (lane B `b09` on kind; red-team
+  `bypass-admin-status-subresource-owner`);
 - in the core group: DELETE on `pods`;
 - in the core group: CONNECT on `pods/exec`, `pods/attach` and `pods/portforward`, and UPDATE on
   `pods/ephemeralcontainers`, which is the request `kubectl debug` makes. This exec-like set is matched
@@ -425,7 +432,8 @@ says. Because a fresh install only observes with the other three, Guard's start-
   `true`. The default is `false`, for the reason given under "Evictions" below.
 
 Each subresource is listed by name because `resources: ["*"]` in a resource rule does not match
-subresources. The policy never matches events, leases, any `*/status`, `pods/binding`, endpoints,
+subresources. The policy never matches events, leases, any other `*/status` (pods, nodes, services),
+`pods/binding`, endpoints,
 endpointslices, `*/finalizers`, `serviceaccounts/token`, ConfigMaps or PersistentVolumeClaims. Kubelets,
 the scheduler and the controllers write those all the time, each under a different identity, and
 matching them would force every one of those identities onto the exemption list. It does not match the
@@ -434,6 +442,8 @@ creation or update of pods either. Section 6.3 says what that leaves open.
 Exempt callers of policy 1. This is the exact list, not "the controllers in `kube-system`":
 
 - Guard's ServiceAccount;
+- the break-glass group, `admission.breakGlass.group` (default `guard.odys.dev:break-glass`), described
+  under "Break-glass" below;
 - the group `system:nodes` (the kubelets);
 - the users `system:kube-controller-manager` and `system:kube-scheduler`;
 - the ServiceAccounts `system:serviceaccount:kube-system:` followed by each of `deployment-controller`,
@@ -545,6 +555,30 @@ in that group (kubeadm's `super-admin.conf`) and with the user of the kubeconfig
 `kubernetes-admin` (in `kubeadm:cluster-admins`), against policies 1, 2 and 3 (`tests/e2e/tests/lane_b.rs`;
 also red-team `bypass-admin-patch-deployment`).
 
+Break-glass. Enforcing admission must never lock the cluster's administrators out: with `[Deny]`, empty
+exemption lists and Guard down or stopped, nobody else could change a protected workload, remove the
+label or cordon a node. So one group is always exempt from policies 1, 2 and 3: the chart value
+`admission.breakGlass.group`, default `guard.odys.dev:break-glass`. It cannot be removed (the chart
+refuses an empty name and the names `system:authenticated`, `system:unauthenticated`,
+`system:serviceaccounts` and `system:nodes`), and it is rendered beside `admission.exempt.groups`, not
+in it, so emptying that list does not remove it. Nobody is a member by default. An administrator who
+may impersonate uses it for one command:
+
+```
+kubectl --as=<your user> --as-group=system:masters --as-group=guard.odys.dev:break-glass \
+  -n <namespace> rollout undo deployment/<name>
+```
+
+The API server audit log records the impersonation with the real user. What this costs: whoever holds
+`impersonate` on groups, or can obtain a credential that carries this group (an identity provider's
+group claim, or a client certificate signed with that organization, for which a CertificateSigningRequest
+approver is enough), is exempt from policies 1 to 3. That is the `impersonate` row of section 6.3, and
+the reason to pick a name your identity provider cannot issue. The group is not exempt from policy 4:
+STOP binds Guard's own ServiceAccount whatever groups a request names. Shown on kind with `[Deny]`
+(lane B `b08`): the administrator without the group is refused by each of the three policies, the same
+user with the group passes each, and Guard's ServiceAccount naming the group is still refused during
+STOP.
+
 Rollout. The chart installs with `admission.validationActions: [Warn, Audit]`, under which policies 1
 to 3 reject nothing. Label one namespace. Over a soak period, read the API server audit log for the annotation
 `validation.policy.admission.k8s.io/validation_failure`, which marks each request a policy would have
@@ -575,14 +609,14 @@ v0.1 and is named here as the hardening path.
 |---|---|---|
 | Policies left observing | Under the chart default `admission.validationActions: [Warn, Audit]` policies 1 to 3 reject nothing. Until someone sets `[Deny]`, nothing in section 6.2 is enforced except STOP, whose binding always denies. | Guard's start-up log and `guard status` say when the policies are only observing; the first items of section 9. |
 | Write access to `admissionregistration.k8s.io` | Its holder deletes a policy or a binding, or switches a binding back to `[Warn, Audit]`. A policy created through the API cannot match admission policy objects, so this cannot be prevented from inside the API (section 6.2). | RBAC on `admissionregistration.k8s.io`; the API server audit log; manifest-based admission control on control planes that allow it. Out of Guard's scope in v0.1. |
-| `impersonate` rights | Admission sees the impersonated identity. Whoever may impersonate Guard's ServiceAccount, or any exempt user or group, is treated as that identity. | Audit who holds `impersonate`. |
+| `impersonate` rights | Admission sees the impersonated identity. Whoever may impersonate Guard's ServiceAccount, or any exempt user or group, is treated as that identity. The break-glass group (section 6.2) is such a group by design, and exists in every installation. | Audit who holds `impersonate`, and who can issue a credential carrying the break-glass group. |
 | `create` on `serviceaccounts/token` in Guard's namespace | It mints a token for Guard's ServiceAccount. No code execution in the Guard pod is needed. | Guard's namespace is administrators-only: nobody else holds RBAC to create tokens there. |
 | Permission to create a pod in Guard's namespace | The pod can name Guard's ServiceAccount and run as it. | The same: no workload but Guard in that namespace, and nobody else may create pods there. |
 | Write access to ConfigMaps in Guard's namespace | Deleting `guard-stop` lifts STOP at the API server, and creating it engages STOP for everyone. Updating `guard-anchor` hides a state rollback, confirms forged records for someone who can also write the volume, or puts Guard in recovery mode. The policy ConfigMap is there too. | The same: nobody else may create, update or delete ConfigMaps there. The API server audit log names who did. Guard's own latch is not affected by the STOP ConfigMap. |
 | An exempt identity's token | Every exempt identity is trusted completely. Whoever can create pods in `kube-system` can run as a controller ServiceAccount. A stolen kubelet credential is in `system:nodes`. Whoever controls the GitOps repository controls what the GitOps controller applies. | Keep the exemption list short and give each entry an owner. Treat the GitOps repository as a deployment credential. |
 | The namespace label, through an exempt identity | Policy 2 rejects removal of the label and deletion of the namespace only for callers that are not exempt. | The same short list. |
 | Resources the policies do not match | The creation and update of pods; Jobs and CronJobs; ReplicationControllers; ConfigMaps, Secrets, Services, NetworkPolicies, PodDisruptionBudgets, HorizontalPodAutoscalers, custom resources. An agent with a credential could run something in the namespace or change a workload's behaviour through them. | `admission.extraResources` in the chart, with the exemptions each added resource needs; more importantly, do not give agents credentials. The policy is a second line, not the first. |
-| Evictions | Not matched by default (section 6.2). A credential that may evict can evict, within PodDisruptionBudgets. | `admission.matchEvictions: true` where you know every evicting identity. |
+| Evictions | Not matched by default (section 6.2): a known miss in v0.1 (red-team `bypass-intruder-eviction`). A credential that may evict can evict, within PodDisruptionBudgets. Enforcing by default is not feasible: the identities that evict (node drains, the cluster autoscaler, the node lifecycle controller, platform upgrade tooling) differ per platform, and a refused eviction stalls a node drain. | `admission.matchEvictions: true` where you know every evicting identity. |
 | Node cordon and drain | Policy 3 is off by default, and a drain is a series of evictions. | `admission.nodes.enabled: true` and `admission.matchEvictions: true` where every identity that cordons or evicts is known and listed. |
 | Namespaces without the label | Opt-in by design. | Label them. |
 | Static pods | The kubelet runs a static pod from files on the node. The API shows a mirror pod, which cannot control it, so admission does not decide whether it runs. | Access to nodes; not Guard's layer. |
@@ -701,7 +735,14 @@ Stated plainly, so nobody relies on Guard for these.
     calls uses up the budget without changing anything. Any authenticated agent principal can also cause it, whether or not the policy lists it as a requester (with
     ServiceAccount authentication on, any ServiceAccount whose token carries Guard's audience): every
     admitted request is logged in full, whatever its decision, so one token at the request rate limit
-    fills the audit volume in time, and a full volume makes Guard not ready. The chart sets a volume
+    fills the audit volume in time, and a full volume makes Guard not ready. The same requests are
+    kept in memory: the kernel's state holds every action of the log and is rebuilt from it at start,
+    and v0.1 never prunes closed actions. One request costs at most about its body there (refused
+    params are capped at 1 KiB, API.md section 2), so a token at the rate limit reaches the pod's
+    memory limit in hours, not seconds, and a restart replays the same log; watch the pod's memory
+    as well as the volume. A peer with no token is bounded before authentication: connections, request
+    heads and the time to send one are limited per listener (API.md section 2), and the admin listener
+    has its own bound, so the agent listener cannot keep `guard stop` out. The chart sets a volume
     size by a sizing rule. v0.1 does not watch the free space itself: a free-space metric and a
     `disk_low` alert are planned for v0.2 (DESIGN.md section 7), so watch the volume with your own
     monitoring. Retention and compaction of the log are later items.
@@ -829,6 +870,9 @@ Stated plainly, so nobody relies on Guard for these.
 - [ ] The exemption lists (`admission.exempt.users`, `admission.exempt.groups`) are as short as they can
       be and each entry has an owner. A namespace that still uses ReplicationControllers or recycled
       volumes has `replication-controller` or `persistent-volume-binder` on the list.
+- [ ] The break-glass group (`admission.breakGlass.group`) has a name your identity provider cannot
+      issue, you know who holds `impersonate` on groups, and the on-call runbook has the command of
+      section 6.2.
 - [ ] `admission.matchEvictions` is a decision someone made: `true` where every evicting identity is known
       and listed, otherwise `false` with the consequence in section 6.2 accepted.
 - [ ] `admission.matchExec` is still `true`, and `admission.nodes.enabled` is `true` where every identity
@@ -850,6 +894,9 @@ Stated plainly, so nobody relies on Guard for these.
 - [ ] Each agent has its own token and its own `requesters` entry with the narrowest `actions` and
       `namespaces`.
 - [ ] New agents start with `always_require_approval: true`.
+- [ ] Revoking a token is two steps: remove its line from the tokens Secret, then
+      `kubectl rollout restart` Guard. Guard reads the tokens files once, at start; until the restart
+      the removed token still works and its replacement does not.
 - [ ] Operators have individual tokens; nobody shares one. Nobody who approves holds an agent token:
       Guard treats the two as different principals and cannot tell they are one person.
 - [ ] Permission to port-forward to the Guard pod is limited to operators, and permission to exec into

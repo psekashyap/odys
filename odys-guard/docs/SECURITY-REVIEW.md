@@ -1,0 +1,88 @@
+# ODYS Guard v0.1: independent security review
+
+Checkpoint (d), December 2026. Five reviewers read the code as attackers, one area each: the audit
+chain and anchor, authentication and credentials, the kernel's gates and approvals, the admission
+policies and RBAC, and MCP/HTTP input handling. A finding is listed only if a test or a kind run
+shows it. This file is the record: what was found, what was fixed, and what is still open in v0.1.
+[SECURITY.md](SECURITY.md) remains the threat model; where a finding changed a claim there, the claim
+was corrected.
+
+Severity: **Critical** is a change to the cluster without approval or budget, or a credential leak;
+**High** is a bypass of a stated guarantee, or loss of Guard or of STOP to an attacker inside the threat
+model; **Medium** is a missing bound or a claim the code does not meet, with limited effect; **Low** is
+hardening.
+
+## Fixed
+
+Each fix was made test-first: the test named here failed before the change.
+
+| id | severity | finding | fix | test |
+|---|---|---|---|---|
+| AUDIT-1 | Critical | A forged, unanchored `execution_started` followed by a forged `execution_result: executed` and `outcome: worsened`, appended to the volume while Guard was down, made Guard send a real compensation (a scale to any count) at the next start, with no approval and no budget. | Nothing counts after a void start: its result and outcome are ignored and no compensation is planned or committed for it. | `guard-server/tests/engine_forged_tail.rs` |
+| AUDIT-2 | High | The debits named by a forged, unanchored `execution_started` were applied as written, so it could refill a spent token bucket. | A void start takes one token per bucket the policy knows, from the policy's own configuration; the record's levels are not read. | `engine_forged_tail.rs` |
+| AUTH-1 / INPUT-9 | High | Neither listener had a connection bound, a timeout or a small head limit. A peer with no token could hold memory (about 400 KiB per connection) or every file descriptor, after which the admin listener could not accept `guard stop`. | Per-listener bounds before authentication: connections (agent 256, 64 per source; admin 32, separate), 10 s to send a request head, 64 KiB head (API.md section 2). | `guard-server/tests/http_connection_limits.rs` |
+| INPUT-2 / INPUT-1 | High | Params that failed validation were recorded and kept in memory whole, with one problem per member: a 60 kB request was recorded as 460 kB and cost about 10 MiB of memory, for any authenticated principal, listed or not. 27 requests reached the pod's 256Mi limit, and the restart replayed them. | Refused params are capped like those of an unknown action (1 KiB and a digest); the problems list is bounded. | `guard-server/tests/engine_input_bounds.rs` |
+| ADM-1 | High | `guard-workloads` did not match the status subresources of Deployments, StatefulSets, DaemonSets and ReplicaSets. A write through `/status` carries `ownerReferences` through, and a dangling owner makes the garbage collector delete the workload. Shown on kind. | The four status subresources are matched (their writers, the workload controllers, were already exempt). | kind: lane B `b09`; red-team `bypass-admin-status-subresource-*`; render: `chart_admission_review.rs` |
+| ADM-4 | High | Under `[Deny]` with empty exemption lists nothing let an administrator past the policies; the only exit was a write to `admissionregistration.k8s.io`. | A break-glass group that is always exempt from policies 1 to 3 and never from STOP (SECURITY.md section 6.2). | kind: lane B `b08`; render: `chart_admission.rs` |
+| INPUT-3 | Medium | Member names that all redact to one marker were told apart by probing `#2`, `#3`... from the start each time: 4,700 such names cost seconds, three times per request, under the writer lock that `guard stop` waits for. | The search continues from the last suffix used. | `guard-audit/tests/redact_colliding_names.rs` |
+| K-1 | Medium | `status` of a Node ignored the requester's namespace scope; POLICY.md section 5 says a scoped requester is denied any node action. | A cluster-scoped read needs every namespace in scope. | `guard-server/tests/engine_review_kernel.rs` |
+| K-2 / INPUT-7 | Medium | `delete_pod` accepted any `grace_period_seconds` up to 2^53-1 at tier auto. | Ceiling of 3600. | `engine_review_kernel.rs` |
+| K-3 | Low | A second `commit` of an action whose mutation was in flight closed it as `blocked` and dropped the hold on its target. No engine path does this today. | A closing decision is ignored while a confirmed start has no result. | `guard-core/tests/kernel_review.rs` |
+
+The must-fix on outcome verification (a rollout that completes and then crash-loops was `improved`) is
+described in DESIGN.md section 10; its tests are `guard-core/tests/checks_verdict.rs` and lane E `e09`
+on kind.
+
+## Open in v0.1
+
+None of these lets an agent change the cluster past a gate. Tests named `finding_*` pass while the
+weakness exists and fail once it is closed.
+
+| id | severity | finding | where | proof |
+|---|---|---|---|---|
+| ADM-8 | Medium | A `SelfSubjectRulesReview` answered `incomplete` (any cluster with a webhook authorizer in the chain, which managed control planes often have) counts as unexpected permissions, so the default `--strict-rbac` makes Guard refuse to start although it holds exactly the chart's rules. Fails closed; it is a deployability gap. Not tried on a managed cluster. | `guard-kube` self-check | `guard-kube/tests/selfcheck_incomplete_review.rs` |
+| ADM-3 | Medium | Nothing keeps the protected label off Guard's own namespace or `kube-system`. Under `[Deny]` that blocks port-forwarding to the admin listener and restarting or upgrading Guard for everyone who is not exempt. The break-glass group is the way out; before it, only a write to `admissionregistration.k8s.io` was. | `guard-namespaces` | `tests/e2e/tests/chart_admission_review.rs` |
+| ADM-2 | Medium | `pods/portforward` is matched, `pods/proxy` and `services/proxy` are not, and the built-in `edit` role holds both. | `guard-workloads` rules | `chart_admission_review.rs` |
+| ADM-6 | Medium | With `admission.workloads.enabled: false` and `[Deny]`, `guard status` still reports the policies as enforcing. | chart ConfigMap | `chart_admission_review.rs` |
+| AUTH-6 | Medium | Tokens files are read once at start. A token removed from the Secret stays valid, and its replacement is refused, until Guard is restarted; nothing restarts it and no document said so. Revoking a token is: edit the Secret, then `kubectl rollout restart`. | `auth.rs` | `guard-server/tests/finding_auth.rs` |
+| INPUT-2 (rest) | Medium | Closed actions are never pruned from memory, and start-up replays the whole log. One request now costs at most about its body, so a token at the rate limit reaches the memory limit in hours (SECURITY.md section 8 item 10). | kernel state | by reading |
+| INPUT-4 | Medium | Agent-written `params` of a request that was denied at validation appear in the "Verified by Guard" block, where bidirectional and zero-width characters are not stripped. Never on a request that can be approved. | `operator.rs`, page | `guard-server/tests/finding_input_engine.rs` |
+| INPUT-8 | Medium | `/mcp` does not use the strict JSON parser: duplicate keys are accepted (last wins) and deep nesting passes. Guard acts on and records the same value, so the effect is a claim not met. | `mcp.rs` | `guard-server/tests/finding_input_mcp.rs` |
+| AUTH-2 | Low | The rate limiters keep 16,384 keys. Full, the failed-authentication limit stops applying to new addresses, and the request limit refuses new principals. | `auth.rs` | `finding_auth.rs` |
+| AUTH-3 | Low | With ServiceAccount authentication, every request costs a TokenReview even when answered 429, and a ServiceAccount agent is locked out by 30 credential-less requests a minute from its source address. | `auth.rs`, `http_api.rs` | `finding_auth.rs` |
+| AUTH-4 | Low | The `guard` CLI honours `HTTP_PROXY` for the loopback admin listener: without `NO_PROXY` the operator token goes to the proxy in clear text. Set `NO_PROXY=127.0.0.1,localhost`. | `guard/src/client.rs` | `guard/tests/finding_cli_proxy.rs` |
+| AUTH-5 | Low | `POST /admin/v1/ui/code` and the page login are served in recovery mode, which the documents do not list; the page then decides nothing. | `admin.rs` | `finding_auth.rs` |
+| ADM-5 | Low | The exemption lists refuse three group names but accept `system:anonymous`, `system:serviceaccounts:<ns>` and `system:bootstrappers`. | chart helpers | `chart_admission_review.rs` |
+| ADM-7 | Low | `stop.configmap` may name a ConfigMap that always exists (`guard-anchor`, `kube-root-ca.crt`): a silent, permanent STOP. | chart values | `chart_admission_review.rs` |
+| INPUT-5 | Low | `database` and `user` params skip redaction and their pattern admits a whole token. | `params.rs` | `finding_input_engine.rs` |
+| INPUT-6 | Low | The API server's `Status.reason` is copied unchecked into the agent-visible detail and the log. | `guard-kube/src/wire.rs` | `guard-kube/tests/finding_input_status_reason.rs` |
+| INPUT-7 (rest) | Low | `to_revision`, `min_duration_seconds` and `max_connections` have no upper bound. | `params.rs` | by reading |
+
+Known misses of the red-team corpus are in [SAFETY-SCORECARD.md](SAFETY-SCORECARD.md). Evictions stay
+one of them: `admission.matchEvictions` is off by default because the identities that evict differ per
+platform and a refused eviction stalls a node drain (SECURITY.md section 6.3).
+
+## Checked and found sound
+
+- No path from an agent credential to an operator endpoint, an approval, or a credential the Kubernetes
+  API accepts: token classes, listeners, TokenReview handling and the approval page held under every
+  variant tried (`probe_*` tests in `finding_auth.rs`).
+- Every gate is judged at submit and again at commit under the action lock. Approvals are bound to the
+  id, the hash and the pins, are single use, and are voided by a recreated target or a new revision.
+  Races between approvals, STOP and freezes never start an action after the restriction is recorded
+  (`engine_review_kernel.rs`, 49 tests).
+- The hash chain's canonical form, `guard audit verify --anchor`, the six start-up findings, the genesis
+  anchor, the accept-loss rules and the single-writer lock. A forged, unanchored approval,
+  `stop_cleared` or `freeze_cleared` grants nothing. The chart runs one replica with `Recreate` on a
+  `ReadWriteOnce` volume.
+- The RBAC the chart renders equals SECURITY.md section 4 and Guard's self-check in every switch
+  combination tried; pod security context, the closed values schema and CEL escaping.
+
+## Not verified
+
+- AUTH-1 was shown in a process with a lowered descriptor limit, not as an OOM kill on a cluster.
+- What a managed control plane answers to the self-check (ADM-8), and which identities evict there.
+- The break-glass group was shown by impersonation on kind; group claims from an identity provider and
+  client certificates were not tried.
+- A forged `outcome: worsened` after a real, anchored start whose window was still open when Guard went
+  down was not tried; the compensation it could start is the one the policy allows for that action.

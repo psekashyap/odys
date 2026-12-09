@@ -382,8 +382,11 @@ decisions, forged decision records, failed anchor writes, STOP, freezes, policy 
 
 - A `worsened` action waits in `Compensating` for one more outcome window at most. After that its
   target is free, so a worsened action without a compensation cannot block its target forever.
-- The params of an unknown action are hashed in full after redaction. The record keeps at most 1 KiB of
-  them: the prefix, the length and the SHA-256 of the full value (API.md section 16).
+- The params of an unknown action, and params of a known action that fail validation, are hashed in
+  full after redaction. The record, and with it the kernel's state, keeps at most 1 KiB of them: the
+  prefix, the length and the SHA-256 of the full value (API.md section 16). The problems recorded for
+  refused params are bounded too. One refused request therefore never costs more than its body, in the
+  log or in memory.
 - A decision record that the rules refuse (wrong principal, self-approval, wrong hash, not pending,
   expired) is ignored at apply, even when it is well formed.
 
@@ -1084,13 +1087,26 @@ section 17).
 
 | verdict | rule |
 |---|---|
-| `improved` | The final badness is lower than the baseline, on the last two samples. |
+| `improved` | The final badness is lower than the baseline on the last two samples, and, for a workload or a pod, the target settled and stayed settled (below). |
 | `worsened` | The final badness is higher than the baseline, on the last two samples. |
 | `no_change` | Neither of the two above: equal, or the last two samples do not agree. |
-| `unknown` | The target disappeared, a rollout was still progressing normally when the window ended, Guard has fewer than two samples at the end of the window, or Guard restarted and the window had passed. |
+| `unknown` | The target disappeared, a rollout was still progressing normally when the window ended, Guard has fewer than two samples at the end of the window, Guard restarted and the window had passed, the target settled and then relapsed (`why: relapsed`), or it got better without settling for two samples (`why: not_settled`). |
 
 Two consecutive samples are required so a pod that happened to be restarting at the last tick does not
 flip the verdict. `unknown` never triggers a compensation.
+
+**Settled, for a workload or a pod.** A sample is *steady* when its badness is zero (every desired
+replica ready, nothing crash-looping or OOM-killed, the `Available` condition true), no rollout is in
+progress, and it carries a restart count. `improved` needs the first steady sample to be followed by
+at least one more, with every later sample steady and the restart count (`restartCount` summed over the
+target's pods that are not terminating, `restarts` in the snapshot) unchanged since the first steady
+sample. So `improved` means the pods stayed Ready with no new restart from the moment the rollout
+completed until the window ended. A rollout that completes and then crash-loops is `worsened` when the
+last two samples are worse than the baseline, and `unknown` (`relapsed`) otherwise, never `improved`.
+A target that is better than before but never fully ready is `unknown` (`not_settled`). Restarts are
+seen at the sampling interval: a container that restarts and is Ready again between two samples is
+caught by the count, not by the readiness. A sample from a Guard older than this rule has no restart
+count and cannot be `improved`.
 
 For `cordon` and `uncordon` (experimental, off by default) the tuple is built from the node's
 conditions; for `terminate_db_connections` (experimental, off by default) it is one value, whether the connection count is at or above the saturation
@@ -1366,7 +1382,8 @@ takes one reading after the change, by its own description, and has a bounded au
 *Tests:*
 
 - Unit tests of the verdict function over pairs of snapshots, including the two-sample rule.
-- kind end-to-end (`tests/e2e/tests/lane_e.rs`, e01 to e08), one scenario per verdict: a restart that clears a crash loop is `improved`; a restart
+- kind end-to-end (`tests/e2e/tests/lane_e.rs`, e01 to e09), one scenario per verdict: a restart that clears a crash loop is `improved`; a restart
+  whose rollout completes and whose pods then crash again is `unknown` or `worsened`, never `improved` (e09); a restart
   that changes nothing is `no_change`; a scale up into an image that cannot start is `worsened` and
   scaled back; an approved rollback to a broken revision is `worsened` and rolled forward; a target
   deleted during the window is `unknown`.
@@ -1458,10 +1475,11 @@ analysis: the exact exemption list, the reasoning, and what still gets through.
 | `admission.nodes.enabled` | `false` | Installs `guard-nodes` (policy 3). |
 | `admission.extraResources` | `[]` | More resources for `guard-workloads` to match (SECURITY.md section 6.3). `guard-stop` never takes them: it has no namespace selector, and an extra ConfigMap or Event rule would stop Guard's anchor writes during STOP. |
 | `admission.exempt.users`, `admission.exempt.groups` | empty | The operator's exemptions, added to the built-in lists. |
+| `admission.breakGlass.group` | `guard.odys.dev:break-glass` | A group that is always exempt from `guard-workloads`, `guard-namespaces` and `guard-nodes`, never from `guard-stop`, so that enforcing admission cannot lock administrators out. It cannot be empty or a group every caller is in. An administrator uses it by impersonation for one command (SECURITY.md section 6.2). |
 
 | policy | where it applies | what it rejects |
 |---|---|---|
-| `guard-workloads.guard.odys.dev` | Namespaces labelled `guard.odys.dev/protected: "true"`, selected by the binding's `namespaceSelector`; `scope: Namespaced`. | For non-exempt callers. In `apps`: CREATE, UPDATE and DELETE on `deployments`, `statefulsets`, `daemonsets`, `replicasets`, `deployments/scale`, `statefulsets/scale`, `replicasets/scale`. In core: DELETE on `pods`; with `admission.matchExec`, CONNECT on `pods/exec`, `pods/attach`, `pods/portforward` and UPDATE on `pods/ephemeralcontainers`; with `admission.matchEvictions`, CREATE on `pods/eviction`. |
+| `guard-workloads.guard.odys.dev` | Namespaces labelled `guard.odys.dev/protected: "true"`, selected by the binding's `namespaceSelector`; `scope: Namespaced`. | For non-exempt callers. In `apps`: CREATE, UPDATE and DELETE on `deployments`, `statefulsets`, `daemonsets`, `replicasets`, `deployments/scale`, `statefulsets/scale`, `replicasets/scale`, and UPDATE on the status subresources of the four kinds (a write there carries ownerReferences and annotations through). In core: DELETE on `pods`; with `admission.matchExec`, CONNECT on `pods/exec`, `pods/attach`, `pods/portforward` and UPDATE on `pods/ephemeralcontainers`; with `admission.matchEvictions`, CREATE on `pods/eviction`. |
 | `guard-namespaces.guard.odys.dev` | `namespaces` UPDATE and DELETE, `namespaces/status` and `namespaces/finalize` UPDATE; `scope: Cluster`; no selector. | For non-exempt callers: deleting a namespace whose stored object carries the protected label, and an update that removes or changes that label. |
 | `guard-nodes.guard.odys.dev` (with `admission.nodes.enabled`) | `nodes` UPDATE. | For non-exempt callers: a change of `spec.unschedulable`, and nothing else. |
 | `guard-stop.guard.odys.dev` | The workload policy's built-in resource list (not `admission.extraResources`), CREATE on `pods/eviction` whatever `admission.matchEvictions` says (Guard's own `delete_pod` is an eviction), and `nodes` UPDATE; in every namespace, not only labelled ones. | Every such write by Guard's own ServiceAccount while the STOP ConfigMap (`guard-stop` in Guard's namespace) exists. It does not cover `terminate_db_connections`, which is not a Kubernetes write; only Guard's own latch stops that. |
@@ -1486,8 +1504,9 @@ The facts the policies are built on, which SECURITY.md section 6.2 sets out with
   ServiceAccount; the group `system:nodes`; the users `system:kube-controller-manager` and
   `system:kube-scheduler`; the named per-controller ServiceAccounts in `kube-system` (both forms are
   exempt because how managed control planes run their controllers is unverified); and the operator's own
-  list in `admission.exempt.users` and `admission.exempt.groups`, for GitOps controllers, CI deployers,
-  operators and a break-glass group. Those are installation-specific: configuration, never constants.
+  list in `admission.exempt.users` and `admission.exempt.groups`, for GitOps controllers, CI deployers
+  and operators. Those are installation-specific: configuration, never constants. One group is always
+  exempt from policies 1 to 3 besides: the break-glass group `admission.breakGlass.group`.
   `replication-controller` and `persistent-volume-binder` are not on the built-in list; a namespace that
   still uses ReplicationControllers or recycled volumes adds them through `admission.exempt.users`.
 - `guard-nodes` is off by default because autoscalers and node upgrades cordon under platform-specific

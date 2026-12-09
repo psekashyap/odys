@@ -117,12 +117,24 @@ does not cover (a person who holds a token of each class is two principals to Gu
 | `decision_ref`, `Idempotency-Key` | 256 bytes |
 | request rate per principal | 60 per minute (HTTP 429 beyond) |
 | failed authentications per source address | 30 per minute (HTTP 429 beyond) |
+| request head (request line and headers) | 64 KiB (HTTP 431 beyond, and the connection is closed) |
+| time to send a whole request head | 10 seconds, counted from when the server starts waiting for one; an idle connection is closed after the same time |
+| connections served at one time | agent listener: 256, and 64 from one source address (one over that is closed at once); admin listener: 32, counted separately |
+
+The last three apply before authentication, to each listener on its own, so that a peer with no
+credential cannot hold Guard's memory or file descriptors, and whatever happens on the agent listener
+the admin listener still answers `guard stop`. Connections over a listener's bound wait in the accept
+queue. A response may take as long as it needs (an MCP stream stays open); a client that keeps a
+connection open between requests for more than ten seconds must be ready to reconnect.
 
 JSON with duplicate object keys or non-finite numbers is rejected with HTTP 400. A number with a fraction
 where `params` expects an integer (for example `"replicas": 2.5`) is a decision, not an HTTP error: the
 request is `denied` with `invalid_params` (HTTP 200). Unknown top-level fields are rejected with HTTP 400; unknown fields
 inside `params` deny the request (`invalid_params`), and a violation inside `evidence` denies it too
-(section 16). This is deliberate: a field Guard does not understand must not be silently ignored.
+(section 16). `params` that fail validation are recorded like those of an unknown action: after
+redaction, at most 1 KiB of them, with the length and the SHA-256 of the full redacted value; the list
+of problems names at most 16 members (more than 16 members is one problem), with long member names cut
+to 64 bytes. This is deliberate: a field Guard does not understand must not be silently ignored.
 
 ## 3. POST /v1/actions
 
@@ -296,7 +308,7 @@ defaults are floors that a policy cannot lower.
 | `restart` | `Deployment`, `StatefulSet`, `DaemonSet` | none | auto | none (a restart cannot be undone) |
 | `scale` | `Deployment`, `StatefulSet` | `replicas` (integer ≥ 0, required) | auto for an increase, approval for a decrease (`actions.scale.decrease`), both inside bounds | scale back to the previous replica count |
 | `rollback` | `Deployment` | `to_revision` (integer ≥ 1, optional; default: the previous revision) | approval (floor) | roll forward to the revision it left |
-| `delete_pod` | `Pod` | `grace_period_seconds` (integer ≥ 1, optional) | auto | none |
+| `delete_pod` | `Pod` | `grace_period_seconds` (integer 1 to 3600, optional) | auto | none |
 | `cordon` (experimental, off by default) | `Node` | none | approval | uncordon |
 | `uncordon` (experimental, off by default) | `Node` | none | auto for nodes Guard cordoned, approval otherwise | none |
 | `terminate_db_connections` (experimental, off by default) | `Pod` (a PostgreSQL pod registered in the policy) | `database`, `user` (optional strings matching `^[A-Za-z_][A-Za-z0-9_$.-]{0,62}$`), `state` (`idle_in_transaction` default, `idle`, `any`), `min_duration_seconds` (integer ≥ 0, default 60), `max_connections` (integer ≥ 1, default 20) | approval (floor) | none |
@@ -1234,6 +1246,7 @@ Rules the schema language cannot express, enforced by Guard:
         "updated": { "type": "integer", "minimum": 0 },
         "crashlooping": { "type": "integer", "minimum": 0 },
         "oom_killed": { "type": "integer", "minimum": 0 },
+        "restarts": { "type": "integer", "minimum": 0 },
         "available_condition": { "type": "boolean" },
         "rollout": { "enum": ["complete", "progressing", "stalled"] },
         "revision": { "type": "integer", "minimum": 0 },
