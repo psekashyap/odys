@@ -59,3 +59,21 @@ spec:
           command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
           env: [ { name: REVISION, value: "1" } ]
           resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
+---
+# Healthy and never changed (restart example: the request ODYS sends for an error-rate or latency
+# incident, on pods Kubernetes sees as healthy, is blocked with target_healthy; nothing runs).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: odys-steady, namespace: guard-e2e, labels: { app: odys-steady } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: odys-steady } }
+  template:
+    metadata: { labels: { app: odys-steady } }
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: main
+          image: busybox:1.37
+          command: ["sh", "-c", "trap 'exit 0' TERM; tail -f /dev/null & wait"]
+          resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }

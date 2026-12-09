@@ -49,11 +49,11 @@ for d in e-roll e-grow e-stop e-third e-gone e-kill e-slow; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
 # The ODYS examples (scripts/odys-examples.sh, docs/ODYS-INTEGRATION.md), applied on every run like
-# the lane E workloads: odys-scale back at one replica, odys-roll with a second revision.
+# the lane E workloads: odys-scale back at one replica, odys-roll with a second revision, odys-steady healthy.
 kc apply -f "${E2E_DIR}/fixtures/workloads-odys.yaml" >/dev/null
 first_revision odys-roll
 kc -n guard-e2e set env deployment/odys-roll REVISION=2 >/dev/null
-for d in odys-scale odys-roll; do
+for d in odys-scale odys-roll odys-steady; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done
 # The crash-looping StatefulSets and DaemonSet: wait until each has its pods.

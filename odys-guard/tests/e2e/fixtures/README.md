@@ -145,9 +145,10 @@ the deletion of `e-gone`.
 
 [`workloads-odys.yaml`](workloads-odys.yaml) holds the Deployments of the ODYS examples
 (`scripts/odys-examples.sh`, run by `tests/odys_integration.rs`; `docs/ODYS-INTEGRATION.md`), applied
-by `scripts/e2e-up.sh` on every run: `odys-crash` (crash-looping, restart), `odys-scale` (healthy, one
-replica: scaled up, then back down after an approval) and `odys-roll` (healthy, two revisions: the
-rollback approval flow). The examples also use `pg-0` and scale `guard-e2e-dbclients/pg-client` to 1
+by `scripts/e2e-up.sh` on every run: `odys-steady` (healthy, never changed: a restart is blocked with
+`target_healthy`), `odys-crash` (crash-looping, restart), `odys-scale` (healthy, one replica: scaled up,
+then back down after an approval) and `odys-roll` (healthy, two revisions: the rollback approval
+flow). The examples also use `pg-0` and scale `guard-e2e-dbclients/pg-client` to 1
 and back to 0.
 
 ## Principals and tokens
