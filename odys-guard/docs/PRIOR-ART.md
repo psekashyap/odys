@@ -67,7 +67,8 @@ in some of its modes, hold the Kubernetes credential themselves. We did not find
 for any of the eight, a check that an action is warranted by the current state of its target.
 
 Section 6 states the position. What Guard's design adds is narrow: a model-checked and
-conformance-checked kernel (planned for v0.2; v0.1 has no TLA+ model and claims no model checking), an
+conformance-checked kernel (a TLA+ model checked with TLC within small bounds, and a checker that replays
+the audit log against rules of which most are named after the model's invariants; a model, not a proof of the code), an
 automatic tier gated on evidence and live preconditions, a before-and-after
 outcome verdict with compensation, a red-team scorecard that lists known misses, admission policies aimed
 at identities other than Guard with a STOP at the API server, and cloud-neutral packaging. The same
@@ -440,9 +441,10 @@ order; item 6 is outside the five.
 
 1. A TLA+ model of the approval, budget, cooldown, freeze, STOP, compensation and crash-recovery kernel,
    checked with TLC within stated bounds, with a mutant for every tagged guard and a conformance checker
-   that replays the real audit log. This item is not built in v0.1: it is planned for v0.2 (DESIGN.md
-   section 12.1), and v0.1 rests on property tests, kind end-to-end tests and the red-team corpus. The
-   wording, once it exists, is "model-checked and conformance-checked"; it is not a proof of the Rust code. We found TLA+ with TLC in bostonaholic/mcp-guardrail-proxy, for a
+   that replays the real audit log. Both exist in v0.1 (`formal/`, `guard audit conform`; DESIGN.md
+   section 12.1): the bounds are small, the model is kept in step with the code by hand, and the
+   conformance rules take their names from the model's invariants without reading the specification. The
+   wording is "model-checked within stated bounds and conformance-checked"; it is not a proof of the Rust code. We found TLA+ with TLC in bostonaholic/mcp-guardrail-proxy, for a
    taint-tracking proxy, and in OpenClaw's documentation (one of whose claims is a modelled approval with
    replay prevention; the models were not reachable), and no formal model in the documents read for the
    other seven projects. Two searches for a published TLA+ model of an approval and budget kernel

@@ -81,8 +81,10 @@ injection that changes nothing. `demo/down.sh` removes the demo and keeps the cl
 - **Outcome verdicts with compensation.** After a change Guard watches the target and records
   `improved`, `no_change`, `worsened` or `unknown`. `improved` means the pods stayed Ready with no new
   restart from the end of the rollout to the end of the window (sampled every ten seconds); a rollout
-  that completes and then crash-loops is never `improved`. A scale or rollback that made things worse is undone
-  once, automatically (`outcome.compensate: auto`), and so is a cordon, by an uncordon, when cordon is
+  that completes and then crash-loops is never `improved`. When the window cannot show that (someone else
+  changed the replica count, the reads failed at its end, Guard restarted during it) the verdict is
+  `unknown` and nothing is undone. A scale or rollback that made things worse is undone once,
+  automatically (`outcome.compensate: auto`), and so is a cordon, by an uncordon, when cordon is
   enabled.
 - **A hash-chained audit log anchored in the cluster.** Each record carries the hash of the one before
   it. A record that grants something (an approval, the start of a change, clearing STOP) counts only
@@ -122,7 +124,8 @@ on the admin listener where operators approve.
 | rollback of StatefulSets and DaemonSets | planned for v0.2 | |
 | TLS on the agent listener | planned for v0.2 (Guard refuses to start when `server.agentTls` is set) | |
 | policy reload without a restart (`SIGHUP`, file change) | planned for v0.2; a policy change is a `helm upgrade`, which restarts Guard | |
-| TLA+ model of the kernel; `guard audit conform` (replay of the log against the model) | planned for v0.2; nothing in v0.1 is model-checked | |
+| `guard audit conform`: replays an audit log against 21 rules (the chain, the anchor, approvals, budgets, cooldowns, STOP, compensation), written apart from the kernel | on | `guard audit conform <state-dir> [--anchor seq:hash]` on a copy of the audit volume |
+| TLA+ model of the kernel ([formal/](formal/README.md)) | checked with TLC within small stated bounds; each of its 42 guards has a mutant that TLC catches. It is a hand-written model of the kernel's rules, not a proof of the Rust code, and nothing ties the two mechanically. Run by hand (`formal/check.sh`); no CI job runs it | |
 
 The switches are described in [POLICY.md section 21](docs/POLICY.md#21-experimental-features); a
 switch turns on by default only after the feature's end-to-end and failure tests pass on a real cluster.

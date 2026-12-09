@@ -4,7 +4,7 @@
 //! conform, and no check may have been skipped for want of what the log holds.
 //!
 //! No test here moves the clock past the end of an outcome window plus its grace while a watcher is
-//! still working: see `finding_conform_outcome.rs` for what the engine writes then.
+//! still working: see `engine_late_watcher.rs` for what the engine writes then.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod engine_support;

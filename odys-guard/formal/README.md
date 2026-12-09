@@ -162,12 +162,12 @@ and from ghost state the guards never read.
 | `NoDuplicateExecutionAfterCrash` | An action starts, and its mutation is sent, at most once, whatever crashed. |
 | `EveryExecutionAudited` | A mutation implies a start record for the same action; and once Guard runs outside a commit, no action is left executing: every start has a result, is found indeterminate, or is closed as never sent. |
 | `CompensationBounded` | A compensation starts only for a verdict of worsened that Guard itself computed, only for a kind that has a compensating action, at most once per action, and never for a compensation. |
-| `NoEffectWithoutAnchoredGrant` | No start on an approval the anchor did not confirm, and no start or change while STOP or the freeze has been cleared only by a record the anchor did not confirm. This is the invariant DESIGN.md section 12.1 leaves unnamed. |
+| `NoEffectWithoutAnchoredGrant` | No start on an approval the anchor did not confirm, and no start or change while STOP or the freeze has been cleared only by a record the anchor did not confirm. |
 | `VoidStartCausesNothing` | A start the anchor did not confirm causes no mutation and no compensation, and no action has its outcome watched or waits for a compensation on such a start. |
 
-`BudgetWindowRespected` and `VoidStartCausesNothing` are not in DESIGN.md section 12.1; they are there
-for the two rules for a void start. `RolloutSuppressionRespected` and the liveness property
-`ApprovalEventuallyResolved` of section 12.1 are not modelled (see "Not done").
+`BudgetWindowRespected` and `VoidStartCausesNothing` are there for the two rules for a void start.
+`RolloutSuppressionRespected` and the liveness property `ApprovalEventuallyResolved`, which DESIGN.md
+section 12.1 names as planned, are not modelled (see "Not done").
 
 ### The invariants and the rules of `guard-conform`
 
@@ -193,8 +193,8 @@ in `guard-conform`: `HashChain`, `SeqContiguous`, `TimestampsMonotonic`, `Anchor
 about the chain, which the model does not have, and the model has no counterpart by name of the other
 four (`StartRequiresAllow` is close to `NoDeniedActionExecutes` here, `EveryStartDebited` and
 `BudgetRefillOnly` to `BudgetWindowRespected`). The guard names of the specification are not rule ids
-of `guard-conform`, which names its rules after invariants; DESIGN.md section 12.1 asks for the guard
-names on both sides.
+of `guard-conform`, which names its rules after invariants; nothing ties a guard name to a rule id
+(DESIGN.md section 12.1 lists that as not built).
 
 ## Configurations and results
 
@@ -301,8 +301,8 @@ action that has not started (`commit-step`), and commit tests the consumed flag 
 above). Removing any one of them leaves the invariant intact, in the model as in the code. Removing
 `decide-pending` and the consumed test together violates `NoApprovalReuse` (one target, one action, no
 cooldown, no crash: a trace of 9 states), which is how the invariant was shown not to be vacuous; that
-experiment is not part of `check.sh`, because a mutant there removes one guard. DESIGN.md section 12.1
-lists "allow approval reuse" as a mutant; this is why it is not one.
+experiment is not part of `check.sh`, because a mutant there removes one guard. This is why there is no
+"allow approval reuse" mutant.
 
 ## Finding: a forged compensation request started a second compensation (fixed)
 
@@ -378,12 +378,12 @@ the specification was changed by hand for each:
 
 ## Where the model, the code and the documents differ
 
-1. **Tags.** DESIGN.md section 12.1 writes the tag as `\* guard: <name>`; the specification writes
-   `\* GUARD: <name>`.
-2. **A start whose anchor write failed.** DESIGN.md section 4.1 says such a start is marked
-   `confirmed: false`. The live `apply` sets `confirmed: !void`, which is true, since the record is not
-   void when it is applied in memory, and `engine.rs` writes no `unconfirmed` record for an
-   `execution_started` (only for grants). The flag is never read, because the failed result closes the
+1. **Tags.** The plan for this model wrote the tag as `\* guard: <name>`; the specification writes
+   `\* GUARD: <name>`, and DESIGN.md section 12.1 now does too.
+2. **A start whose anchor write failed.** The live `apply` sets `confirmed: !void`, which is true,
+   since the record is not void when it is applied in memory, and `engine.rs` writes no `unconfirmed`
+   record for an `execution_started` (only for grants); DESIGN.md section 4.1 says the same since this
+   review. The flag is never read, because the failed result closes the
    action in the same critical section; `AnchorFailStart` models exactly that. After a restart the
    record is void if the anchor has not moved past it and confirmed if it has; either way the failed
    result closes the action, and `result-step` keeps a forged result from reopening it.

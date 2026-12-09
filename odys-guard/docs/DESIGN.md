@@ -261,13 +261,16 @@ construction. The property tests check this equality on every sequence they gene
 **Replay.** `Kernel::replay(records, anchored_seq)` first checks that the log starts with `genesis` and
 that sequence numbers are contiguous. It then marks as void:
 
-- every seq that an `unconfirmed` record names;
+- every seq that an `unconfirmed` record names, when that seq is an earlier record of an anchored type
+  that the anchor does not cover (a marker that names anything else is read and changes nothing);
 - with `Some(anchored_seq)`, every anchored grant after `anchored_seq`. These grants are also listed in
   `pending_unconfirmed`, and `recover` writes an `unconfirmed` record for each.
 
 A void grant grants nothing: it is skipped at apply and leaves the same bookkeeping as the live revert. A
 void restriction (`stop_set`, `freeze_set`, `state_reset`, a denial) is honoured. A void
-`execution_started` is applied with `confirmed: false`. The shell passes the sequence number it read
+`execution_started` is applied with `confirmed: false`: each bucket it names loses one token, with no
+refill at that record and nothing read from the levels the record states, and when its action already
+has an execution or is closed it changes nothing else. The shell passes the sequence number it read
 from `guard-anchor`, and passes `None` only with `audit.anchor: none`.
 
 **State variables** (`State`, serialisable apart from the parsed policy):
@@ -595,7 +598,7 @@ and Guard's version. A new file begins by chaining from the last record of the p
 | `read` | A `status` or `list_pending` call (compact). |
 | `anchor` | The current head, at the moment it is published outside the log (below). |
 
-Replay (and, once built, `guard audit conform`, section 12.1) judges each record under the policy of the
+Replay (and `guard audit conform`, section 12.1) judges each record under the policy of the
 `policy_loaded` record in force at its sequence number, so the log needs no file beside it. For that the records must carry what
 replay needs: the target key, each debit with its bucket, the cooldown started, the expiry, the mode and
 the pins. The payload schema of each record type is in `crates/guard-audit/src/payload.rs`.
@@ -796,8 +799,10 @@ someone checks.
 *Later, not in v0.1:* a keyed (HMAC) chain, signed checkpoints (Ed25519 over the head) and a
 transparency-log style witness. They are named here and not designed.
 
-**Semantics on top of syntax.** Planned for v0.2: `guard audit conform` goes further than `verify`: it
-replays the records against the formal model's rules (section 12.1). v0.1 has `verify` only.
+**Semantics on top of syntax.** `guard audit conform` goes further than `verify`: offline, on a state
+directory or one log file, it replays the records against 21 rules written apart from the kernel, 13 of
+which carry the names of the formal model's invariants (section 12.1). It reads records and does not
+read the model.
 
 ## 8. Executor
 
@@ -1077,6 +1082,11 @@ makes no changes. The window and the compensation setting are the action's own `
 `outcome.compensate`, which inherit the top-level `outcome` values unless the action sets them (POLICY.md
 section 17).
 
+A read that fails gives no sample, and the watcher goes on: one failed read is not a target that
+disappeared. When less than half an interval (five seconds) is left before the end of the window, the
+watcher takes no further sample and waits for the end. The last two samples are therefore never closer
+together than half an interval, and a blip of a moment is not seen twice.
+
 **Verdict.** Each sample is reduced to a badness tuple, compared in order:
 
 1. the workload's `Available` condition is false;
@@ -1087,26 +1097,71 @@ section 17).
 
 | verdict | rule |
 |---|---|
-| `improved` | The final badness is lower than the baseline on the last two samples, and, for a workload or a pod, the target settled and stayed settled (below). |
-| `worsened` | The final badness is higher than the baseline, on the last two samples. |
-| `no_change` | Neither of the two above: equal, or the last two samples do not agree. |
-| `unknown` | The target disappeared, a rollout was still progressing normally when the window ended, Guard has fewer than two samples at the end of the window, Guard restarted and the window had passed, the target settled and then relapsed (`why: relapsed`), or it got better without settling for two samples (`why: not_settled`). |
+| `improved` | The badness is lower than the baseline on the last two samples, and, for a workload or a pod, the target settled and stayed settled (below). |
+| `worsened` | The badness is higher than the baseline on the last two samples, and neither of them is a sample of Guard's own scale-up still starting (below). |
+| `no_change` | Neither of the two above, and no reason for `unknown`: equal, or the last two samples do not agree. |
+| `unknown` | One of the reasons in the next table applies. The `outcome` record names it in `why`. |
 
 Two consecutive samples are required so a pod that happened to be restarting at the last tick does not
 flip the verdict. `unknown` never triggers a compensation.
 
+The reasons for `unknown`. The first eight come from the baseline and the samples and are checked in
+this order (the first sample that is gone or inconsistent decides between `target_disappeared` and
+`sample_inconsistent`). The check for `worsened` stands between `rollout_progressing` and `relapsed`:
+
+| `why` | when |
+|---|---|
+| `baseline_incomplete` | The baseline lacks a field a verdict needs. |
+| `too_few_samples` | Fewer than two samples were read. |
+| `target_disappeared` | The target was gone on a sample. |
+| `sample_inconsistent` | A sample lacks a field a verdict needs, or describes another kind of object than the baseline. |
+| `replicas_changed` | A workload sample shows a desired replica count other than the expected one (below). |
+| `rollout_progressing` | A rollout was still progressing normally on the last sample. |
+| `relapsed` | The target settled and then was not settled any more (below). |
+| `not_settled` | The target got better without settling for two samples, or pods of Guard's own scale-up were still starting on the last sample (below). |
+
+Four more do not come from the samples. The watcher sets the first two in place of the verdict the
+samples give, recovery the third and the kernel's tick the fourth:
+
+| `why` | when |
+|---|---|
+| `unobserved` | The last sample was read more than two intervals (twenty seconds) before the window ended: the reads failed from then on. This replaces whatever the samples say, `worsened` included. |
+| `window_interrupted` | Guard restarted inside the window and the samples of the resumed watch say `improved`. The resumed watch starts with no samples, so it cannot know whether the pods were ready and then restarted before the restart of Guard. `worsened`, `no_change` and the other reasons for `unknown` stand as judged. |
+| `restarted_after_window` | Guard restarted and the window had passed (section 11). |
+| `window_passed_without_verdict` | The window ended more than 60 seconds ago and no watcher recorded a verdict (section 4.1). |
+
+**The replica count.** For a workload, the replica count expected in every sample is the one Guard set
+when the action is a scale, and the baseline's otherwise. A sample with another count means that
+someone else (an autoscaler, a person) changed it during the window. What the samples then show cannot
+be attributed to the action, so the verdict is `unknown` (`replicas_changed`) and nothing is compensated.
+In particular a target that someone scaled to zero is not `improved`, and a rollback that worked is not
+rolled forward because an autoscaler added replicas that were still starting when the window ended.
+
+**Guard's own scale-up.** A scale-up turns the Deployment's `Available` condition false until the new
+pods are available, while the controller keeps reporting the last rollout as complete. That alone is
+not worse than before. When Guard raised the replica count, a sample is *starting* when it has at
+least as many ready pods as the baseline, no more containers crash-looping or OOM-killed than the
+baseline, and no stalled rollout. A starting sample is not counted as worse than the baseline. If the
+last sample is starting and not steady, the verdict is `unknown` (`not_settled`): Guard does not remove
+capacity that was still coming up. A scale-up whose new pods crash-loop or are OOM-killed, whose rollout
+stalls, or after which fewer pods are ready than before, is `worsened` as for any other action.
+
 **Settled, for a workload or a pod.** A sample is *steady* when its badness is zero (every desired
 replica ready, nothing crash-looping or OOM-killed, the `Available` condition true), no rollout is in
 progress, and it carries a restart count. `improved` needs the first steady sample to be followed by
-at least one more, with every later sample steady and the restart count (`restartCount` summed over the
+at least one more, with every later sample steady, the restart count (`restartCount` summed over the
 target's pods that are not terminating, `restarts` in the snapshot) unchanged since the first steady
-sample. So `improved` means the pods stayed Ready with no new restart from the moment the rollout
-completed until the window ended. A rollout that completes and then crash-loops is `worsened` when the
-last two samples are worse than the baseline, and `unknown` (`relapsed`) otherwise, never `improved`.
-A target that is better than before but never fully ready is `unknown` (`not_settled`). Restarts are
-seen at the sampling interval: a container that restarts and is Ready again between two samples is
-caught by the count, not by the readiness. A sample from a Guard older than this rule has no restart
-count and cannot be `improved`.
+sample, and the same set of pods as in the first steady sample. The set is `pod_set` in the snapshot,
+a number computed from the UIDs of the target's pods that are not terminating; it is compared where
+both samples carry it. It catches what the restart sum cannot: a pod replaced by a new one whose count
+starts at zero. So `improved` means the same pods stayed Ready with no new restart from the moment the
+rollout completed until the window ended. A rollout that completes and then crash-loops is `worsened`
+when the last two samples are worse than the baseline, and `unknown` (`relapsed`) otherwise, never
+`improved`. A target that is better than before but never fully ready is `unknown` (`not_settled`).
+Restarts and replacements are seen at the sampling interval: a container that restarts and is Ready
+again between two samples is caught by the count, not by the readiness. A sample from a Guard older
+than these rules has no restart count and cannot be `improved`; one without a pod set is compared by
+its restart count alone.
 
 For `cordon` and `uncordon` (experimental, off by default) the tuple is built from the node's
 conditions; for `terminate_db_connections` (experimental, off by default) it is one value, whether the connection count is at or above the saturation
@@ -1144,7 +1199,8 @@ submits the compensation to the kernel:
 A replayed `outcome` record never causes an effect. After a restart Guard compensates only on a verdict
 it computes again from live state, from two samples ten seconds apart, against the before-snapshot
 recorded in `execution_started` (section 11), so a forged `outcome: worsened` at the tail of the log
-starts nothing.
+starts nothing. The verdict is computed by the same rule: a replica count that is not the one Guard
+left, or pods of Guard's scale-up that are only still starting, give `unknown` and no compensation.
 
 ## 11. Crash recovery
 
@@ -1166,7 +1222,7 @@ to an action that replay leaves open; an action that a `decision`, `execution_re
 | `approval_requested`, undecided | Still pending. | Stays pending; expires on schedule. |
 | `approval_decided` approved and confirmed, no `execution_started` | Died between approval and commit. Nothing changed. | Commit is attempted once per start, if the approval has not expired; it passes or blocks like any commit. If the TTL has passed, an `approval_expired` record closes it. See the note below the table. |
 | `execution_started`, confirmed, without `execution_result` | Died around the API call. The change may or may not have landed. | Append `execution_result` with `execution_indeterminate`, after reading the target to record what can be observed: the fact the action would have changed (for a restart, whether `restartedAt` holds the value recorded in `execution_started`; for a cordon, Guard's cordon annotation). **Never retried.** Budgets and cooldown stand and the approval stays spent. An alert is raised (`execution_indeterminate`). |
-| `execution_result` (ok, `execution_timeout` or `execution_indeterminate`) without `outcome`, window still open | Died while watching. | Resume watching. |
+| `execution_result` (ok, `execution_timeout` or `execution_indeterminate`) without `outcome`, window still open | Died while watching. | Resume watching. The resumed watch did not see the start of the window, so its verdict is never `improved` (`unknown`, `window_interrupted`, section 10). |
 | the same, window passed | | `outcome` with verdict `unknown`. |
 | a `worsened` outcome without its compensation, where the action has an inverse and `compensate` is `auto` | Died before compensating, or the record was appended while Guard was down. | The replayed `outcome` record starts nothing. If the window for a compensation (one more outcome window) has not passed, Guard computes the verdict again from live state, from two samples ten seconds apart, against the before-snapshot in `execution_started`, and submits the compensation only if that verdict is `worsened`; it is an action with its own anchored `execution_started`. Otherwise alert only. |
 
@@ -1192,7 +1248,9 @@ argument hash, single use, expiry, an approver who is not the requester, budgets
 rule, freezes, kill switches, a check after the change with a bounded automatic revert, and an admission
 policy that bounds its own writer. Guard's design claims none of those mechanisms as new. A hash-chained
 audit log is common as well and is not one of the five. Each item below says what Guard does and which
-test fails if it stops being true, except 12.1, which is planned and not built in v0.1. Where others are ahead of the v0.1 design
+test fails if it stops being true. For 12.1 the checks are the TLC runs of `formal/check.sh`, made by
+hand and by no CI job, and the conformance tests; 12.1 also says which parts of its plan are not built.
+Where others are ahead of the v0.1 design
 (approver groups, a flapping rule, signed receipts and transparency logs, an impact preview),
 PRIOR-ART.md section 6 says so; section 16 lists what v0.1 leaves for later, a flapping rule among it.
 Outside the five, the packaging is cloud-neutral: one static binary and no cloud services, where
@@ -1200,23 +1258,33 @@ kube-handrail runs on AWS services for Amazon EKS.
 
 ### 12.1 A model-checked kernel with conformance checking
 
-*Status: planned for v0.2 or later; nothing in this section is built in v0.1.* There is no `formal/`
-directory, no TLA+ specification, no mutant list, no traceability script, no `guard-conform` crate and
-no `guard audit conform` command, so the claim below is not made for v0.1. What v0.1 has instead are the
-kernel property tests in `crates/guard-core/tests/kernel_props.rs` and the outcome and admission tests
-on kind (sections 12.3 and 12.5). The rest of this section is the plan.
+*Status: built in part.* In the tree: `formal/` (the TLA+ specification `GuardKernel.tla`, eight TLC
+configurations, the 42 mutants of `mutants.json`, and `check.sh`, which runs TLC and checks
+traceability), the crate `guard-conform`, and the command `guard audit conform`. Not built: a CI job
+for TLC (`check.sh` is run by hand), the link from guard names to conformance rule ids, the rollout,
+namespace and liveness parts of the model, conformance in property tests and against sabotaged
+kernels, and graph-walk conformance. Each paragraph below says what exists and what does not.
+`formal/README.md` has the bounds, the results, what is not modelled and where the model is weaker
+than the code.
 
-*Claim, stated carefully:* the kernel's rules for approvals, budgets, cooldowns, freezes, STOP, single
-use, compensation and crash recovery will be specified in TLA+ and checked exhaustively by TLC within
-stated bounds; mutations of the specification that remove a guard are caught; and every audit log Guard
-writes can be replayed against the same rules. The wording used throughout the project is "model-checked
-and conformance-checked". The TLA+ model is checked by TLC within its bounds; the implementation is tied
-to the model by the conformance checker and by shared guard names. The Rust code is never called proven
-or verified, and the end of this section says what is not covered. We found TLA+ with TLC used by
+*Claim, stated carefully:* the kernel's rules for approvals, budgets, cooldowns, the freeze, STOP, single
+use, compensation and crash recovery are specified in TLA+ and checked exhaustively by TLC within the
+small bounds stated below; each of the 42 named guards of the specification has a mutant that removes
+or weakens it, and TLC catches each one; and an audit log Guard wrote can be replayed against 21 rules by a checker
+that shares no code with the kernel. The wording used throughout the project is "model-checked and
+conformance-checked". The TLA+ model is checked by TLC within its bounds. It is a model, written by
+hand from the kernel code and kept in step with it by hand: nothing generates the code from the model
+or the model from the code, and nothing ties the two mechanically. The conformance checker judges
+logs, not the code, and its link to the model is by name: 13 of its 21 rule ids are names of model
+invariants. The Rust code is never called proven or verified, and the end of this section says what is
+not covered. We found TLA+ with TLC used by
 bostonaholic/mcp-guardrail-proxy, for a taint-tracking proxy, and did not find it in the Kubernetes
 action guards we read (PRIOR-ART.md).
 
-*The specification*, `formal/GuardKernel.tla`, is a port of ODYS's `OdysSafety.tla`. It keeps the
+*The specification*, `formal/GuardKernel.tla`, is a port of ODYS's `OdysSafety.tla`, written by reading
+the kernel (`crates/guard-core/src/kernel/`) and the part of `crates/guard-server/src/engine.rs` that
+orders a record, its anchor and its effect, at commit 6ba2f85, and changed by hand for the kernel
+changes that followed. It keeps the
 structure that made that model useful: every guard is one line with a name, invariants are judged by a
 monitor at the step that would break them, limits are free constants looser than the shipped policy so
 each guard is exercised alone, and durable state survives `Crash` while the program counter does not.
@@ -1224,117 +1292,200 @@ What changes:
 
 | ODYS model | Guard model |
 |---|---|
-| episodes and world namespaces; `owned` | requesters, operators, targets in namespaces; the namespace allow-list |
+| episodes and world namespaces; `owned` | requesters, operators and targets; one namespace, so no namespace allow-list and no namespace cooldown |
 | one action per episode | one open action per target |
 | Factory writer lock | removed |
 | model-authority basis (`ModelAloneNeverActs`) | removed |
 | governance verdict, then engine start, with release | one commit step: debit, cooldown, approval use and start in a single record |
 | tokens debited and the approval reserved at the verdict, returned by a release | nothing reserved before commit; no release step and no refund |
-| approval per decision hash with rounds | approval per action id, bound to the action hash and the requester |
+| approval per decision hash with rounds | approval per action id, bound to the action hash (one boolean in the model: the hash shown is the action's or is not) |
 | no self-approval rule | `NoSelfApproval` |
 | per-action and global buckets | per-action, per-target, per-requester and global buckets |
-| rollout state checked at assessment only | rollout suppression checked at submit and at commit, with its own invariant |
-| no freezes | freezes, checked at submit and at commit |
+| rollout state checked at assessment only | not modelled: rollout suppression is judged from live state, which the model does not have |
+| no freezes | one run-time freeze, set and cleared by an operator, checked at submit and at commit |
 | no compensation | compensation: only after `worsened`, at most once, never of a compensation, blocked by STOP |
 | STOP set once | STOP set and cleared by an operator |
-| the log is the durable state; `Recover` reads all of it | the log and the anchored sequence number are the durable state; a `Crash` can fall between a record and its anchor, and `Recover` treats an unanchored grant as void |
+| the log is the durable state; `Recover` reads all of it | the durable state is the kernel state that replaying the log against the anchored sequence number yields (the model does not keep the log itself); a `Crash` can fall between a record and its anchor, and a grant or a start after the anchored sequence number is void |
 
 Expiry is judged in the same atomic step that consumes the approval. The model has no step between the
 expiry check and the consumption, so time cannot advance between the two.
 
 The crash-recovery part of the model follows section 11: an approval, a resume or an unfreeze recorded
-after the anchored sequence number grants nothing after `Recover`, a denial, a STOP or a freeze recorded
-there holds, and an unanchored start was never applied. The property behind it, no effect without an
-anchored grant, will be stated as a TLC invariant of the model, because the mutant list below needs one
-that fails when an unanchored grant is counted at recovery, and may also be a conformance rule over
-replayed logs (where an `unconfirmed` record marks what did not count); its name is fixed at checkpoint
-(d). The end of this section says what the model leaves to other tests.
+after the anchored sequence number grants nothing after `Recover`, and a denial, a STOP or a freeze
+holds whether or not its anchor write succeeded. A start after the anchored sequence number is void:
+nothing is sent for it and nothing after it counts (its result and its outcome are ignored, and no
+compensation starts for it), while it still debits its buckets and begins its cooldown. The property
+behind the first rule is the TLC invariant `NoEffectWithoutAnchoredGrant`; the rules for a void start
+are under `VoidStartCausesNothing` and `BudgetWindowRespected`. `NoEffectWithoutAnchoredGrant` is also
+a conformance rule id, with a narrower condition there (below). The model also has someone who appends
+records while Guard is down (`Forge`): well-formed records after the anchor, of seven types (an
+approval, `stop_cleared`, `freeze_cleared`, `execution_started`, `execution_result`, `outcome` and, in
+one configuration, a compensation request), at most one to three of them per configuration. The end of
+this section says what the model leaves to other tests.
 
-*Traceability rule, checked in CI.* Every guard line in the specification carries a tag (`\* guard:
-<name>`). For each tagged guard there must be at least one mutant that removes it and at least one
-invariant that fails for that mutant. The same guard name must appear as a conformance rule id in
-`guard-conform`, and as the reason code or the kernel check it corresponds to. A script in `formal/`
-fails the build when a tagged guard has no mutant, when a mutant survives, or when a name is missing on
-either side. A rule checked at Submit and again at Commit carries the same guard name on both lines, and
+*Traceability, checked by a script and not in CI.* Every guard line in the specification carries a tag
+(`\* GUARD: <name>`): 42 names on 57 lines. `formal/check.sh` exits non-zero when a tag has no mutant
+of the same name, when that mutant does not edit every line that carries the tag or edits another
+line, when a mutant names an invariant the specification does not define or its configuration does not
+check, and when a mutant survives or violates another invariant first. A rule checked at Submit and
+again at Commit carries the same guard name on both lines, and
 its mutant removes every line with that name. Removing the Submit line alone violates nothing, because
-the Commit line still holds, as the ODYS mutants found. The ODYS specification left 8 of its 34 tagged
-guards without a mutant, and its conformance checker is linked to the specification only by naming
-convention; Guard's design closes both gaps.
+the Commit line still holds, as the ODYS mutants found. The script is run by hand
+(`TLA2TOOLS_JAR=... odys-guard/formal/check.sh`, or `check.sh --trace` for this check alone, without
+TLC); no CI job runs it.
 
-*Invariants* (all checked in the fast configuration unless noted):
+Two parts of the rule as it was planned are not built. The guard names are not rule ids of
+`guard-conform`: its rules are named after invariants, 13 of its 21 rule ids are names of model
+invariants, and `check.sh` does not read the crate, so nothing checks that link. And no script ties a
+guard name to a reason code or a kernel check: `formal/README.md` names, for each guard, the function
+of the code that has the rule, and that table is kept by hand. Twelve checks of the code that the
+specification restates carry no tag and no mutant, because TLC does not notice the removal of any one
+of them alone (for most a named guard stands behind it; for the others no invariant of the model
+states what would be lost); `formal/README.md` lists them, and the model would not notice the removal
+of one of them from the code either. The ODYS specification left 8 of its 34
+tagged guards without a mutant, and its conformance checker is linked to the specification only by
+naming convention. Guard's model closes the first gap for the lines it tags and does not close the
+second.
+
+*Invariants* (17, all checked in every configuration). `RolloutSuppressionRespected` and the liveness
+property `ApprovalEventuallyResolved` were planned and are not modelled; `BudgetWindowRespected`,
+`NoEffectWithoutAnchoredGrant` and `VoidStartCausesNothing` came with the model. The meanings are those
+in the model, which has one namespace, one freeze and one value per limit:
 
 | invariant | meaning |
 |---|---|
 | `TypeOK` | The state is well-formed. |
-| `NoApprovalTierWithoutApproval` | An approval-tier action starts only on an approved decision for its own id and hash, or is the compensation of an action that did. |
-| `NoApprovalReuse` | One approval authorises one start of the action it names; the one compensation that action may have is bounded by `CompensationBounded`. |
-| `NoExpiredApprovalUse` | No start after the approval's expiry, judged in the step that consumes the approval. |
-| `NoSelfApproval` | The approver is never the requester, and never an agent principal. |
-| `NoDeniedActionExecutes` | A denied or expired action never starts. |
-| `BudgetNeverNegative` | No bucket goes below zero (the budget configurations, with tight capacities). |
-| `CooldownRespected` | Two starts on one target, in one namespace, or globally are at least the cooldown apart, compensations excepted. |
-| `OneOpenActionPerTarget` | No two open actions on one target. A compensation belongs to the action it compensates and is not a second one. |
-| `RolloutSuppressionRespected` | No restart, scale or delete_pod starts while `rollout.suppress` is on and a rollout is in progress on the target (for delete_pod, on the workload that owns the pod). Rollback is the stated exception, and so is a compensation, which does not check rollout suppression (section 10). |
-| `NoActionAfterStop` | No start and no cluster change while STOP is set, judged at the change. |
-| `NoActionDuringFreeze` | No start while a freeze that blocks covers the action, compensations excepted. |
-| `NoDuplicateExecutionAfterCrash` | An action starts and is applied at most once, whatever crashed. |
-| `EveryExecutionAudited` | Audit before effect: a mutation implies an earlier `execution_started` record for the same action. And every start has a result or is found indeterminate. |
-| `CompensationBounded` | A compensation exists only for a `worsened` outcome, at most one per action, never for a compensation. |
-| `ApprovalEventuallyResolved` (liveness) | Under a clock that keeps moving, every pending approval is approved, denied or expires. |
+| `NoDeniedActionExecutes` | No start without an allowing decision: never of a closed action, of a tier-deny action, or of one whose approval was denied or expired. |
+| `NoApprovalTierWithoutApproval` | An approval-tier action starts only on an approved decision whose shown hash is its action hash. |
+| `NoApprovalReuse` | An approval that a start has consumed authorises no second start. |
+| `NoExpiredApprovalUse` | No start at or after the approval's expiry, judged in the step that consumes the approval. |
+| `NoSelfApproval` | The approver is an operator and never the requester. |
+| `BudgetNeverNegative` | No bucket level is below zero, and no start is written on an empty bucket. |
+| `BudgetWindowRespected` | The starts Guard wrote that debit a bucket never exceed its capacity plus one per whole refill interval passed, counted from the records and not from the bucket's stored level. |
+| `CooldownRespected` | Two starts Guard wrote on one target are at least the target cooldown apart, and any two the global cooldown, whether or not the anchor confirmed the earlier one. Compensations excepted. |
+| `OneOpenActionPerTarget` | No start on a target another open action holds, and while Guard runs no two actions hold one target, apart from an action and its own compensation. |
+| `NoActionAfterStop` | No start and no cluster change while STOP is set, judged at the start and at the change. |
+| `NoActionDuringFreeze` | No start while the freeze is in force, compensations excepted. |
+| `NoDuplicateExecutionAfterCrash` | An action starts, and its mutation is sent, at most once, whatever crashed. |
+| `EveryExecutionAudited` | Audit before effect: a mutation implies a start record for the same action. And once Guard runs outside a commit, no action is left executing: every start has a result, is found indeterminate, or is closed as never sent. |
+| `CompensationBounded` | A compensation starts only for a verdict of worsened that Guard itself computed, only for a kind that has a compensating action, at most once per action, and never for a compensation. |
+| `NoEffectWithoutAnchoredGrant` | No start on an approval the anchor did not confirm, and no start or change while STOP or the freeze has been cleared only by a record the anchor did not confirm. |
+| `VoidStartCausesNothing` | A start the anchor did not confirm causes no mutation and no compensation, and no action has its outcome watched or waits for a compensation on such a start. |
 
-*Configurations.* `Fast` (two requesters, one operator, two targets, small bounds; runs on every push,
-target under two minutes), `Medium` (nightly and before a release), `Budget` (tight capacities for
-`BudgetNeverNegative`), `Compensation`, and `Liveness` (no symmetry). Each of the four token buckets
-(action, target, requester, global) is the binding limit in at least one checked configuration, so no
-bucket guard is vacuous; `Budget` is therefore a small family of configurations, not one. In the ODYS
-configurations that finish, the global bucket never binds.
+*Configurations.* Eight, all in `formal/`. Every run of the unmodified specification recorded in
+`formal/README.md` ended with no error; the figures are from that run (TLC 2026.12.06 on OpenJDK 21,
+four cores, two workers, on a machine shared with other jobs).
 
-*Cost.* Sizing data from the ODYS specification, to plan CI: its fast configuration explored about 1.66
-million distinct states in under a minute on four cores, its medium configuration about 39 million in
-about half an hour, and all 20 of its mutants were killed. Guard's model holds more state (four buckets,
-freezes, compensation, a STOP that clears), so its bounds will be chosen when the model is written to keep this
-split: the fast configuration and every mutant on every push, the medium configuration nightly and
-before a release.
+| configuration | bounds | distinct states | time |
+|---|---|---|---|
+| `Fast` | two requesters (one of them also the one operator), two targets, three kinds (auto, approval with a compensation, deny), 2 actions, time 0..3, 1 crash, 1 forged record | 2,637,030 | 87 s |
+| `Medium` | as `Fast`, with 2 crashes and 2 forged records | 16,749,037 | 11 min 21 s |
+| `BudgetAction`, `BudgetTarget`, `BudgetRequester`, `BudgetGlobal` | two requesters, no operator, two targets, 2 actions, 1 crash, 1 forged start; in each, one of the four buckets has capacity 1 and the others 2 | 131,268 to 241,572 | 6 to 10 s each |
+| `Compensation` | one requester, one target, one kind that has a compensation, 3 actions, 1 crash, 3 forged records | 362,285 | 16 s |
+| `ForgedCompensation` | as `Compensation`, with 2 forged records and a forged compensation request among the types | 351,082 | 15 s |
 
-*Mutants.* `formal/mutants.json` lists edits to the specification, each removing or weakening exactly one
-named guard, on every line that carries its name, and the invariant TLC must then violate: drop approval
-expiry; allow approval reuse; accept an approval for another hash; allow self-approval; allow an agent
-principal to decide; skip the target cooldown; skip the namespace cooldown; skip the global cooldown;
-drop each of the four buckets; skip the rollout check; start after STOP; start during a freeze; start a
+Each of the four token buckets (action, target, requester, global) is the binding limit in one
+configuration of the budget family, and the mutant of each bucket guard is caught there. In the ODYS
+configurations that finish, the global bucket never binds. There is no `Liveness` configuration: only
+safety is checked. The bounds are small. A violation that needs three actions on two targets, a third
+crash, or a refill followed by a second exhaustion of a bucket is outside every configuration.
+
+*Cost.* `check.sh` with no argument (the fast, budget and compensation configurations, the 42 mutants
+and the traceability check) takes about 4 minutes; `check.sh --medium` runs the medium configuration
+alone and takes 8 to 12 minutes. The split that was planned for CI (the fast configuration and every
+mutant on every push, the medium configuration nightly and before a release) is not set up: no CI job
+runs TLC (section 14). For comparison, the sizing data from the ODYS specification that the plan
+started from: its fast configuration explored about 1.66 million distinct states in under a minute on
+four cores, its medium configuration about 39 million in about half an hour, and all 20 of its mutants
+were killed.
+
+*Mutants.* `formal/mutants.json` lists 42 edits to the specification, one per guard name, each removing
+or weakening that guard on every line that carries its name, with the invariant TLC must then violate
+and the configuration to use. Among them: drop approval expiry; accept an approval for another hash;
+allow self-approval; allow a principal that is no operator to decide; skip the target cooldown; skip
+the global cooldown; drop each of the four buckets; start after STOP; start during the freeze; start a
 denied action; retry after a crash; skip the write-ahead record; count an unanchored approval, resume
-or unfreeze at recovery; compensate twice; compensate without `worsened`; compensate a compensation;
-allow a second open action on a target. The traceability rule above decides when the list is complete:
-one mutant at least for every tagged guard. CI fails if any mutant survives. This is what shows the invariants are not vacuous.
+or unfreeze at recovery; send after a failed anchor write; compensate twice; compensate without a
+verdict of worsened that Guard computed; compensate a compensation; allow a second open action on a
+target. In the run recorded in `formal/README.md` TLC caught all 42: each violated the invariant its
+mutant names, and no other first. That shows 15 of the 17 invariants are not vacuous. The other two are
+`TypeOK` and `NoApprovalReuse`. Reuse of an approval is blocked three times over in the model as in the
+code, so removing any one guard leaves `NoApprovalReuse` intact and the planned mutant "allow approval
+reuse" does not exist; an experiment that removed two of the checks together violated it, and that
+experiment is not part of `check.sh`. The planned mutants for the namespace cooldown and the rollout
+check do not exist either, because the model has neither.
 
-*Conformance.* `guard audit conform <state dir>` is a second, independent implementation of the model's
-transition rules, in its own crate that depends on the audit record format, which includes the policy
-values in `policy_loaded` (section 7), and nothing else from Guard. It replays a real log record by
-record, judging each under the policy in force at its sequence number, maintains the model's state
-(buckets, cooldown history, approvals, STOP, freezes, open actions), checks that each record is a step
-the model allows, and evaluates every invariant after each step. Its rule ids are the guard names of
-the specification (the traceability rule above). It has one rule with no TLC invariant behind it: bucket
-levels in the replayed log only ever rise through refill, never through a refund. It reports the first
-violating sequence number and the rule or invariant. When built, conformance is this log replay, run:
+*Finding.* The first run of the model, against the kernel at commit 6ba2f85, found one behaviour in
+which the kernel broke an invariant: a `request_received` that names an action as the original it
+compensates, appended after the anchor while Guard was down, led to a second compensation for that
+action (`CompensationBounded`, a trace of 15 states). The kernel was changed: it links an original to a
+compensation request only while the original waits for its compensation and names none
+(`apply_received` in `crates/guard-core/src/kernel/apply.rs`). The regression tests are in
+`crates/guard-core/tests/kernel_forged_compensation.rs`, the rule is the guard `comp-link-once` of the
+specification, and the configuration that showed it, `ForgedCompensation`, now passes.
 
-- in CI over the logs produced by the kind end-to-end tests and the red-team suite;
-- in property tests: random event sequences are driven through the real kernel and the resulting log must
-  conform;
-- against sabotaged kernels: test-only builds with one guard disabled must produce logs the checker
-  rejects, which is how the checker itself is tested;
-- by users, on their own production logs, at any time.
+*Conformance.* `guard audit conform <state-dir-or-log-file> [--anchor <seq>:sha256:<hex>]` runs the
+crate `guard-conform`: a second implementation of the kernel's rules that depends on the audit record
+format (`guard-audit`), which includes the policy values in `policy_loaded` (section 7), and on nothing
+else from Guard. It does not depend on `guard-core` and it does not read the specification. It replays
+a log record by record in one pass, offline, judging each under the policy in force at its sequence
+number, keeps its own state (per action what was received, decided, approved, started, returned and
+observed; the STOP latch and the run-time freeze; the buckets; every start with its target and
+cooldown), and checks 21 rules. With `--anchor` the log must hold that record, and a record of an
+anchored type after it counts as void. It prints one line for every violation (the rule id, the
+sequence number, the action id) and then a summary line that also counts the checks it could not make
+because the log does not hold what the rule needs; such a check is no violation. It exits 0 when the
+log conforms, 1 on a violation, and 2 on a usage error or a log that cannot be read (API.md section 11).
 
-*Stretch, v0.2 unless time allows:* graph-walk conformance. TLC can emit the state graph it explored for
+The link to the model is by name. Thirteen rule ids are names of model invariants:
+`NoDeniedActionExecutes`, `NoDuplicateExecutionAfterCrash`, `NoApprovalTierWithoutApproval`,
+`NoSelfApproval`, `NoExpiredApprovalUse`, `NoApprovalReuse`, `NoActionAfterStop`,
+`NoActionDuringFreeze`, `BudgetNeverNegative`, `CooldownRespected`, `EveryExecutionAudited`,
+`CompensationBounded` and `NoEffectWithoutAnchoredGrant`. The same name does not mean the same
+condition: a conformance rule judges the records of one log, an invariant every step of every
+behaviour of the model, and `formal/README.md` lists five names whose conditions are known to differ.
+Eight rule ids are not names of model invariants: `HashChain`, `SeqContiguous`, `TimestampsMonotonic`
+and `AnchorContained` are about the chain, which the model does not have, and `ActionRecorded`,
+`StartRequiresAllow`, `EveryStartDebited` and `BudgetRefillOnly` (a bucket level rises only through
+refill, never through a refund) have no counterpart by name. Four model invariants have no conformance
+rule: `TypeOK`, `OneOpenActionPerTarget`, `BudgetWindowRespected` and `VoidStartCausesNothing`. No rule
+id is a guard name of the specification. Conformance is this log replay, run:
+
+- on hand-built logs, in the crate's own tests: for each rule a log that breaks that rule and no other,
+  beside the nearest log that does not (`crates/guard-conform/tests/rules.rs`), which is how the checker
+  itself is tested;
+- on logs the real engine wrote on the fake cluster, one flow per test and one log with every flow and
+  a restart of Guard, read with the anchor and without it
+  (`crates/guard-server/tests/engine_conform.rs`, part of `cargo test`). These logs showed one fault of
+  the engine, a second `outcome` record from a watcher that finished after the ticker had closed its
+  window; it is fixed, and `crates/guard-server/tests/engine_late_watcher.rs` is its regression test;
+- on the log of the kind end-to-end run: `tests/e2e/tests/zz_conform.rs`, the last test binary of the
+  `guard-e2e` suite, stops Guard, copies the audit files from its volume, and runs `guard audit conform`
+  on them against the head in `guard-anchor`. It requires exit 0, no violation, nothing not checkable,
+  and a log of at least 50 records and 5 starts. The log is the one the suites after `lane_a` left
+  (`lane_a` wipes the state at its end), the red-team suite among them. The `e2e` job of CI runs it;
+- by users, on a copy of their own audit volume, at any time.
+
+Not built: property tests in which random event sequences are driven through the real kernel and the
+resulting log must conform, and test-only builds of the kernel with one guard disabled whose logs the
+checker must reject.
+
+*Not built, v0.2:* graph-walk conformance. TLC can emit the state graph it explored for
 the fast configuration; a test would walk that graph through the Rust kernel edge by edge and compare
 abstracted states, which covers every modelled transition where log replay covers only the runs that
 happened. bostonaholic/mcp-guardrail-proxy does this for its specifications, and the idea is taken from
 there (PRIOR-ART.md section 4.5).
 
 *What this does not cover:* behaviour outside the model (Kubernetes semantics, the HTTP layer,
-authentication, the health judgement itself), the blast-radius and pending limits (unit and property
-tests), and state spaces beyond the configured bounds. The model
-treats the log as durable and written by Guard alone, so a rollback of the log and records appended by
-someone else are outside it too; recovery mode, the start-up clock check and the handling of a forged
-append (sections 7 and 11) are covered by end-to-end and red-team tests, not by TLC. Log replay checks
+authentication, the health judgement itself, evidence and the live preconditions, namespaces, rollout
+suppression, the modes, policy reloads), the blast-radius and pending limits (unit and property
+tests), liveness, and state spaces beyond the configured bounds. The model does not have the hash
+chain: a forged record is assumed to verify, and a rollback of the log, an anchor put back to an older
+value, recovery mode, `state_reset`, `guard audit accept-loss` and the start-up clock check (sections 7
+and 11) are covered by end-to-end and red-team tests, not by TLC. Of forged appends it has the seven
+record types named above and no others. `formal/README.md` lists the rest under "Not modelled", "Where
+the model, the code and the documents differ" and "Weaker than the code". The model was written from
+the code by hand, so a place where it differs from the code is not found by TLC. Log replay checks
 the runs that were recorded, not every run the kernel could make. None of this is a proof that the Rust
 code is correct: a bug of the same shape in both the kernel and the independent checker would go unseen.
 
@@ -1381,15 +1532,24 @@ takes one reading after the change, by its own description, and has a bounded au
 
 *Tests:*
 
-- Unit tests of the verdict function over pairs of snapshots, including the two-sample rule.
-- kind end-to-end (`tests/e2e/tests/lane_e.rs`, e01 to e09), one scenario per verdict: a restart that clears a crash loop is `improved`; a restart
+- Unit tests of the verdict function over pairs of snapshots, including the two-sample rule, the
+  expected replica count and the samples of a scale-up that is still starting
+  (`guard-core/tests/checks_verdict.rs`).
+- The engine and the watcher on the fake cluster (`guard-server/tests/engine_failure_cases.rs`,
+  `engine_verdict_review.rs`), with API objects as the API server returns them in
+  `guard-kube/tests/verdict_objects.rs`: reads that fail until the window ends are `unobserved`; one
+  failed read at the end changes nothing; no sample is taken in the last half interval; a watch resumed
+  after a restart is never `improved`; a replaced pod is a relapse.
+- kind end-to-end (`tests/e2e/tests/lane_e.rs`, e01 to e10), one scenario per verdict: a restart that clears a crash loop is `improved`; a restart
   whose rollout completes and whose pods then crash again is `unknown` or `worsened`, never `improved` (e09); a restart
   that changes nothing is `no_change`; a scale up into an image that cannot start is `worsened` and
-  scaled back; an approved rollback to a broken revision is `worsened` and rolled forward; a target
+  scaled back; a scale up whose new pod is not ready when the window ends is `unknown` and is not
+  scaled back (e10); an approved rollback to a broken revision is `worsened` and rolled forward; a target
   deleted during the window is `unknown`.
 - STOP during the window: the compensation is `blocked` and the alert fires.
-- A third party changes the replica count during the window: the compensation is `blocked` with
-  `target_changed`.
+- A third party changes the replica count during the window: the verdict is `unknown`
+  (`replicas_changed`) and no compensation is started (e07). A change between the verdict and the
+  compensation's own snapshot leaves the compensation `blocked` with `target_changed` (engine test).
 - Kill Guard during the window: after restart the verdict is produced or `unknown`, never a second
   action.
 
@@ -1600,7 +1760,12 @@ odys-guard/
 │   ├── guard-server/           engine, HTTP API, admin API and page, authentication, notifier, and the
 │   │                           MCP server in one module of its own (below)
 │   ├── guard-redteam/          corpus runner and scorecard
+│   ├── guard-conform/          the conformance checker of `guard audit conform` (section 12.1): replays
+│   │                           an audit log against 21 rules. Depends on `guard-audit` for the record
+│   │                           format and not on `guard-core`.
 │   └── guard/                  the binary: clap CLI wiring everything together
+├── formal/                     the TLA+ model of the kernel, its TLC configurations, mutants.json and
+│                               check.sh (section 12.1). Run by hand; not part of the build or of CI.
 ├── redteam/cases/              the attack corpus
 ├── deploy/
 │   ├── helm/odys-guard/        chart
@@ -1611,14 +1776,10 @@ odys-guard/
 └── docs/
 ```
 
-Planned and not in the tree (section 12.1, v0.2 or later): `formal/` (the TLA+ model, mutants and
-traceability script) and `crates/guard-conform/` (the independent conformance checker, depending only
-on `guard-audit`).
-
 `guard` subcommands: `serve`, `mcp`, `kubectl`, `pending`, `show`, `approve`, `deny`, `ui`, `stop`,
-`resume`, `freeze`, `unfreeze`, `status`, `audit verify|show|head|accept-loss`,
+`resume`, `freeze`, `unfreeze`, `status`, `audit verify|conform|show|head|accept-loss`,
 `policy validate|show|explain`, `token new`, `redteam run`; the version is the `--version` flag.
-`audit conform` is planned for v0.2 (section 12.1). `guard status` is the operator's
+`audit conform` works offline on a state directory or one log file (section 12.1). `guard status` is the operator's
 view of Guard itself (ready or in recovery mode, STOP, freezes, whether the admission policies enforce or
 only observe); it is not the agent action `status`. `token new` generates an agent or operator token,
 prints it once, and prints the SHA-256 line for the tokens file; `audit head` prints the current head
@@ -1627,7 +1788,9 @@ prints it once, and prints the SHA-256 line for the tokens file; `audit head` pr
 Dependency rule that keeps the kernel honest: `guard-core` depends on `guard-audit` and on no other
 crate that does I/O (no tokio, no kube, no network). `guard-core` uses only its record types, canonical
 JSON and hashing; the file append and verify in `guard-audit` are called by the server, never by the
-kernel. The planned `guard-conform` follows the same rule and will not depend on `guard-core`.
+kernel. `guard-conform` depends on `guard-audit` for the record format and, on purpose, not on
+`guard-core`: the checker must not reuse the kernel it checks. `guard` links it for `audit conform`,
+and `guard-server` uses it in its tests only.
 
 **External dependencies.** Exact versions are pinned in `Cargo.lock`. The versions below are the ones
 v0.1 is built with (`Cargo.toml`).
@@ -1732,16 +1895,20 @@ Notes on these choices:
   (`cargo deny check`); `chart` (`helm lint`, and the plain admission manifests kept in step with the
   chart); `e2e` (the musl image, every `guard-e2e` suite and the red-team suite on kind, with the
   scorecard and the collected audit log as artifacts, then the `guard-kube` kind tests); `image-arm64`
-  (best effort). Planned with section 12.1 (v0.2 or later): TLC on the fast configuration, every mutant
-  and the traceability script on every push, the medium configuration nightly, and `guard audit verify`
-  and `guard audit conform` over every log the jobs produce.
+  (best effort). Of section 12.1, CI runs the conformance checker only: `test` runs the `guard-conform`
+  tests and the engine conformance tests, and `e2e` runs `tests/e2e/tests/zz_conform.rs`, which replays
+  the log the kind run left with `guard audit conform`. No job runs TLC, the mutants or the
+  traceability check: `formal/check.sh` is run by hand. Planned (v0.2 or later): a job that runs
+  `check.sh` on every push and the medium configuration nightly, and `guard audit verify` and `guard
+  audit conform` over every log the jobs produce.
 - **CI tool versions**, current at design time: runner `ubuntu-24.04`, named explicitly and not
   `ubuntu-latest`; `cargo-deny` through `EmbarkStudios/cargo-deny-action@v2`, with the action's
   `rust-version` input set to the project toolchain because its image carries an older one;
   `cargo-audit`; kind through `helm/kind-action` with node image `kindest/node:v1.37.0`. Actions are
-  pinned by commit SHA. When TLC is added (section 12.1), `tla2tools.jar` is to be pinned by SHA-256 and
-  cached by that hash, so an upstream rebuild of the release asset fails the job instead of running an
-  unpinned jar.
+  pinned by commit SHA. No job runs TLC yet. When one is added (section 12.1), `tla2tools.jar` is to be
+  pinned by SHA-256 and cached by that hash, so an upstream rebuild of the release asset fails the job
+  instead of running an unpinned jar. The jar is not in the repository; `formal/README.md` records the
+  SHA-256 of the one used for the run it reports.
 
 ## 15. What is ported from ODYS, changed, or dropped
 
@@ -1763,7 +1930,7 @@ Source read: `factory/connector/` (policy, schemas, approvals, engine, executor,
   common practice in the tools compared in PRIOR-ART.md and is not presented as a differentiator.
 - Never retry a started execution; recover it as indeterminate.
 - The modelling style of the TLA+ specification, the mutant harness, and the idea of replaying real logs
-  against the model.
+  against the rules (section 12.1 says what was built of each).
 - Least-privilege RBAC derived from the policy, with a check that the executor identity cannot do more.
 
 **Ported with a fix.** The source review found edges that Guard must not copy:
@@ -1781,7 +1948,7 @@ Source read: `factory/connector/` (policy, schemas, approvals, engine, executor,
 | A blocked answer is permanent for its idempotency key. | Stated in the contract (API.md section 10): a stored answer is final for its key; a request with a new key or a new `decision_ref` is a new action. |
 | An interrupted execution is never resolved further. | Recovery reads the target and records what it can observe: the fact the action would have changed (for a restart, whether `restartedAt` holds the value recorded in `execution_started`; for a cordon, Guard's cordon annotation). |
 | The audit chain has no external anchor; a torn last line prevents start-up. | An in-cluster head anchor that is the commit point for records that grant something and is checked at start-up: a rolled-back log means recovery mode, and a grant appended to the log is void. Published anchors; torn-tail repair. |
-| 8 of the 34 tagged guards in the specification have no mutant; the conformance checker is tied to the specification by naming convention only; the global bucket never binds in the configurations that finish. | Planned with section 12.1 (v0.2 or later): the traceability rule, checked by a script in CI; every bucket binds in at least one checked configuration. |
+| 8 of the 34 tagged guards in the specification have no mutant; the conformance checker is tied to the specification by naming convention only; the global bucket never binds in the configurations that finish. | Each of the 42 guard names of Guard's specification has a mutant, and `formal/check.sh` checks that (run by hand, not in CI). Each of the four buckets is the binding limit in one checked configuration. The conformance checker is still tied to the specification by names only: 13 of its 21 rule ids are names of model invariants, and nothing checks that link (section 12.1). |
 | Policy: unknown nested keys accepted; uncaught exceptions on odd input; an environment variable can raise the mode. | Closed schema at every depth; typed errors; nothing outside the file raises authority. |
 | Timestamps validated by shape only; body size checked after parsing. | Real timestamp parsing; size limit on raw bytes first. |
 | `terminate_db_connections` through `pods/exec` into the database pod. | A PostgreSQL connection as a role that is a member of `pg_signal_backend` and `pg_read_all_stats` (section 8). No exec permission exists. |
@@ -1805,8 +1972,10 @@ conformance as a stretch item.
 - `serde-saphyr` instead of `serde_yaml`, and a debian13 distroless base (sections 13 and 14).
 - The admission policies are scoped to listed resources, exempt named system identities and are opt-in
   per namespace; they do not reject every identity except Guard (section 12.5).
-- "Formally verified" is worded as "model-checked and conformance-checked" (section 12.1), and even
-  that claim waits for the model, which is not built in v0.1.
+- "Formally verified" is worded as "model-checked and conformance-checked" (section 12.1). That means a
+  hand-written TLA+ model checked by TLC within small stated bounds, and a replay of audit logs against
+  rules of which 13 of 21 are named after the model's invariants. It is not a claim about the Rust
+  code, which is never called proven or verified.
 - A fourth outcome verdict, `unknown` (section 10).
 - Shadow and dry-run appear as `mode` and `decision` fields beside the five statuses (API.md section 8).
 - Rollout suppression still allows the rollback of a stalled rollout (section 9).
@@ -1821,14 +1990,14 @@ conformance as a stretch item.
 The release target is v0.1.0 on Sunday 2026-12-13. The checkpoint table and the cut order below are
 the original plan, written at checkpoint (a). Section 16.1 superseded them: the red-team suite and the
 scorecard moved into Phase 1, the anchor and the StatefulSet, DaemonSet, node and database actions into
-Phase 2 lanes under the safety valve, and the model work of section 12.1 to later. For what is built,
-read section 16.1 and the README's "Feature status".
+Phase 2 lanes under the safety valve, and the model work of section 12.1 to later (since done in
+part: section 12.1). For what is built, read section 16.1 and the README's "Feature status".
 
 | checkpoint | content | done when |
 |---|---|---|
 | (b) | `guard-audit`, `guard-core`: policy load and validation, the kernel, approvals, budgets, cooldowns, freezes, preconditions and verdicts over snapshots, redaction of agent free text, the anchored record types with the replay of unconfirmed records, the `state_reset` record; unit and property tests | `cargo test` green; `guard policy validate`; the kernel passes its property tests |
 | (c) | `guard-kube`, `guard-server`, `guard`: HTTP, MCP, CLI, approval through the CLI, the local approval page, the outcome watcher and compensation, the notifier, the in-cluster anchor, recovery mode and `guard audit accept-loss`, the start-up self-check, Helm chart, the admission policies, kind end-to-end in CI. The confirmations listed in section 17 item 4 are made here. | the demo flow (an automatic restart of a crash-looping Deployment, a rollback approved in the CLI, a destructive request denied) runs on kind, driven by a scripted MCP client (as built: `demo/run.sh`, run by hand, not a CI job), against the chart installed with `admission.validationActions: [Deny]` and one labelled namespace; the end-to-end scenarios of sections 12.2 and 12.3 pass; a restored older log puts Guard in recovery mode; an approval or a `stop_cleared` appended while Guard is down grants nothing; the four admission policies pass their end-to-end tests or are corrected |
-| (d) | `formal/`, the traceability script, `guard-conform`, `guard-redteam`, scorecard | TLC and mutants green; every tagged guard traced to a mutant, an invariant and a conformance rule; conformance green on e2e logs; scorecard with zero allowed outside its listed known misses |
+| (d) | `formal/`, the traceability script, `guard-conform`, `guard-redteam`, scorecard | TLC and mutants green; every tagged guard traced to a mutant, an invariant and a conformance rule; conformance green on e2e logs; scorecard with zero allowed outside its listed known misses. As built, against that criterion: TLC and the 42 mutants pass in the run recorded in `formal/README.md`, made by hand with `formal/check.sh` and by no CI job; every tagged guard is traced to a mutant and an invariant, and none to a conformance rule (13 of the 21 rule ids are names of model invariants, and nothing checks that link); `tests/e2e/tests/zz_conform.rs` requires that the log the kind run leaves conforms, and the `e2e` job runs it; for the scorecard, read `docs/SAFETY-SCORECARD.md` (section 12.4) |
 | (e) | README and quickstart, the demo script and the Claude Code session that is the demo (Claude Code connected through `guard mcp` with an agent token, on kind), release checksums, release proposal (which includes the move to its own repository) | a newcomer completes the quickstart from the README |
 
 If time runs short, things are cut in this order, the first item first and the last item last:
@@ -1850,8 +2019,11 @@ Not in v0.1 (v0.2 or later). This list agrees with the README's "Feature status"
 - Policy reload without a restart (`SIGHUP`, a file change); v0.1 reads the policy at start only, so it
   never writes `policy_rejected` (section 7).
 - TLS on the agent listener (`listen.agent_tls`); Guard refuses to start when it is set.
-- Section 12.1 as a whole: the TLA+ model with TLC and its mutants, the traceability script,
-  `guard-conform` and `guard audit conform`; and graph-walk conformance after them.
+- Of section 12.1 (the TLA+ model with its mutants and traceability script, `guard-conform` and `guard
+  audit conform` are in the tree): a CI job that runs TLC, the mutants and the traceability check
+  (`formal/check.sh` is run by hand); the link from guard names to conformance rule ids; the rollout,
+  namespace and liveness parts of the model; conformance in property tests and against sabotaged
+  kernels; and graph-walk conformance.
 - Rollback of StatefulSets and DaemonSets; v0.1 denies it with `kind_not_supported`.
 - The in-process level of the red-team suite (section 12.4); v0.1 runs the corpus against a live Guard.
 - The free-space metric of the state directory and the `disk_low` alert (section 7).
@@ -1867,8 +2039,9 @@ Not in v0.1 (v0.2 or later). This list agrees with the README's "Feature status"
   the volume is sized for that.
 
 In v0.1 and not on either list: the in-cluster anchor with its start-up check (Lane A). The state store
-is not safe against a rolled-back log or an appended grant without it. The traceability script is on the
-later list with the rest of section 12.1, so the claim of section 12.1 is not made for v0.1.
+is not safe against a rolled-back log or an appended grant without it. The model, its mutants, the
+traceability script and the conformance checker of section 12.1 are in the tree as well; the claim of
+section 12.1 is made only as that section words it, and the parts on the later list are not claimed.
 
 ### 16.1 Build plan for checkpoints (b) and (c)
 
@@ -1990,7 +2163,8 @@ Kubernetes version, a musl build and the image; arm64 best effort.
 **Differences from the rest of this document**, decided by the brief:
 
 - Checkpoint (d) is split: the red-team suite and scorecard are built now (Phase 1); the TLA+ model, the
-  traceability script and `guard-conform` are done later in a separate session. Section 4.1 documents
+  traceability script and `guard-conform` are done later in a separate session (they have been since:
+  section 12.1 says what was built and what was not). Section 4.1 documents
   the kernel's state machine as built, so that it can be modelled.
 - The in-cluster anchor moves from checkpoint (c) to Phase 2 Lane A; StatefulSet, DaemonSet, cordon,
   uncordon and `terminate_db_connections` move to Phase 2 and fall under the safety valve rather than the

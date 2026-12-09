@@ -680,7 +680,8 @@ log, not in Guard's. `guard audit accept-loss` also leaves Guard in STOP until a
 
 After an action executes, Guard watches the target for `outcome.window` (per action where set) and records
 one verdict: `improved`, `no_change`, `worsened`, or `unknown` when it could not observe the target for
-the whole window.
+the whole window or cannot attribute what it saw to the action (the reasons are listed in DESIGN.md
+section 10).
 
 On `worsened` Guard raises an alert and, with `compensate: auto`, runs the compensating action where one
 exists:
@@ -824,7 +825,7 @@ everything else is yours to set, within the validation rules of section 19.
   policy exits at start (above), so run `guard policy validate` before the upgrade. "Reload" elsewhere in
   this document means such a start with a changed policy.
 - A `policy_loaded` record is written at every start. It carries the effective policy in canonical form
-  with its SHA-256 (the policy holds no secrets, section 5), so replay (and, in v0.2, `guard audit
+  with its SHA-256 (the policy holds no secrets, section 5), so replay (and `guard audit
   conform`) judges each record under the policy in force at its sequence number (DESIGN.md section 7).
 - Every decision record carries the SHA-256 of the policy it was made under. An action approved under one
   policy and executed after a policy change is evaluated again under the new one (stage 6 in section 20).

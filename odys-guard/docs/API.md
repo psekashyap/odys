@@ -1,8 +1,8 @@
 # ODYS Guard API (v1)
 
 Status: v0.1 as built. The agent API, the MCP server, the admin API and the CLI described here are
-implemented and tested. Not built in v0.1 (planned for v0.2): TLS on the agent listener, policy reload
-without a restart, and `guard audit conform`. Actions behind an experimental switch are marked where they
+implemented and tested. Not built in v0.1 (planned for v0.2): TLS on the agent listener and policy reload
+without a restart. Actions behind an experimental switch are marked where they
 are described (POLICY.md section 21). This is the integration contract. ODYS and every other agent integrate against this
 document. Field names, status values and reason codes listed here are stable for the `v1` API; additions
 are backward compatible (new optional fields, new reason codes), removals are not made inside `v1`.
@@ -119,9 +119,11 @@ does not cover (a person who holds a token of each class is two principals to Gu
 | failed authentications per source address | 30 per minute (HTTP 429 beyond) |
 | request head (request line and headers) | 64 KiB (HTTP 431 beyond, and the connection is closed) |
 | time to send a whole request head | 10 seconds, counted from when the server starts waiting for one; an idle connection is closed after the same time |
+| time to send the request body | 10 seconds after the head (HTTP 408 beyond, and the connection is closed) |
 | connections served at one time | agent listener: 256, and 64 from one source address (one over that is closed at once); admin listener: 32, counted separately |
+| requests per connection | agent listener: any number (keep-alive); admin listener: one, then the server closes the connection |
 
-The last three apply before authentication, to each listener on its own, so that a peer with no
+The head and connection limits apply before authentication, to each listener on its own, so that a peer with no
 credential cannot hold Guard's memory or file descriptors, and whatever happens on the agent listener
 the admin listener still answers `guard stop`. Connections over a listener's bound wait in the accept
 queue. A response may take as long as it needs (an MCP stream stays open); a client that keeps a
@@ -133,8 +135,9 @@ request is `denied` with `invalid_params` (HTTP 200). Unknown top-level fields a
 inside `params` deny the request (`invalid_params`), and a violation inside `evidence` denies it too
 (section 16). `params` that fail validation are recorded like those of an unknown action: after
 redaction, at most 1 KiB of them, with the length and the SHA-256 of the full redacted value; the list
-of problems names at most 16 members (more than 16 members is one problem), with long member names cut
-to 64 bytes. This is deliberate: a field Guard does not understand must not be silently ignored.
+of problems names at most 16 members (more than 16 members is one problem), with long member names
+redacted and then cut to 64 bytes. Refused `evidence` is recorded with at most 32 problems, then one
+line saying that the list was cut. This is deliberate: a field Guard does not understand must not be silently ignored.
 
 ## 3. POST /v1/actions
 
@@ -708,6 +711,7 @@ are not HTTP errors: they return 200 with an action resource and an audit record
 | 403 | `requester_mismatch` | `requester.id` differs from the authenticated principal. |
 | 403 | `wrong_credential_class` | An operator token on the agent API or an agent token on the admin API. |
 | 404 | `not_found` | Unknown action id, or one that belongs to another principal. |
+| 408 | `request_timeout` | The request body did not arrive within 10 seconds of its head. The connection is closed. |
 | 409 | `idempotency_conflict` | The idempotency key was used for a different action. |
 | 413 | `payload_too_large` | Body over the limit. |
 | 415 | `unsupported_media_type` | Not `application/json`. |
@@ -816,8 +820,10 @@ guard audit verify                    check the hash chain of the audit log
 guard audit show <seq> [--state-dir <dir>]
                                       print one audit record
 guard audit head [--state-dir <dir>]  print the current head {seq, hash}, to compare with a published anchor
-guard audit conform                   replay the log against the model's rules (DESIGN.md section 12.1);
-                                      planned for v0.2, not in the v0.1 CLI
+guard audit conform <state-dir-or-log-file>
+                                      offline, on files: replay the log and check every record against
+                                      21 rules (below); exit 0 conforms, 1 a violation, 2 could not check
+  [--anchor <seq>:sha256:<hex>]       ... the log must contain this head; what follows it grants nothing
 guard audit accept-loss               in recovery mode: accept the loss and continue from what verifies
 ```
 
@@ -905,6 +911,31 @@ by the chart); `admission_observing_only`, true when that list holds no `Deny`; 
 whether `guard-stop` is installed, reported apart because its binding always denies. The text output
 reads, for example, `admission policies: Warn,Audit (observing only: they reject nothing); guard-stop:
 Deny`, or `guard-stop only (Deny)` when the other three are left out.
+
+`guard audit conform <state-dir-or-log-file> [--anchor <seq>:sha256:<hex>]` works on files and never
+calls the server, so it needs no token and is run on a copy of the audit volume. The path is a state
+directory as Guard writes it (the `audit-NNNNNN.jsonl` files, read in order) or one log file. The
+command replays the log and checks every record against 21 rules (the chain, the anchor, approvals,
+budgets, cooldowns, STOP, freezes, compensation) with a checker that shares no code with Guard's kernel
+(DESIGN.md section 12.1). With `--anchor` the log must contain that head, and a record of an anchored
+type after it counts as never confirmed. Standard output has one line per violation, then one summary
+line:
+
+```
+violation: <rule id> seq=<seq> action=<action id>: <what was found>
+conforms: <n> records, <n> actions, <n> starts (<n> void) checked; 0 violations; not checkable: 0
+```
+
+The action is `-` when the record names none. The summary begins `does not conform:` when there is a
+violation, and names the anchor when one was given. The exit code is 0 when the log conforms; 1 on a violation, which includes a line that does not
+read (`HashChain`) and an anchor the log does not contain (`AnchorContained`); and 2 when nothing could
+be checked: a usage error, an `--anchor` that is not `<seq>:sha256:<64 hex digits>`, a path that does
+not exist, or a directory with no audit file. With exit 2 the reason is on standard error and standard
+output is empty. `not checkable` counts the checks that were skipped because the log does not hold what
+the rule needs. They are not violations and do not change the exit code, so a caller that needs every
+check made reads the summary line. A final line without its newline (a write cut short by a crash) is
+not read, and the summary says so. A log that conforms is evidence about that log, not a proof about
+Guard.
 
 `guard approve` without a terminal needs `--hash sha256:…`: an approval is never given to "whatever is
 pending". The local page uses a one-time URL token exchanged for a short-lived session cookie, with CSRF
@@ -1247,6 +1278,7 @@ Rules the schema language cannot express, enforced by Guard:
         "crashlooping": { "type": "integer", "minimum": 0 },
         "oom_killed": { "type": "integer", "minimum": 0 },
         "restarts": { "type": "integer", "minimum": 0 },
+        "pod_set": { "type": "integer", "minimum": 0 },
         "available_condition": { "type": "boolean" },
         "rollout": { "enum": ["complete", "progressing", "stalled"] },
         "revision": { "type": "integer", "minimum": 0 },
@@ -1269,7 +1301,10 @@ revision fields are present for a workload or a pod, the `node_*` fields and `un
 and the `db_*` fields for `terminate_db_connections`: the client backends Guard measured, the server's
 `max_connections`, and `db_threshold`, the saturation threshold of the registry entry recorded in the
 started mutation (`ceil(db_max_connections * saturation_percent / 100)`), which the outcome verdict
-compares the count against.
+compares the count against. For a workload, `restarts` is the sum of the containers' `restartCount`
+over its pods that are not terminating, and `pod_set` is a number that stands for the set of those
+pods: it is computed from their UIDs, it is not a count, and it changes when a pod is replaced. The
+outcome verdict compares both between samples (DESIGN.md section 10).
 
 ### StatusResult
 
