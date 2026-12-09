@@ -8,8 +8,8 @@ document and those disagree, they win.
 
 Every `sh` block below is run, verbatim, against a Guard installed on kind by the end-to-end suite
 (`tests/e2e/scripts/odys-examples.sh`, run by `tests/e2e/tests/odys_integration.rs`; a plain test there
-fails when a block of this document is not in the script). The answers quoted are the ones that run
-checks.
+fails when a block of this document is not the whole body of one of the script's example functions, or
+the other way round). The answers quoted are the ones that run checks (section 13).
 
 Contents
 
@@ -68,7 +68,7 @@ Guard has three more actions ODYS does not use today: `delete_pod`, and the expe
 
 **Token.** An agent token is minted once, outside the cluster, by whoever installs Guard:
 
-```text
+```sh
 guard token new agent:odys
 ```
 
@@ -299,8 +299,8 @@ section 6). It sets `kubectl.kubernetes.io/restartedAt` on the pod template, the
   ready. StatefulSet targets need `experimental.statefulset_daemonset`, which is on by default.
 - A restart has no compensating action; a `worsened` verdict only raises an alert.
 
-**Example.** A crash-looping Deployment; `pods_not_ready` is checked by Guard, the error ratio is
-ODYS's own measurement:
+**Example.** The request ODYS sends for an error-rate incident. The error ratio is ODYS's own
+measurement, an opaque signal:
 
 ```sh
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -318,17 +318,21 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
   "evidence": {
     "observed_at": "${NOW}",
     "signals": [
-      { "type": "pods_not_ready", "source": "kubernetes", "observed_at": "${NOW}", "value": 1 },
       { "type": "opaque", "name": "http_5xx_ratio", "source": "prometheus", "observed_at": "${NOW}",
         "value": "0.41", "unit": "ratio" }
     ],
     "summary": "ODYS decision ${DECISION_ID}"
   },
   "decision_ref": "odys:decision:${DECISION_ID}"
+}
+EOF
 ```
 
-Answer: HTTP 200, `status: executed`, `decision: allow`, reason `auto_tier`, `outcome.verdict:
-pending` until the outcome window ends.
+Answers: for a Deployment whose pods are healthy (the usual case, as above), HTTP 200 `status:
+blocked`, `decision: block`, reason `target_healthy`; nothing runs. The same request for a Deployment
+that crash-loops: HTTP 200, `status: executed`, `decision: allow`, reason `auto_tier`, and
+`outcome.verdict: pending` until the outcome window ends, then a final verdict, which is not `improved`
+here: a restart does not cure a crash loop.
 
 ## 8. scale
 
@@ -376,10 +380,14 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
     "summary": "ODYS decision ${DECISION_ID}"
   },
   "decision_ref": "odys:decision:${DECISION_ID}"
+}
+EOF
 ```
 
-Answers: up, HTTP 200 `executed` with `auto_tier`; down, HTTP 202 `pending_approval` with
-`approval_required` and `detail.why: decrease`, then the flow of section 6.
+Answers: up, HTTP 200 `executed`, `decision: allow`, with `auto_tier`; down, HTTP 202
+`pending_approval`, `decision: require_approval`, with `approval_required` and `detail.why: decrease`,
+then the flow of section 6, which ends with HTTP 200 `executed` (reason `approved`) and an outcome whose
+`after.desired` is the requested count.
 
 ## 9. rollback
 
@@ -423,11 +431,14 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
     "summary": "ODYS decision ${DECISION_ID}"
   },
   "decision_ref": "odys:decision:${DECISION_ID}"
+}
+EOF
 ```
 
-Answers: HTTP 202 `pending_approval`, reason `approval_required` with `detail.why: tier`; after the
-operator approves, the poll answers HTTP 200 `executed` with the reason `approved`, and later the
-outcome verdict.
+Answers: HTTP 202 `pending_approval`, `decision: require_approval`, reason `approval_required` with
+`detail.why: tier`, `approval.state: pending`; after the operator approves, the poll answers HTTP 200
+`executed` with the reason `approved` and `approval.state: approved`, and later the outcome verdict, with
+`after.revision` above `before.revision` (a rollback makes a new revision).
 
 ## 10. terminate_db_connections
 
@@ -509,10 +520,12 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
     "summary": "ODYS decision ${DECISION_ID}"
   },
   "decision_ref": "odys:decision:${DECISION_ID}"
+}
+EOF
 ```
 
-On a calm database: HTTP 200 `blocked` with `target_healthy`, and with `evidence_contradicted` as
-well, because the `db_connections_saturated` signal claims what Guard does not measure. On a saturated
+On a calm database: HTTP 200 `blocked`, `decision: block`, with `target_healthy`, and with
+`evidence_contradicted` as well, because the `db_connections_saturated` signal claims what Guard does not measure. On a saturated
 one, a dry run first shows what would be ended, without opening an approval:
 
 ```sh
@@ -537,12 +550,15 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
   },
   "decision_ref": "odys:decision:${DECISION_ID}",
   "options": { "dry_run": true }
+}
+EOF
 ```
 
-Answer: HTTP 200 `blocked` with the reason `dry_run` and `detail.would_select` (5 in the test), next to
-`approval_required`, which says that the real request would wait for an approval. The request without
-`options` then answers HTTP 202 `pending_approval`, and the flow of section 6 follows; the outcome
-verdict is measured on the database (`improved` in the test: 12 client connections before, 7 after).
+Answer: HTTP 200 `blocked`, `decision: require_approval`, with the reason `dry_run` and
+`detail.would_select` (5 in the test), next to `approval_required`, which says that the real request
+would wait for an approval. The request without `options` then answers HTTP 202 `pending_approval`, and
+the flow of section 6 follows; the outcome verdict is measured on the database (`improved` in the test:
+12 client connections before, 7 after).
 
 ## 11. ODYS actions Guard does not cover
 
@@ -571,13 +587,19 @@ simpler transport; API.md section 12 has the details.
 
 ## 13. How the examples are tested
 
-`tests/e2e/scripts/odys-examples.sh` holds every `sh` block of this document verbatim, as shell
-functions, and runs them against the kind install of the end-to-end suite as `agent:odys` (the
-fixture policy lists it with the four actions and the two reads): the restart of a crash-looping
-Deployment, a scale up and the approved scale down, the rollback flow (pending, listed, approved,
-polled, executed), and `terminate_db_connections` on the PostgreSQL fixture (calm: `blocked`; saturated:
-dry run, then the approval flow). Each answer's HTTP status and `status` are checked. The variables the
-blocks use are set by the script: `GUARD_URL`, `GUARD_ADMIN_URL`, `ODYS_TOKEN_FILE`,
-`OPERATOR_TOKEN_FILE`, `NAMESPACE`, `WORKLOAD`, `REPLICAS`, `PG_POD`, `PG_DATABASE`, `INCIDENT_ID`,
-`DECISION_ID` (a new one per request), `ACTION_ID`, `ACTION_HASH`. The default-policy answer of
-section 10 is covered by Guard's engine tests, not on kind (the e2e policy has the switch on).
+`tests/e2e/scripts/odys-examples.sh` holds every `sh` block of this document, each the whole body of one
+shell function, and a plain test fails when a block is not exactly such a body or a function of the
+script's example section is not a block here. A second plain test loads the policy snippet of section 3
+with Guard's own policy loader and compares its `agent:odys` entry with the fixture policy. On kind the
+script runs the blocks against the end-to-end install as `agent:odys` (the fixture policy lists it with
+the four actions and the two reads): `guard token new`, the restart of a healthy Deployment (`blocked`)
+and of a crash-looping one (executed, then a final verdict other than `improved`), a scale up and the
+approved scale down, the rollback flow (pending, listed, approved, polled, executed, a new revision),
+and `terminate_db_connections` on the PostgreSQL fixture (calm: `blocked` with both reasons; saturated:
+the dry run selecting 5, then the approval flow and the outcome `improved`, 12 connections before and 7
+after). Each answer's HTTP status, `status`, `decision` and the reason codes and details stated above
+are checked, and the run fails without the PostgreSQL fixture. The variables the blocks use are set by
+the script: `GUARD_URL`, `GUARD_ADMIN_URL`, `ODYS_TOKEN_FILE`, `OPERATOR_TOKEN_FILE`, `NAMESPACE`,
+`WORKLOAD`, `REPLICAS`, `PG_POD`, `PG_DATABASE`, `INCIDENT_ID`, `DECISION_ID` (a new one per request),
+`ACTION_ID`, `ACTION_HASH`. The default-policy answer of section 10 is covered by Guard's engine tests,
+not on kind (the e2e policy has the switch on).

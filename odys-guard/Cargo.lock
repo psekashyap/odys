@@ -939,6 +939,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "guard-audit",
+ "guard-core",
  "guard-redteam",
  "serde-saphyr 3.0.0",
  "serde_json",

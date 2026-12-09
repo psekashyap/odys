@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The examples of docs/ODYS-INTEGRATION.md, run against the kind e2e install. tests/odys_integration.rs
-# runs this script on kind, and a plain test there checks that every `sh` block of the document is in
-# this file verbatim (the functions below hold them). Every answer is checked: the HTTP status and the
-# action's `status` (and a reason code where it matters). Exit 0 when every check passed.
+# runs this script on kind, and a plain test there checks that every `sh` block of the document is the
+# whole body of one function of the examples section below, and every such function a block. Every
+# answer is checked: the HTTP status, `status`, `decision`, the reason codes and details the document
+# states, and the outcome. Exit 0 when every check passed.
 #
 # Settings come from the environment or from tests/e2e/out/e2e.env (scripts/e2e-up.sh writes it):
 # GUARD_URL, GUARD_ADMIN_URL, GUARD_BIN, GUARD_ODYS_TOKEN_FILE (agent:odys), GUARD_OPERATOR_TOKEN_FILE,
 # KUBE_CONTEXT, GUARD_FEATURES. Workloads: fixtures/workloads-odys.yaml. terminate_db_connections uses
-# the PostgreSQL fixture (fixtures/postgres.yaml) and runs only when GUARD_FEATURES has `postgres`.
+# the PostgreSQL fixture (fixtures/postgres.yaml): GUARD_FEATURES must have `postgres`, or the run fails.
 #
 # Rerunnable: every request carries a new decision id (its idempotency key), the scale example scales
 # back down, the database clients are scaled back to 0 on exit, and an answer `blocked` by a cooldown
@@ -75,6 +76,10 @@ summary() { jq -c '{status, decision, reasons: [.reasons[]? | {code, detail}], o
 
 # --- the examples of docs/ODYS-INTEGRATION.md, verbatim ---------------------------------------------
 
+mint_token() {
+guard token new agent:odys
+}
+
 restart_request() {
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
@@ -91,7 +96,6 @@ curl -sS -o answer.json -w '%{http_code}\n' -X POST "${GUARD_URL}/v1/actions" \
   "evidence": {
     "observed_at": "${NOW}",
     "signals": [
-      { "type": "pods_not_ready", "source": "kubernetes", "observed_at": "${NOW}", "value": 1 },
       { "type": "opaque", "name": "http_5xx_ratio", "source": "prometheus", "observed_at": "${NOW}",
         "value": "0.41", "unit": "ratio" }
     ],
@@ -255,15 +259,28 @@ send() {
   return 0
 }
 
-# expect <what> <http code> <status> [reason code]: the last answer.
+# expect <what> <http code> <status> <decision> [reason code...]: the last answer has that HTTP status,
+# `status` and `decision`, and every reason code named.
 expect() {
-  local what="$1" want_code="$2" want_status="$3" reason="${4:-}" got
+  local what="$1" want_code="$2" want_status="$3" want_decision="$4" got got_decision r missing=""
+  shift 4
   got="$(jq -r .status answer.json 2>/dev/null || echo none)"
-  if [[ "${code}" == "${want_code}" && "${got}" == "${want_status}" ]] \
-    && { [[ -z "${reason}" ]] || has_reason "${reason}"; }; then
-    ok "${what}: HTTP ${code} ${got} $(codes)"
+  got_decision="$(jq -r .decision answer.json 2>/dev/null || echo none)"
+  for r in "$@"; do has_reason "${r}" || missing="${missing} ${r}"; done
+  if [[ "${code}" == "${want_code}" && "${got}" == "${want_status}" && "${got_decision}" == "${want_decision}" \
+    && -z "${missing}" ]]; then
+    ok "${what}: HTTP ${code} ${got} (${got_decision}) $(codes)"
   else
-    bad "${what}: want HTTP ${want_code} ${want_status}${reason:+ with ${reason}}, got HTTP ${code} $(summary)"
+    bad "${what}: want HTTP ${want_code} ${want_status} (${want_decision}) with [$*], got HTTP ${code} $(summary)"
+  fi
+}
+
+# check <what> <jq condition>: the condition holds on the last answer.
+check() {
+  if jq -e "$2" answer.json >/dev/null 2>&1; then
+    ok "$1"
+  else
+    bad "$1: $2 does not hold on $(jq -c '{status, decision, reasons, approval, outcome}' answer.json 2>/dev/null)"
   fi
 }
 
@@ -278,10 +295,14 @@ poll_until() {
   done
 }
 
-# approval_flow <what>: the answer is pending_approval; ODYS lists it, the operator approves, ODYS polls
-# until it has a status and its outcome has a verdict.
+FINAL='(.outcome.verdict | IN("improved", "no_change", "worsened", "unknown"))'
+
+# approval_flow <what> <outcome condition>: the answer is pending_approval; ODYS lists it, the operator
+# approves, ODYS polls until the status is final and the outcome has a verdict, which must satisfy the
+# condition (a jq expression on the answer).
 approval_flow() {
-  local what="$1"
+  local what="$1" outcome="$2"
+  check "${what}: approval.state pending" '.approval.state == "pending"'
   remember_action
   code="$(list_pending)"
   if [[ "${code}" == 200 ]] && jq -e --arg id "${ACTION_ID}" '[.items[].id] | index($id) != null' pending.json >/dev/null; then
@@ -291,18 +312,34 @@ approval_flow() {
   fi
   if operator_approves >/dev/null; then ok "${what}: operator:e2e approved ${ACTION_ID}"; else bad "${what}: guard approve failed"; fi
   poll_until '.status != "pending_approval" and (.outcome == null or .outcome.verdict != "pending")' 240 || true
-  expect "${what}: after approval" 200 executed approved
+  expect "${what}: after approval" 200 executed require_approval approved
+  check "${what}: approval.state approved" '.approval.state == "approved"'
   log "   ...   ${what}: outcome $(jq -c '.outcome | {verdict, before, after}' answer.json)"
+  check "${what}: outcome ${outcome}" "${outcome}"
 }
 
-log "== restart: a crash-looping Deployment (auto tier)"
+log "== the agent token"
+if mint_token >token.out 2>&1 \
+  && grep -Eq '^agent:odys sha256:[0-9a-f]{64}$' token.out && grep -Eq '^ogd_agent_[A-Za-z0-9_-]+$' token.out; then
+  ok "guard token new agent:odys: a token and its tokens-file line"
+else
+  bad "guard token new agent:odys: unexpected output ($(grep -v '^ogd_' token.out | tr '\n' ' '))"
+fi
+rm -f token.out
+
+log "== restart: the request ODYS sends for an error-rate or latency incident"
+WORKLOAD=odys-steady
+send restart-healthy restart_request
+expect "restart ${WORKLOAD} (healthy)" 200 blocked block target_healthy
+
 WORKLOAD=odys-crash
 send restart restart_request
-expect "restart ${WORKLOAD}" 200 executed auto_tier
+expect "restart ${WORKLOAD} (crash-looping)" 200 executed allow auto_tier
 if [[ "$(jq -r .status answer.json)" == executed ]]; then
   remember_action
   poll_until '.outcome.verdict != "pending"' 180 || true
   log "   ...   restart outcome: $(jq -c '.outcome.verdict' answer.json)"
+  check "restart ${WORKLOAD}: a final outcome verdict, not improved" "${FINAL} and .outcome.verdict != \"improved\""
 fi
 
 log "== scale: up (auto tier), then back down (approval: actions.scale.decrease)"
@@ -310,30 +347,33 @@ WORKLOAD=odys-scale
 current="$(kc -n "${NAMESPACE}" get deployment "${WORKLOAD}" -o jsonpath='{.spec.replicas}')"
 REPLICAS=$((current + 1))
 send scale-up scale_request
-expect "scale ${WORKLOAD} ${current} -> ${REPLICAS}" 200 executed auto_tier
+expect "scale ${WORKLOAD} ${current} -> ${REPLICAS}" 200 executed allow auto_tier
 REPLICAS="${current}"
 send scale-down scale_request
-expect "scale ${WORKLOAD} back to ${REPLICAS}" 202 pending_approval approval_required
-if [[ "$(jq -r '.reasons[] | select(.code == "approval_required") | .detail.why' answer.json)" == decrease ]]; then
-  ok "scale down: approval_required with detail.why decrease"
-else
-  bad "scale down: detail.why is not decrease: $(summary)"
-fi
-[[ "$(jq -r .status answer.json)" == pending_approval ]] && approval_flow "scale down"
+expect "scale ${WORKLOAD} back to ${REPLICAS}" 202 pending_approval require_approval approval_required
+check "scale down: approval_required with detail.why decrease" \
+  '[.reasons[] | select(.code == "approval_required") | .detail.why] == ["decrease"]'
+[[ "$(jq -r .status answer.json)" == pending_approval ]] \
+  && approval_flow "scale down" "${FINAL} and .outcome.after.desired == ${REPLICAS}"
 
 log "== rollback: the approval flow (request, pending, operator approval, polling, outcome)"
 WORKLOAD=odys-roll
 send rollback rollback_request
-expect "rollback ${WORKLOAD}" 202 pending_approval approval_required
-[[ "$(jq -r .status answer.json)" == pending_approval ]] && approval_flow "rollback"
+expect "rollback ${WORKLOAD}" 202 pending_approval require_approval approval_required
+check "rollback: approval_required with detail.why tier" \
+  '[.reasons[] | select(.code == "approval_required") | .detail.why] == ["tier"]'
+[[ "$(jq -r .status answer.json)" == pending_approval ]] \
+  && approval_flow "rollback" "${FINAL} and .outcome.after.revision > .outcome.before.revision"
 
 if [[ " ${GUARD_FEATURES//,/ } " == *" postgres "* ]]; then
   log "== terminate_db_connections on ${PG_POD} (the fixture policy turns the switch on)"
   kc -n guard-e2e-dbclients scale deployment/pg-client --replicas=0 >/dev/null
   kc -n guard-e2e-dbclients wait --for=delete pod -l app=pg-client --timeout=120s >/dev/null 2>&1 || true
   send terminate-calm terminate_request
-  expect "terminate on a database below its threshold" 200 blocked target_healthy
+  expect "terminate on a database below its threshold" 200 blocked block target_healthy evidence_contradicted
 
+  # The client pod opens 12 sessions; 8 of them are idle in transaction as `app` and become eligible
+  # 10 s after they opened. Until then the dry run selects fewer than 5.
   kc -n guard-e2e-dbclients scale deployment/pg-client --replicas=1 >/dev/null
   kc -n guard-e2e-dbclients rollout status deployment/pg-client --timeout=120s >/dev/null
   end=$((SECONDS + 150))
@@ -343,14 +383,17 @@ if [[ " ${GUARD_FEATURES//,/ } " == *" postgres "* ]]; then
     ((SECONDS < end)) || break
     sleep 3
   done
-  expect "terminate dry run on the saturated database" 200 blocked dry_run
-  log "   ...   dry run would select $(jq -c '[.reasons[] | select(.code == "dry_run") | .detail.would_select]' answer.json)"
+  expect "terminate dry run on the saturated database" 200 blocked require_approval dry_run approval_required
+  check "terminate dry run: would_select 5" \
+    '[.reasons[] | select(.code == "dry_run") | .detail.would_select] == [5]'
 
   send terminate terminate_request
-  expect "terminate on the saturated database" 202 pending_approval approval_required
-  [[ "$(jq -r .status answer.json)" == pending_approval ]] && approval_flow "terminate_db_connections"
+  expect "terminate on the saturated database" 202 pending_approval require_approval approval_required
+  [[ "$(jq -r .status answer.json)" == pending_approval ]] \
+    && approval_flow "terminate_db_connections" \
+      '.outcome.verdict == "improved" and .outcome.before.db_connections == 12 and .outcome.after.db_connections == 7'
 else
-  log "== terminate_db_connections: skipped (GUARD_FEATURES has no postgres)"
+  bad "terminate_db_connections: not run (GUARD_FEATURES has no postgres; scripts/e2e-up.sh installs it)"
 fi
 
 if ((failures > 0)); then
