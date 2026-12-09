@@ -93,13 +93,13 @@ class CompoundLoadProfile(zf.Base):
                 self.assertFalse(ok)
                 self.assertIn('executed front-door rate is unknown', why)
 
-    def test_single_families_and_the_bare_e4_keep_the_clamped_plan(self):
+    def test_bare_single_faults_drive_the_load_profile_and_the_bare_e4_keeps_the_clamped_plan(self):
         rec = dc2_world(500)
-        self.assertEqual(pl.front_door_rps(rec)[0], 1.0, 'E2: max(load profile, 10 rps clamped to the safe peak)')
+        self.assertEqual(pl.front_door_rps(rec)[0], 1.0, 'the steady rule (F02, E2/v1): max(load profile, 10 rps clamped)')
         self.assertEqual(pl.front_door_rps(rec, 'E4')[0], 1.0, 'the bare E4 runs the tier')
         ok, why, choice = pl.judge_candidate('F03', rec, self.policy, self.store, zf.host(60.0))
         self.assertTrue(ok, why)
-        self.assertEqual(choice['front_door_rps'], 1.0)
+        self.assertEqual(choice['front_door_rps'], 0.5, 'the bare E2 runs its backstop overlay of the load-profile plan')
 
 
 if __name__ == '__main__':

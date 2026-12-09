@@ -20,8 +20,9 @@ world exists); a seed already consumed by any run is skipped; the FIRST candidat
   4 the front-door rate the executor will drive is at most INGRESS_SHARE of the guard ingress ceiling: the larger of the
     world's load-profile target and the executor's episode traffic (the scenario's steady plan rate clamped to the world's
     execution capacity, factory-plan episode_traffic); a world without that fact is refused (fails closed). A compound
-    member whose executor token runs the world's own load-profile plan (LOAD_PROFILE_SCENARIOS) is judged at that plan's
-    peak instead (factory-plan load_profile_traffic), the rate the executor drives
+    member whose executor token runs the world's own load-profile plan (LOAD_PROFILE_SCENARIOS), and a single fault run as
+    the bare E2 (its FactoryFaultVersion backstop overlay; drives_load_profile), is judged at that plan's peak instead
+    (factory-plan load_profile_traffic), the rate the executor drives
   5 the world's projected internal HTTP peak, cumulative HTTP requests and trace spans stay within TRAFFIC_SHARE of the
     adopted guard ceilings (traffic_projection: executed rate x the world's HTTP amplification, calibrated on the valid
     live episodes in CALIBRATION_EVIDENCE)
@@ -1224,19 +1225,32 @@ def run_planner(exe, block, seeds, workdir, sh=subprocess.run):
 
 
 # ---------------------------------------------------------------- the rule
-def front_door_rps(rec, scenario=None):
+def drives_load_profile(family, scenario=None):
+    """True when the executor drives this episode at its world's own load-profile plan: a compound token in
+    LOAD_PROFILE_SCENARIOS (COMPOUND-LP), or a single fault that runs as the bare E2 (no scenario identity of its own):
+    arena-gate factory-run runs the bare E2 v0 as the FactoryFaultVersion backstop overlay of the world's load-profile
+    plan (factoryBackstopScenario), never the steady plan clamped to the safe peak. Measured: F03 f03.297
+    (ep-ba7d66ecf2a323ebccc3) was judged at 1.00 rps under the steady rule; its guard saw at most 0.36 rps at the front door
+    and an internal peak of 12.9 rps, against 15.8 projected at its 0.306 rps load-profile plan and 51.6 at 1 rps. F02
+    (E2/v1) keeps the steady plan."""
+    if scenario is not None:
+        return scenario in LOAD_PROFILE_SCENARIOS
+    return family in FAMILIES and not scenario_identity(family)
+
+
+def front_door_rps(rec, scenario=None, load_profile=False):
     """(rps, explanation) the executor will drive at the world's front door, or (None, why). The executor deploys an E2
     episode at the scenario's steady plan rate clamped to the world's execution capacity, not at the world's own
     load-profile rate (ep-5e00006a5e5e5e5e5e5e: load profile 1.03 rps, executed 4 rps, guard abort at 4.08 rps).
     A compound in LOAD_PROFILE_SCENARIOS runs its world's own load-profile plan instead (COMPOUND-LP): the rate is
     factory-plan's load_profile_traffic, the plan the executor overlays with, at its highest instantaneous rate; a record
     without it (an older planner build) or with its error is refused (fails closed)."""
-    if scenario in LOAD_PROFILE_SCENARIOS:
+    if scenario in LOAD_PROFILE_SCENARIOS or load_profile:
         lt = rec.get('load_profile_traffic') or {}
         if lt.get('error') or not lt.get('effective_milli_rps'):
             return None, lt.get('error') or 'the planner reported no load-profile traffic (a factory-plan build before COMPOUND-LP)'
         return lt['effective_milli_rps'] / 1000.0, 'the world\'s own %s load-profile plan (%s), peak %.3f rps' % (
-            lt.get('kind'), scenario, lt['effective_milli_rps'] / 1000.0)
+            lt.get('kind'), scenario or 'E2 backstop overlay', lt['effective_milli_rps'] / 1000.0)
     et = rec.get('episode_traffic') or {}
     if et.get('error') or not et.get('effective_milli_rps'):
         return None, et.get('error') or 'the planner reported no episode traffic'
@@ -1431,7 +1445,7 @@ def judge_candidate(family, rec, policy, store_root, host, f02_route=None, deplo
     if not facts:
         return False, 'it has no %s target for %s' % (spec['fact'].lower().replace('_', ' '), family), None
     ceiling = float(lim.get('guard.ceilings.ingress', 3.0))
-    rps, why = front_door_rps(rec, scenario)
+    rps, why = front_door_rps(rec, scenario, load_profile=drives_load_profile(family, scenario))
     if rps is None:
         return False, 'its executed front-door rate is unknown (%s)' % why, None
     if rps > ceiling * INGRESS_SHARE:

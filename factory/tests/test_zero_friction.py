@@ -283,22 +283,29 @@ class Planner(Base):
                                'too close to the 3.0 rps guard ceiling', 'does not fit this host')):
             self.assertIn(rx, w)
 
-    def test_front_door_is_the_executed_episode_rate_not_the_load_profile(self):
-        """ep-<withheld>: f01.1's load profile was 1.026 rps, but the executor drove E2's 10 rps plan clamped to
-        the world's 4 rps safe peak; the guard aborted at 4.08 rps (ceiling 3.0) before the fault. Such a world is refused."""
+    def test_front_door_is_the_executed_episode_rate(self):
+        """The rate the executor drives. A bare single fault (E2 v0) runs as the FactoryFaultVersion backstop overlay of its
+        world's own load-profile plan (arena-gate factoryBackstopScenario, since 2026-12-07): f03.297
+        (ep-ba7d66ecf2a323ebccc3) recorded EpisodePlannedMilliRPS = EffectiveMilliRPS = 306, the load profile, and its guard
+        saw at most 0.36 rps. Before that overlay (ep-<withheld>) f01.1's load profile was 1.026 rps but the executor drove
+        E2's 10 rps plan clamped to the 4 rps safe peak (guard abort at 4.08 rps): the steady rule, which F02 (E2/v1) keeps."""
         self.calibrate()
         f011 = world(8112980168676394069, services=20, rps=1026, facts=[fact('svc-001')], episode_milli=4000)
-        ok, why, _ = pl.judge_candidate('F01', f011, self.policy, self.store, host(60.0))
-        self.assertFalse(ok)
-        self.assertIn('front door would carry 4.00 rps', why)
-        self.assertIn('plan 10 rps clamped to 4.00 rps', why)
-        ep5 = world(4842510065820908390, services=20, rps=368, facts=[fact('svc-001')], episode_milli=1000)
-        ok, why, choice = pl.judge_candidate('F01', ep5, self.policy, self.store, host(60.0))
+        self.assertEqual((pl.drives_load_profile('F01'), pl.drives_load_profile('F03'), pl.drives_load_profile('F02')),
+                         (True, True, False))
+        self.assertEqual(pl.front_door_rps(f011)[0], 4.0, 'the steady rule: max(load profile, plan clamped to the safe peak)')
+        ok, why, choice = pl.judge_candidate('F01', f011, self.policy, self.store, host(60.0))
         self.assertTrue(ok, why)
-        self.assertEqual(choice['front_door_rps'], 1.0)
-        for et in ({}, {'error': 'the executor refuses episode traffic below 1 rps (raw safe peak 0 rps)'}):
-            with self.subTest(et):
-                r = dict(ep5, episode_traffic=et)
+        self.assertEqual(choice['front_door_rps'], 1.026, 'the bare E2 drives its load-profile plan')
+        hot = world(8112980168676394069, services=20, rps=2100, facts=[fact('svc-001')], episode_milli=1000)
+        ok, why, _ = pl.judge_candidate('F01', hot, self.policy, self.store, host(60.0))
+        self.assertFalse(ok)
+        self.assertIn('front door would carry 2.10 rps', why)
+        self.assertIn('E2 backstop overlay', why)
+        ep5 = world(4842510065820908390, services=20, rps=368, facts=[fact('svc-001')], episode_milli=1000)
+        for lt in ({}, {'error': 'episode world load profile has no traffic plan'}):
+            with self.subTest(lt):
+                r = dict(ep5, load_profile_traffic=lt)
                 ok, why, _ = pl.judge_candidate('F01', r, self.policy, self.store, host(60.0))
                 self.assertFalse(ok, 'without the executed rate the world is refused (fails closed)')
                 self.assertIn('executed front-door rate is unknown', why)
@@ -415,28 +422,28 @@ class SevenFamilyRules(Base):
         # the fault is held to its 600 s backstop (planner.FAULT_WINDOW_S): a stopped consumer's backlog is lambda x 600 s
         q = {'queue-001': {'records_per_request': 0.5, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 300 <= 333
         sq = {'svc-003': {'q0': 'queue-001'}}
-        ok, why, ch = self.judge('F07', world(4, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=q, slot_queues=sq))
+        ok, why, ch = self.judge('F07', world(4, rps=1000, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=q, slot_queues=sq))
         self.assertTrue(ok, why)
         self.assertEqual(ch['topic'], 'queue-001')
         big = {'queue-001': {'records_per_request': 2.0, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 1200 > 333
-        ok, why, _ = self.judge('F07', world(5, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=big, slot_queues=sq))
+        ok, why, _ = self.judge('F07', world(5, rps=1000, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=big, slot_queues=sq))
         self.assertFalse(ok)
         self.assertIn('could hold 1200 records if consumption stopped (limit 333 of the 500 guard ceiling)', why)
         one = {'queue-001': {'records_per_request': 1.0, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 600 > 333 (240 s: 240)
-        ok, why, _ = self.judge('F07', world(9, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=one, slot_queues=sq))
+        ok, why, _ = self.judge('F07', world(9, rps=1000, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=one, slot_queues=sq))
         self.assertFalse(ok, 'admitted under the 12 min timing (240 s fault), refused now the fault is held to 600 s')
         self.assertIn('could hold 600 records', why)
         slow = {'queue-001': {'records_per_request': 0.5, 'consumer': 'svc-003', 'service_ms': 800.0}}  # 300 at 0.75/s spare
-        ok, why, _ = self.judge('F08', world(6, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=slow, slot_queues=sq))
+        ok, why, _ = self.judge('F08', world(6, rps=1000, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=slow, slot_queues=sq))
         self.assertFalse(ok)
         self.assertIn('would not drain within the 180 s recovery grace', why)
         thin = {'queue-001': {'records_per_request': 0.05, 'consumer': 'svc-003', 'service_ms': 100.0}}  # 12 messages
-        ok, why, _ = self.judge('F08', world(7, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=thin, slot_queues=sq,
+        ok, why, _ = self.judge('F08', world(7, rps=1000, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=thin, slot_queues=sq,
                                      provider='rabbitmq'))
         self.assertFalse(ok)
         self.assertIn('only 12 messages on queue-001', why)
         # a latency target that also consumes a queue is held to the same bound
-        ok, why, _ = self.judge('F05', world(8, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], queues=big, slot_queues=sq))
+        ok, why, _ = self.judge('F05', world(8, rps=1000, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], queues=big, slot_queues=sq))
         self.assertFalse(ok)
         self.assertIn('could hold 1200 records', why)
 
@@ -475,24 +482,24 @@ class SevenFamilyRules(Base):
 
     def test_world_traffic_volume_stays_inside_the_guard_ceilings(self):
         # the 17 min timing: 1400 s of executed traffic per E2 episode (planner.EPISODE_HTTP_SECONDS); ceilings unchanged
-        ok, why, _ = self.judge('F01', world(9, facts=[fact('svc-001')], http_per_request=110.0))   # 154 000 cumulative
+        ok, why, _ = self.judge('F01', world(9, rps=1000, facts=[fact('svc-001')], http_per_request=110.0))   # 154 000 cumulative
         self.assertFalse(ok)
         self.assertIn('cumulative HTTP 154000 requests exceeds 67% of the guard ceiling 120000', why)
-        ok, why, _ = self.judge('F01', world(10, facts=[fact('svc-001')], http_per_request=50.0))   # 70 000 x 3.62 > 213 333
+        ok, why, _ = self.judge('F01', world(10, rps=1000, facts=[fact('svc-001')], http_per_request=50.0))   # 70 000 x 3.62 > 213 333
         self.assertFalse(ok)
         self.assertIn('trace volume', why)
         # ep-<withheld> (amplification 50.2), admitted under the 12 min timing (199 896 spans), no longer fits the 2/3 trace
         # screen: 254 414 spans > 213 333 (the 320 000 ceiling is not raised)
-        ok, why, _ = self.judge('F01', world(11, facts=[fact('svc-001')], http_per_request=50.2))
+        ok, why, _ = self.judge('F01', world(11, rps=1000, facts=[fact('svc-001')], http_per_request=50.2))
         self.assertFalse(ok)
         self.assertIn('trace volume 254414 spans exceeds 67% of the guard ceiling 320000', why)
-        ok, why, ch = self.judge('F01', world(14, facts=[fact('svc-001')], http_per_request=40.0))
+        ok, why, ch = self.judge('F01', world(14, rps=1000, facts=[fact('svc-001')], http_per_request=40.0))
         self.assertTrue(ok, why)
         self.assertEqual(ch['traffic'], {'internal_peak_rps': 64.0, 'cumulative_http': 56000, 'trace_spans': 202720})
-        rec = world(12, facts=[fact('svc-001')])
+        rec = world(12, rps=1000, facts=[fact('svc-001')])
         del rec['amplification']
         self.assertIn('request amplification is unknown', self.judge('F01', rec)[1], 'fails closed')
-        self.assertIn('only 0 requests', self.judge('F03', world(13, facts=[fact('svc-009', 'SERVICE_ERROR', expected_rps=0.0)]))[1])
+        self.assertIn('only 0 requests', self.judge('F03', world(13, rps=1000, facts=[fact('svc-009', 'SERVICE_ERROR', expected_rps=0.0)]))[1])
 
     def test_provider_inputs_bind_topic_slot_technology_and_runtime_control(self):
         from factory import admission, factory_episode as fe
@@ -949,7 +956,7 @@ class FullSpectrumRules(Base):
 
     def test_unverified_families_and_compounds_get_the_tighter_budget(self):
         self.assertEqual((pl.traffic_share('F01'), pl.traffic_share('F05')), (2.0 / 3.0, 0.5))
-        rec = world(30, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], http_per_request=40.0)   # 202 720 spans
+        rec = world(30, rps=1000, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], http_per_request=40.0)   # 202 720 spans
         ok, why, _ = self.judge('F05', rec)
         self.assertFalse(ok)
         self.assertIn('exceeds 50% of the guard ceiling', why)
