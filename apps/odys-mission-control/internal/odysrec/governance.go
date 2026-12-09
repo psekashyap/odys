@@ -121,8 +121,8 @@ func (s *Set) loadGovernance(dir string, include func(kind, rel string) bool) er
 		if include != nil && !include("governance", p) {
 			return nil
 		}
-		if n++; n > MaxRecordFiles {
-			return fmt.Errorf("odysrec: more than %d governance files", MaxRecordFiles)
+		if n++; n > MaxGovernanceFiles {
+			return fmt.Errorf("odysrec: more than %d governance files", MaxGovernanceFiles)
 		}
 		s.readGovernance(root, p)
 

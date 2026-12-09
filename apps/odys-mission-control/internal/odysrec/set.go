@@ -31,8 +31,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
 )
@@ -64,10 +66,42 @@ type Options struct {
 }
 
 // Limits of one Load.
+//
+// MaxRecordFiles is a UI ingest bound, not a safety bound (every file is
+// still verified one by one, and MaxRecordBytes bounds each). A live
+// campaign writes one features and one score record per service, stream
+// and feature window, so the count grows linearly with the services: 22 039
+// files for 33 services, 31 009 for 38, 39 985 for 55 (staged
+// campaign-20261209T*), about 90 000 expected for 120.
+//
+// Measured (TestMeasureLoad, 24 vCPU host, records staged by
+// demo-replay.sh with each campaign's BRAIN-INDEX.json; heap after GC):
+//
+//	records  load   live heap  process RSS
+//	22 039   9.9 s  120 MiB    292 MB (peak 338 MB)
+//	31 009   17 s   178 MiB    410 MB (peak 439 MB)
+//	39 985   16 s   204 MiB    562 MB
+//
+// before this bound was raised the 39 985 records took 95 s and 380 MiB
+// (811 MB RSS): every feature and score kept its bytes, and duplicate ids
+// were found by a scan of every record (quadratic). Features and scores now
+// keep only their typed fields (a cited one is re-read and re-hashed),
+// duplicate ids are a map, and files are verified in parallel batches.
+// About 5-6 KiB of live heap per record: ~100 000 records project to
+// ~600 MiB heap and ~1.4 GB RSS per server, the 250 000 bound to ~1.5 GiB
+// heap and ~3.5 GB RSS per server (both servers load the set).
+//
+// MaxGovernanceFiles keeps the earlier bound for governance verdicts (a
+// handful per episode).
 const (
-	MaxRecordBytes = 32 << 20
-	MaxRecordFiles = 20000
+	MaxRecordBytes     = 32 << 20
+	MaxRecordFiles     = 250000
+	MaxGovernanceFiles = 20000
 )
+
+// recordFileLimit is MaxRecordFiles; a test lowers it to exercise the
+// refusal without writing a quarter of a million files.
+var recordFileLimit = MaxRecordFiles
 
 // Refusal codes.
 const (
@@ -141,6 +175,10 @@ type Set struct {
 	// digest while excerpts were resolved
 	govFiles        map[string]string
 	integrityFailed bool
+	// byID indexes the verified records by contract and id (duplicate
+	// ids); recordsDir is where features and scores are re-read from
+	byID       map[string]*record
+	recordsDir string
 }
 
 var _ providers.ODYSSource = (*Set)(nil)
@@ -151,7 +189,7 @@ func Load(o Options) (*Set, error) {
 		return nil, err
 	}
 	s := &Set{bySeal: map[string]*record{}, views: map[string]*brainView{}, decisions: map[string]providers.DecisionView{},
-		seqByID: map[string]int{}, govByDecision: map[string]*providers.GovernanceView{}, govFiles: map[string]string{}}
+		seqByID: map[string]int{}, govByDecision: map[string]*providers.GovernanceView{}, govFiles: map[string]string{}, byID: map[string]*record{}, recordsDir: o.RecordsDir}
 	for _, ix := range o.ReplayIndexes {
 		entries, refused, err := readIndex(ix, o.AllowSynthetic)
 		if err != nil {
@@ -224,7 +262,11 @@ func (s *Set) readDir(o Options) error {
 		return fmt.Errorf("odysrec: records directory: %w", err)
 	}
 	defer root.Close()
-	n := 0
+	// the index of the files first (bounded by recordFileLimit, before any
+	// is read), then the files in walk order, one batch at a time: a batch
+	// is verified on every CPU and admitted in order, so at most one
+	// batch of file contents is held beyond what the set keeps
+	var paths []string
 	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -241,43 +283,79 @@ func (s *Set) readDir(o Options) error {
 		if o.Include != nil && !o.Include("records", p) {
 			return nil
 		}
-		if n++; n > MaxRecordFiles {
-			return fmt.Errorf("odysrec: more than %d record files", MaxRecordFiles)
+		if len(paths) >= recordFileLimit {
+			return fmt.Errorf("odysrec: more than %d record files", recordFileLimit)
 		}
-		s.readFile(root, p, o.AllowSynthetic)
+		paths = append(paths, p)
 
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("odysrec: records directory: %w", err)
 	}
+	workers := runtime.GOMAXPROCS(0)
+	batch := make([]checked, verifyBatch)
+	for lo := 0; lo < len(paths); lo += verifyBatch {
+		part := paths[lo:min(lo+verifyBatch, len(paths))]
+		next := make(chan int)
+		var wg sync.WaitGroup
+		for range min(workers, len(part)) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range next {
+					batch[i] = verifyFile(root, part[i], o.AllowSynthetic)
+				}
+			}()
+		}
+		for i := range part {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+		for i := range part {
+			s.admit(batch[i])
+			batch[i] = checked{}
+		}
+	}
 
 	return nil
 }
 
-func (s *Set) readFile(root *os.Root, p string, allowSynthetic bool) {
+// verifyBatch is the number of record files verified at once.
+const verifyBatch = 512
+
+// checked is the outcome of verifying one record file on its own: a
+// record ready to admit (raw set), or a refusal (code set).
+type checked struct {
+	r        *record
+	raw      []byte
+	code     string
+	problems []string
+}
+
+// verifyFile runs every check of one file that does not depend on the
+// other records (strict JSON, schema, contract rules, seal, data state). It
+// touches no shared state, so readDir runs it on several files at once.
+func verifyFile(root *os.Root, p string, allowSynthetic bool) checked {
 	r := &record{file: p}
 	f, err := root.Open(p)
 	if err != nil {
-		s.refuse(r, CodeUnreadable, nil)
-		return
+		return refused(r, CodeUnreadable, nil)
 	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
 		f.Close()
-		s.refuse(r, CodeUnreadable, nil)
-		return
+		return refused(r, CodeUnreadable, nil)
 	}
 	if st.Size() > MaxRecordBytes {
 		f.Close()
-		s.refuse(r, CodeTooLarge, []string{fmt.Sprintf("%d bytes", st.Size())})
-		return
+		return refused(r, CodeTooLarge, []string{fmt.Sprintf("%d bytes", st.Size())})
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, MaxRecordBytes+1))
 	f.Close()
 	if err != nil || len(raw) > MaxRecordBytes {
-		s.refuse(r, CodeUnreadable, nil)
-		return
+		return refused(r, CodeUnreadable, nil)
 	}
 	r.fileSHA = sha256Hex(raw)
 	if _, err := Canonical(raw); err != nil {
@@ -285,47 +363,39 @@ func (s *Set) readFile(root *os.Root, p string, allowSynthetic bool) {
 		if errors.Is(err, ErrSealUnverifiable) {
 			code = CodeUnverifiedSeal
 		}
-		s.refuse(r, code, []string{strings.TrimPrefix(err.Error(), "odysrec: ")})
-		return
+		return refused(r, code, []string{strings.TrimPrefix(err.Error(), "odysrec: ")})
 	}
 	var h head
 	if err := json.Unmarshal(raw, &h); err != nil {
-		s.refuse(r, CodeNotStrictJSON, nil)
-		return
+		return refused(r, CodeNotStrictJSON, nil)
 	}
 	switch {
 	case len(h.TruthSeal) > 0 || len(h.SubjectSHA256) > 0 || strings.Contains(h.Schema, ".evaluation.") || strings.Contains(h.Schema, "truth"):
 		// evaluator-private: its content is never repeated
-		s.refuse(r, CodeEvaluatorRecord, nil)
-		return
+		return refused(r, CodeEvaluatorRecord, nil)
 	case h.SchemaVersion == BrainViewSchema:
 		r.contract = BrainViewSchema
-		s.refuse(r, CodeBrainViewNotIndex, []string{"a BrainView is served only through a replay index"})
-		return
+		return refused(r, CodeBrainViewNotIndex, []string{"a BrainView is served only through a replay index"})
 	}
 	known := false
 	for _, c := range Contracts {
 		known = known || c == h.Schema
 	}
 	if !known {
-		s.refuse(r, CodeUnknownSchema, nil)
-		return
+		return refused(r, CodeUnknownSchema, nil)
 	}
 	r.contract = h.Schema
 	problems, err := SchemaProblems(r.contract, raw)
 	if err != nil {
-		s.refuse(r, CodeSchemaInvalid, []string{err.Error()})
-		return
+		return refused(r, CodeSchemaInvalid, []string{err.Error()})
 	}
 	if len(problems) > 0 {
-		s.refuse(r, CodeSchemaInvalid, problems)
-		return
+		return refused(r, CodeSchemaInvalid, problems)
 	}
 	var sealed string
 	rules, typed, err := rulesOf(r.contract, raw)
 	if err != nil {
-		s.refuse(r, CodeSchemaInvalid, []string{"typed decode: " + err.Error()})
-		return
+		return refused(r, CodeSchemaInvalid, []string{"typed decode: " + err.Error()})
 	}
 	switch t := typed.(type) {
 	case *Features:
@@ -345,46 +415,95 @@ func (s *Set) readFile(root *os.Root, p string, allowSynthetic bool) {
 		r.id, r.claimed, sealed = t.SequenceID, t.DataState, t.Seal.ContentSHA256
 	}
 	if len(rules) > 0 {
-		s.refuse(r, CodeRulesFailed, rules)
-		return
+		return refused(r, CodeRulesFailed, rules)
 	}
 	content, err := ContentSHA256(raw)
 	switch {
 	case errors.Is(err, ErrSealUnverifiable):
-		s.refuse(r, CodeUnverifiedSeal, []string{strings.TrimPrefix(err.Error(), "odysrec: ")})
-		return
+		return refused(r, CodeUnverifiedSeal, []string{strings.TrimPrefix(err.Error(), "odysrec: ")})
 	case err != nil:
-		s.refuse(r, CodeNotStrictJSON, nil)
-		return
+		return refused(r, CodeNotStrictJSON, nil)
 	case content != sealed:
-		s.refuse(r, CodeSealMismatch, []string{"content_sha256 does not match the record (edited after sealing, or never sealed)"})
-		return
+		return refused(r, CodeSealMismatch, []string{"content_sha256 does not match the record (edited after sealing, or never sealed)"})
 	}
 	r.sha = content
 	switch r.claimed {
 	case providers.DataReplay:
 	case providers.DataSynthetic:
 		if !allowSynthetic {
-			s.refuse(r, CodeSyntheticRefused, []string{"start the server with --allow-synthetic to show SYNTHETIC records"})
-			return
+			return refused(r, CodeSyntheticRefused, []string{"start the server with --allow-synthetic to show SYNTHETIC records"})
 		}
 	default:
-		s.refuse(r, CodeStateReserved, []string{"only REPLAY and SYNTHETIC records can be served"})
+		return refused(r, CodeStateReserved, []string{"only REPLAY and SYNTHETIC records can be served"})
+	}
+	return checked{r: r, raw: raw}
+}
+
+func refused(r *record, code string, problems []string) checked {
+	return checked{r: r, code: code, problems: problems}
+}
+
+// admit adds a verified record to s unless it repeats a seal or an id; it
+// runs in file order, so the first of two duplicates is the one served.
+func (s *Set) admit(c checked) {
+	r, raw := c.r, c.raw
+	if c.code != "" {
+		s.refuse(r, c.code, c.problems)
 		return
 	}
 	if _, dup := s.bySeal[r.sha]; dup {
 		s.refuse(r, CodeDuplicate, nil)
 		return
 	}
-	for _, o := range s.records {
-		if o.contract == r.contract && o.id == r.id {
-			s.refuse(r, CodeDuplicateID, []string{"another verified record has id " + r.id})
-			return
-		}
+	idKey := r.contract + "\x00" + r.id
+	if _, dup := s.byID[idKey]; dup {
+		s.refuse(r, CodeDuplicateID, []string{"another verified record has id " + r.id})
+		return
 	}
-	r.raw = raw
+	// Features and scores are the bulk of a campaign (one per service,
+	// stream and window) and are served only through their typed fields; a
+	// decision that cites one as evidence re-reads it (rawOf), checked
+	// against the file sha256 verified here. Decisions, traces and
+	// sequences keep their bytes: their views serve them whole.
+	if r.contract != ContractFeatures && r.contract != ContractScore {
+		r.raw = raw
+	}
 	s.records = append(s.records, r)
 	s.bySeal[r.sha] = r
+	s.byID[idKey] = r
+}
+
+// resolveRecord resolves pointers in a verified record: from its bytes when
+// they were kept, else by reading its file again, which must still hash to
+// the file sha256 verified at load (otherwise every pointer is
+// SOURCE_INTEGRITY_FAILED and the set is marked as such).
+func (s *Set) resolveRecord(x *record, ptrs []string) map[string]Excerpt {
+	if x.raw != nil {
+		return ResolveBytes(x.raw, ptrs)
+	}
+	var out map[string]Excerpt
+	root, err := os.OpenRoot(s.recordsDir)
+	if err == nil {
+		var f *os.File
+		if f, err = root.Open(x.file); err == nil {
+			out = ResolveStream(io.LimitReader(f, MaxRecordBytes+1), x.fileSHA, ptrs)
+			f.Close()
+		}
+		root.Close()
+	}
+	if err != nil {
+		out = map[string]Excerpt{}
+		for _, p := range ptrs {
+			out[p] = Excerpt{Status: SourceIntegrityFailed}
+		}
+	}
+	for _, e := range out {
+		if e.Status == SourceIntegrityFailed {
+			s.integrityFailed = true
+		}
+	}
+
+	return out
 }
 
 // bind derives every record's data state from its hash links, in data-flow
@@ -558,7 +677,7 @@ func (s *Set) buildDecisions() {
 			if v := s.views[sha]; v != nil {
 				resolved[sha], kinds[sha], states[sha] = viewExcerpts[sha], BrainViewSchema, v.ref.DataState
 			} else if x := s.bySeal[sha]; x != nil {
-				resolved[sha], kinds[sha], states[sha] = ResolveBytes(x.raw, ptrs), x.contract, weakest(x.state, x.state, x.sourceState)
+				resolved[sha], kinds[sha], states[sha] = s.resolveRecord(x, ptrs), x.contract, weakest(x.state, x.state, x.sourceState)
 			}
 		}
 		view.Evidence = []providers.EvidenceLink{}
