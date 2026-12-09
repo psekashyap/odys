@@ -32,6 +32,10 @@ spec:
           - deployments/scale
           - statefulsets/scale
           - replicasets/scale
+          - deployments/status
+          - statefulsets/status
+          - daemonsets/status
+          - replicasets/status
         scope: Namespaced
       - apiGroups: [""]
         apiVersions: ["*"]

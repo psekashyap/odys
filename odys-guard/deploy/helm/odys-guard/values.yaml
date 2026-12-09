@@ -162,7 +162,17 @@ admission:
   matchEvictions: false
   # More resources to match, as admissionregistration resourceRules (scope Namespaced is forced).
   extraResources: []
-  # Your exemptions, added to the built-in list: GitOps controllers, CI deployers, operators, break-glass.
+  # Break-glass (SECURITY.md section 6.2). This one group is always exempt from guard-workloads,
+  # guard-namespaces and guard-nodes, so that the policies can never lock administrators out: a
+  # request made as a member of it passes them even under [Deny]. An administrator joins it for one
+  # command, by impersonation, which the API server audit log records:
+  #   kubectl --as=<your user> --as-group=system:masters --as-group=guard.odys.dev:break-glass ...
+  # It can be renamed, not removed. Whoever may impersonate this group, or holds a credential that
+  # carries it, is outside the three policies: keep that to cluster administrators. guard-stop is not
+  # affected (it matches only Guard's own ServiceAccount).
+  breakGlass:
+    group: "guard.odys.dev:break-glass"
+  # Your exemptions, added to the built-in list: GitOps controllers, CI deployers, operators.
   exempt:
     users: []
     groups: []

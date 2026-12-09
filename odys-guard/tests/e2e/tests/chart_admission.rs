@@ -455,3 +455,67 @@ fn server_config_reports_guard_stop_apart_from_the_other_policies() {
         (json!([]), json!(false))
     );
 }
+
+/// The break-glass group (SECURITY.md section 6.2): one documented group is exempt from the three
+/// policies that constrain other identities, whatever the values say, so that an administrator can
+/// always reach a protected namespace, a protected Namespace object and the nodes while the policies
+/// deny. It is not an exemption from guard-stop, which matches only Guard's own ServiceAccount.
+const BREAK_GLASS: &str = "guard.odys.dev:break-glass";
+
+#[test]
+fn the_break_glass_group_is_exempt_from_every_policy_that_constrains_others() {
+    let Some(docs) = render(&["admission.nodes.enabled=true"]) else {
+        return;
+    };
+    for short in ["guard-workloads", "guard-namespaces", "guard-nodes"] {
+        let c = condition(policy(&docs, short));
+        assert!(
+            c.contains("request.userInfo.groups.exists(g, g in [") && c.contains(BREAK_GLASS),
+            "{short} does not exempt the break-glass group: {c}"
+        );
+    }
+    // STOP still holds for Guard's own identity, whatever groups a request names.
+    let stop = condition(policy(&docs, "guard-stop"));
+    assert!(!stop.contains(BREAK_GLASS), "{stop}");
+    assert!(!stop.contains("groups"), "{stop}");
+}
+
+#[test]
+fn the_break_glass_group_cannot_be_removed_and_stays_beside_the_operators_list() {
+    // With the operator's own exemptions, it is still there.
+    let Some(docs) = render(&[
+        "admission.nodes.enabled=true",
+        "admission.exempt.groups={ci:deployers}",
+        "admission.exempt.users={system:serviceaccount:argocd:argocd-application-controller}",
+    ]) else {
+        return;
+    };
+    for short in ["guard-workloads", "guard-namespaces", "guard-nodes"] {
+        let c = condition(policy(&docs, short));
+        assert!(
+            c.contains(BREAK_GLASS) && c.contains("ci:deployers"),
+            "{short}: {c}"
+        );
+    }
+    // It can be renamed, never emptied, and never set to a group that holds everybody.
+    let docs = render(&["admission.breakGlass.group=acme:sre-break-glass"]).expect("helm");
+    let c = condition(policy(&docs, "guard-workloads"));
+    assert!(
+        c.contains("acme:sre-break-glass") && !c.contains(BREAK_GLASS),
+        "{c}"
+    );
+    // (The values schema refuses the empty name; the template refuses a removed key.)
+    let err = render_err(&["admission.breakGlass.group="]).expect("helm");
+    assert!(err.contains("breakGlass/group"), "{err}");
+    let err = render_err(&["admission.breakGlass=null"]).expect("helm");
+    assert!(err.contains("admission.breakGlass.group"), "{err}");
+    for broad in [
+        "system:authenticated",
+        "system:unauthenticated",
+        "system:serviceaccounts",
+        "system:nodes",
+    ] {
+        let err = render_err(&[&format!("admission.breakGlass.group={broad}")]).expect("helm");
+        assert!(err.contains("admission.breakGlass.group"), "{broad}: {err}");
+    }
+}

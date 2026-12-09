@@ -35,7 +35,10 @@ spec:
         !(request.userInfo.username in [
           "system:serviceaccount:kube-system:namespace-controller",
           "system:kube-controller-manager"
-        ])
+        ]) &&
+        !(has(request.userInfo.groups) && request.userInfo.groups.exists(g, g in [
+          "guard.odys.dev:break-glass"
+        ]))
   variables:
     # The stored namespace carries the label with the value "true".
     - name: protected

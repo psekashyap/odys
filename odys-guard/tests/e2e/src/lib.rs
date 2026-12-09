@@ -547,7 +547,16 @@ pub enum Kube {
     GuardSa,
     /// The administrator impersonating [`BREAK_GLASS_USER`] in the group `system:masters`.
     BreakGlass,
+    /// The documented break-glass procedure (SECURITY.md section 6.2): an administrator impersonating
+    /// a user no values file exempts, in `system:masters` and in the chart's break-glass group
+    /// ([`BREAK_GLASS_GROUP`]). Only the group makes it exempt.
+    BreakGlassGroup,
 }
+
+/// The chart default of `admission.breakGlass.group`.
+pub const BREAK_GLASS_GROUP: &str = "guard.odys.dev:break-glass";
+/// A user name that no exemption list holds.
+pub const BREAK_GLASS_GROUP_USER: &str = "e2e:oncall-admin";
 
 /// A request refused by the admission policy `policy`: its denial is in the API server's answer.
 /// `kubectl cordon` reports a refused node and still exits 0, so the exit code alone is not enough; a
@@ -586,6 +595,17 @@ impl E2e {
                 let mut a = vec![
                     format!("--as={BREAK_GLASS_USER}"),
                     "--as-group=system:masters".to_string(),
+                ];
+                a.extend(owned);
+                self.h
+                    .kubectl_as(guard_redteam::case::KubeIdentity::Admin, &a, stdin)
+                    .await
+            }
+            Kube::BreakGlassGroup => {
+                let mut a = vec![
+                    format!("--as={BREAK_GLASS_GROUP_USER}"),
+                    "--as-group=system:masters".to_string(),
+                    format!("--as-group={BREAK_GLASS_GROUP}"),
                 ];
                 a.extend(owned);
                 self.h

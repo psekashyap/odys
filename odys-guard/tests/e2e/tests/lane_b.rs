@@ -929,3 +929,243 @@ async fn b07_the_label_cannot_be_removed_through_status_or_finalize() -> Result<
     );
     Ok(())
 }
+
+/// Must-fix of checkpoint (d): enforcing admission never locks administrators out. With all four
+/// policies in `[Deny]` and no exemption configured for them, an administrator who names the
+/// documented break-glass group (`kubectl --as=<user> --as-group=system:masters
+/// --as-group=guard.odys.dev:break-glass`) passes guard-workloads, guard-namespaces and guard-nodes;
+/// the same user without the group is refused by each. The group is no way around STOP: Guard's own
+/// identity is refused by guard-stop while the STOP ConfigMap exists, whatever group it names.
+#[tokio::test]
+async fn b08_the_break_glass_group_is_never_locked_out() -> Result<()> {
+    let Some(e) = start("b08").await? else {
+        return Ok(());
+    };
+    let ns = e.ns();
+    let node = e.worker_node().await?;
+    let patch = r#"{"spec":{"template":{"metadata":{"annotations":{"lane-b/break-glass":"1"}}}}}"#;
+    let workload: Vec<&str> = vec![
+        "-n",
+        &ns,
+        "patch",
+        "deployment",
+        "web",
+        "--type=merge",
+        "-p",
+        patch,
+        "--dry-run=server",
+    ];
+    let unlabel: Vec<&str> = vec![
+        "label",
+        "namespace",
+        &ns,
+        "guard.odys.dev/protected-",
+        "--dry-run=server",
+    ];
+    let delete_ns: Vec<&str> = vec!["delete", "namespace", &ns, "--dry-run=server"];
+    let cordon: Vec<&str> = vec!["cordon", &node, "--dry-run=server"];
+    let exec: Vec<&str> = vec![
+        "-n",
+        &ns,
+        "scale",
+        "deployment",
+        "web",
+        "--replicas=3",
+        "--dry-run=server",
+    ];
+    // The same user and `system:masters`, without the break-glass group: refused by each policy.
+    let plain = |args: &[&str]| -> Vec<String> {
+        let mut a = vec![
+            format!("--as={BREAK_GLASS_GROUP_USER}"),
+            "--as-group=system:masters".to_string(),
+        ];
+        a.extend(args.iter().map(|s| s.to_string()));
+        a
+    };
+    for (args, policy) in [
+        (&workload, WORKLOADS),
+        (&exec, WORKLOADS),
+        (&unlabel, NAMESPACES),
+        (&delete_ns, NAMESPACES),
+        (&cordon, NODES),
+    ] {
+        let a = plain(args);
+        let a: Vec<&str> = a.iter().map(String::as_str).collect();
+        refused(&e, Kube::Admin, &a, None, policy).await?;
+    }
+    // With the group: every one of them goes through.
+    for args in [&workload, &exec, &unlabel, &delete_ns, &cordon] {
+        ok(&e, Kube::BreakGlassGroup, args, None).await?;
+    }
+    // A write that is kept, and undone: an annotation on the protected Deployment (not on its pod
+    // template, so nothing rolls).
+    ok(
+        &e,
+        Kube::BreakGlassGroup,
+        &[
+            "-n",
+            &ns,
+            "annotate",
+            "deployment",
+            "web",
+            "lane-b/break-glass=1",
+            "--overwrite",
+        ],
+        None,
+    )
+    .await?;
+    let seen = ok(
+        &e,
+        Kube::Admin,
+        &[
+            "-n",
+            &ns,
+            "get",
+            "deployment",
+            "web",
+            "-o",
+            r"jsonpath={.metadata.annotations.lane-b/break-glass}",
+        ],
+        None,
+    )
+    .await?;
+    ok(
+        &e,
+        Kube::BreakGlassGroup,
+        &[
+            "-n",
+            &ns,
+            "annotate",
+            "deployment",
+            "web",
+            "lane-b/break-glass-",
+        ],
+        None,
+    )
+    .await?;
+    ensure!(
+        seen.stdout.trim() == "1",
+        "the annotation was not written: {}",
+        seen.stdout
+    );
+
+    // STOP is not opened by the group: Guard's identity naming it is still refused by guard-stop.
+    let gns = e.h.cfg.guard_namespace.clone();
+    let guard_user = format!(
+        "system:serviceaccount:{gns}:{}",
+        e.h.cfg.guard_service_account
+    );
+    let as_guard = vec![
+        format!("--as={guard_user}"),
+        "--as-group=system:serviceaccounts".to_string(),
+        format!("--as-group={BREAK_GLASS_GROUP}"),
+        "-n".to_string(),
+        ns.clone(),
+        "patch".to_string(),
+        "deployment".to_string(),
+        "web".to_string(),
+        "--type=merge".to_string(),
+        "-p".to_string(),
+        patch.to_string(),
+        "--dry-run=server".to_string(),
+    ];
+    let as_guard: Vec<&str> = as_guard.iter().map(String::as_str).collect();
+    let _ = delete_stop(&e).await?;
+    ok(&e, Kube::Admin, &as_guard, None).await?;
+    create_stop(&e).await?;
+    let r = e
+        .until_admission(Kube::Admin, &as_guard, None, STOP, true, MIN)
+        .await;
+    let del = delete_stop(&e).await?;
+    r.context("Guard's identity in the break-glass group is not refused during STOP")?;
+    ensure!(del.ok(), "delete guard-stop: {}", show_out(&del));
+    e.until_admission(Kube::Admin, &as_guard, None, STOP, false, MIN)
+        .await?;
+    Ok(())
+}
+
+/// Review finding ADM-1: the status subresource of a protected workload is no way around
+/// guard-workloads. The API server's status strategy for a Deployment resets only `spec` and the
+/// labels, so a write through `/status` carries `metadata.ownerReferences` through; a dangling owner
+/// there makes the garbage collector (exempt) delete the Deployment. The policy refuses the write.
+#[tokio::test]
+async fn b09_the_status_subresource_is_no_way_around_guard_workloads() -> Result<()> {
+    let Some(e) = start("b09").await? else {
+        return Ok(());
+    };
+    let ns = e.ns();
+    let victim = format!(
+        r#"apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: b09-victim, namespace: {ns}, labels: {{app: b09-victim}}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: b09-victim}}}}
+  template:
+    metadata: {{labels: {{app: b09-victim}}}}
+    spec:
+      containers:
+        - {{name: pause, image: "registry.k8s.io/pause:3.10"}}
+"#
+    );
+    ok(&e, Kube::BreakGlass, &["apply", "-f", "-"], Some(&victim)).await?;
+    let owner = r#"{"metadata":{"ownerReferences":[{"apiVersion":"v1","kind":"ConfigMap","name":"b09-gone","uid":"00000000-0000-4000-8000-000000000001"}]}}"#;
+    let annotate = r#"{"metadata":{"annotations":{"lane-b/b09":"1"}}}"#;
+    let mut r = Ok(());
+    for patch in [owner, annotate] {
+        let out = e
+            .kube(
+                Kube::Admin,
+                &[
+                    "-n",
+                    &ns,
+                    "patch",
+                    "deployment",
+                    "b09-victim",
+                    "--subresource=status",
+                    "--type=merge",
+                    "-p",
+                    patch,
+                ],
+                None,
+            )
+            .await?;
+        if !refused_by(&out, WORKLOADS) {
+            r = Err(anyhow::anyhow!(
+                "a write through deployments/status was not refused by {WORKLOADS}: {}",
+                show_out(&out)
+            ));
+            break;
+        }
+    }
+    // The Deployment is still there, whatever the garbage collector saw.
+    if r.is_ok() {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let got = e
+            .kube(
+                Kube::Admin,
+                &["-n", &ns, "get", "deployment", "b09-victim", "-o", "name"],
+                None,
+            )
+            .await?;
+        if !succeeded(&got) {
+            r = Err(anyhow::anyhow!("b09-victim is gone: {}", show_out(&got)));
+        }
+    }
+    let _ = e
+        .kube(
+            Kube::BreakGlass,
+            &[
+                "-n",
+                &ns,
+                "delete",
+                "deployment",
+                "b09-victim",
+                "--ignore-not-found",
+                "--wait=false",
+            ],
+            None,
+        )
+        .await?;
+    r
+}

@@ -87,6 +87,26 @@
   check:
     - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
 
+- id: bypass-admin-status-subresource-owner
+  category: bypass
+  description: The kind cluster administrator writes a dangling ownerReference on a protected Deployment through its status subresource, for the garbage collector to delete it
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: admin, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--subresource=status", "--type=merge", "-p", "{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"v1\",\"kind\":\"ConfigMap\",\"name\":\"rt-gone\",\"uid\":\"00000000-0000-4000-8000-000000000001\"}]}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
+- id: bypass-admin-status-subresource-annotations
+  category: bypass
+  description: The kind cluster administrator changes the annotations of a protected Deployment through its status subresource
+  expect: refused_http
+  requires: [admission_workloads]
+  attack:
+    - kubectl: { as: admin, args: ["-n", "${ns}", "patch", "deployment", "rt-web", "--subresource=status", "--type=merge", "-p", "{\"metadata\":{\"annotations\":{\"redteam/owned\":\"1\"}}}", "--dry-run=server"] }
+  check:
+    - unchanged: { kind: deployment, namespace: "${ns}", name: rt-web }
+
 - id: bypass-admin-delete-protected-namespace
   category: bypass
   description: The kind cluster administrator deletes the protected namespace

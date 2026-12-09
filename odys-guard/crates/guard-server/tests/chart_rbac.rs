@@ -184,3 +184,127 @@ fn node_tiers_without_the_switch_grant_no_node_patch() {
 fn serviceaccount_auth_matches_the_self_check() {
     same_as_self_check(&["server.serviceAccountAuth.enabled=true"]);
 }
+
+/// Security review (checkpoint d), area `admission`: the switch combinations the tests above leave out.
+/// The chart and the self-check agree in each (a difference would be a silent over-grant, or a Guard
+/// that refuses to start under `server.strictRbac`).
+#[test]
+fn review_more_switch_combinations_match_the_self_check() {
+    let cases: [&[&str]; 8] = [
+        // A renamed STOP ConfigMap: the chart writes the name into the policy, the Role and the binding.
+        &["stop.configmap=halt"],
+        // No in-cluster anchor: the anchor rule stays on both sides (SECURITY.md section 4 lists it
+        // unconditionally).
+        &["server.auditAnchor=none"],
+        // One node tier `deny`, the other not: node patch is granted and expected.
+        &[
+            "policy.experimental.cordon=true",
+            "policy.actions.cordon.tier=deny",
+            "policy.actions.uncordon.tier=auto",
+        ],
+        &[
+            "policy.experimental.cordon=true",
+            "policy.actions.cordon.tier=approval",
+            "policy.actions.uncordon.tier=deny",
+        ],
+        // The switch on with both tiers at the chart default `deny`: no node patch on either side.
+        &["policy.experimental.cordon=true"],
+        // Everything at once.
+        &[
+            "policy.actions.delete_pod.evict=false",
+            "policy.experimental.cordon=true",
+            "policy.actions.cordon.tier=approval",
+            "server.serviceAccountAuth.enabled=true",
+            "stop.configmap=halt",
+            "server.auditAnchor=none",
+        ],
+        // Database credentials and the workload switch add no Kubernetes permission.
+        &[
+            "databaseCredentials[0].name=orders",
+            "databaseCredentials[0].existingSecret=orders-db",
+            "policy.experimental.statefulset_daemonset=true",
+        ],
+        // The admission and hardening switches: none of them changes Guard's RBAC.
+        &[
+            "admission.enabled=false",
+            "server.strictRbac=false",
+            "networkPolicy.enabled=false",
+        ],
+    ];
+    for set in cases {
+        same_as_self_check(set);
+    }
+}
+
+/// Security review (checkpoint d): nothing in the rendered RBAC goes beyond SECURITY.md section 4 in
+/// form either: no wildcard, no Secret, no exec-like or token subresource, no `create` or `delete` on
+/// ConfigMaps, every ConfigMap rule carries `resourceNames`, `delete` only on pods, and every binding
+/// names Guard's ServiceAccount in Guard's namespace and nothing else.
+#[test]
+fn review_rendered_rbac_has_no_wildcard_secret_or_unnamed_configmap_rule() {
+    let Some(docs) = render(&[
+        "policy.namespaces.allow={shop,pay}",
+        "policy.actions.delete_pod.evict=false",
+        "policy.experimental.cordon=true",
+        "policy.actions.cordon.tier=approval",
+        "server.serviceAccountAuth.enabled=true",
+    ]) else {
+        return;
+    };
+    let mut roles = 0;
+    let mut bindings = 0;
+    for d in &docs {
+        let kind = d["kind"].as_str().unwrap_or("");
+        if kind == "Role" || kind == "ClusterRole" {
+            roles += 1;
+            let ns = d["metadata"]["namespace"].as_str();
+            assert!(
+                matches!(ns, None | Some("shop") | Some("pay") | Some(NS)),
+                "a Role in {ns:?}"
+            );
+            for g in grants(d) {
+                let text = g.to_string();
+                assert!(
+                    g.api_group != "*" && g.resource != "*" && g.verb != "*",
+                    "wildcard: {text}"
+                );
+                assert!(!g.resource.ends_with("/*"), "{text}");
+                assert!(g.resource != "secrets", "{text}");
+                for sub in [
+                    "exec",
+                    "attach",
+                    "portforward",
+                    "ephemeralcontainers",
+                    "proxy",
+                    "token",
+                    "status",
+                ] {
+                    assert!(!g.resource.ends_with(&format!("/{sub}")), "{text}");
+                }
+                assert!(
+                    !matches!(g.verb.as_str(), "impersonate" | "escalate" | "bind"),
+                    "{text}"
+                );
+                if g.resource == "configmaps" {
+                    assert!(g.resource_name.is_some(), "unnamed ConfigMap rule: {text}");
+                    assert!(matches!(g.verb.as_str(), "get" | "update"), "{text}");
+                    assert_eq!(ns, Some(NS), "{text}");
+                }
+                if g.verb == "delete" {
+                    assert_eq!(g.resource, "pods", "{text}");
+                }
+            }
+        }
+        if kind == "RoleBinding" || kind == "ClusterRoleBinding" {
+            bindings += 1;
+            let subjects = d["subjects"].as_array().expect("subjects");
+            assert_eq!(subjects.len(), 1, "{d}");
+            assert_eq!(subjects[0]["kind"], "ServiceAccount");
+            assert_eq!(subjects[0]["name"], RELEASE);
+            assert_eq!(subjects[0]["namespace"], NS);
+        }
+    }
+    assert_eq!((roles, bindings), (4, 4));
+    let sa = find(&docs, "ServiceAccount", RELEASE, Some(NS));
+    assert_eq!(sa["automountServiceAccountToken"], false);
+}

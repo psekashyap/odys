@@ -31,6 +31,8 @@ guard-stop always denies: while the STOP ConfigMap exists the API server refuses
 WARNING: admission.stop.enabled is false: STOP is held only inside Guard, not at the API server.
 {{- end }}
 Protect a namespace:  kubectl label namespace <name> guard.odys.dev/protected=true
+Break-glass (an administrator, past guard-workloads, guard-namespaces and guard-nodes; never past STOP):
+  kubectl --as=<your user> --as-group=system:masters --as-group={{ include "odys-guard.breakGlassGroup" . }} ...
 {{- else }}
 
 WARNING: admission.enabled is false: nothing stops a leaked credential from bypassing Guard.

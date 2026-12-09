@@ -182,6 +182,12 @@
         "matchExec": { "type": "boolean" },
         "matchEvictions": { "type": "boolean" },
         "extraResources": { "type": "array", "items": { "type": "object" } },
+        "breakGlass": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["group"],
+          "properties": { "group": { "type": "string", "minLength": 1 } }
+        },
         "exempt": {
           "type": "object",
           "additionalProperties": false,

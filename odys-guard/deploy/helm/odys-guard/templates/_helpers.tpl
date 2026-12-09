@@ -137,7 +137,24 @@ Node patch is needed only when cordon or uncordon can run: `experimental.cordon`
 {{/*
 Admission policies (DESIGN.md section 12.5, SECURITY.md section 6.2).
 
-odys-guard.admissionGroups: the operator's exempt groups, validated, as a JSON list. A group that holds far
+odys-guard.breakGlassGroup: the one group that guard-workloads, guard-namespaces and guard-nodes always
+exempt, so that they can never lock administrators out (SECURITY.md section 6.2). It can be renamed and
+never removed: an empty name, or a group every caller or every kubelet is in, is refused.
+*/}}
+{{- define "odys-guard.breakGlassGroup" -}}
+{{- $g := dig "breakGlass" "group" "" .Values.admission | toString | trim -}}
+{{- if not $g -}}
+{{- fail "admission.breakGlass.group must not be empty: the break-glass group is what keeps the admission policies from locking administrators out" -}}
+{{- end -}}
+{{- if has $g (list "system:authenticated" "system:unauthenticated" "system:serviceaccounts" "system:nodes") -}}
+{{- fail (printf "admission.breakGlass.group: %q holds far more than administrators; name a group of its own" $g) -}}
+{{- end -}}
+{{- $g -}}
+{{- end -}}
+
+{{/*
+odys-guard.admissionGroups: the exempt groups of every policy that constrains other identities, as a JSON
+list: the break-glass group first, always, then the operator's own, validated. A group that holds far
 more than one identity is refused for every policy.
 */}}
 {{- define "odys-guard.admissionGroups" -}}
@@ -147,7 +164,7 @@ more than one identity is refused for every policy.
 {{- fail (printf "admission.exempt.groups: %q would exempt far more than one identity; name the identities instead" $g) -}}
 {{- end -}}
 {{- end -}}
-{{- toJson $groups -}}
+{{- toJson (concat (list (include "odys-guard.breakGlassGroup" .)) $groups | uniq) -}}
 {{- end -}}
 
 {{/*
@@ -177,7 +194,10 @@ odys-guard.workloadRules: the resource rules of guard-workloads, which guard-sto
 with `root` (the chart context), `evictions` (match CREATE on pods/eviction) and `extra` (append
 admission.extraResources). guard-stop passes extra false: it has no namespace selector, and an extra
 resource such as ConfigMaps or Events would stop Guard's anchor writes and Events during STOP.
-Subresources are listed by name: "*" does not match them.
+Subresources are listed by name: "*" does not match them. The status subresources are listed because a
+write through them carries metadata (ownerReferences, finalizers, annotations) through: a dangling
+owner written there makes the garbage collector delete the workload. Their regular writers are the four
+workload controllers, which are exempt.
 */}}
 {{- define "odys-guard.workloadRules" -}}
 {{- $v := .root.Values.admission -}}
@@ -192,6 +212,10 @@ Subresources are listed by name: "*" does not match them.
     - deployments/scale
     - statefulsets/scale
     - replicasets/scale
+    - deployments/status
+    - statefulsets/status
+    - daemonsets/status
+    - replicasets/status
   scope: Namespaced
 - apiGroups: [""]
   apiVersions: ["*"]

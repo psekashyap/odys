@@ -33,7 +33,8 @@ spec:
           "system:serviceaccount:kube-system:node-controller"
         ]) &&
         !(has(request.userInfo.groups) && request.userInfo.groups.exists(g, g in [
-          "system:nodes"
+          "system:nodes",
+          "guard.odys.dev:break-glass"
         ]))
   variables:
     # spec.unschedulable, false when absent.
