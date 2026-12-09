@@ -25,6 +25,18 @@ first_revision() {
     die "deployment ${d}: no ReplicaSet after 90 s"
   done
 }
+# The workloads that crash-loop only until restarted: Guard's restart sets the template's restartedAt
+# annotation, which reaches the container through the downward API. A restart in a previous run leaves
+# them healthy, and `kubectl apply` keeps an annotation it did not set, so on a used cluster they are
+# deleted here and applied again below: every run starts with them crash-looping. As the exempt
+# break-glass user (fixtures/helm-values.yaml), since a previous install's policies may still enforce.
+if kc get namespace guard-e2e >/dev/null 2>&1; then
+  kc -n guard-e2e --as=e2e:breakglass --as-group=system:masters delete \
+    statefulset/db-fixable daemonset/agent-fixable deployment/e-fixable deployment/e-relapse \
+    --ignore-not-found --cascade=foreground --wait=true --timeout=180s >/dev/null
+  kc --as=e2e:breakglass --as-group=system:masters apply \
+    -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
+fi
 if ! kc get namespace guard-e2e >/dev/null 2>&1; then
   kc apply -f "${E2E_DIR}/fixtures/workloads.yaml" >/dev/null
   kc apply -f "${E2E_DIR}/fixtures/workloads-lane-c.yaml" >/dev/null
@@ -36,9 +48,10 @@ fi
 # workloads changed (e-gone deleted, replica counts moved, crash switches on). The apply recreates
 # what is missing, resets the replica counts and the e-switches ConfigMap; e-roll then gets its
 # second revision again.
-kc apply -f "${E2E_DIR}/fixtures/workloads-lane-e.yaml" >/dev/null
+kc --as=e2e:breakglass --as-group=system:masters apply \
+  -f "${E2E_DIR}/fixtures/workloads-lane-e.yaml" >/dev/null
 first_revision e-roll
-kc -n guard-e2e set env deployment/e-roll REVISION=2 >/dev/null
+kc -n guard-e2e --as=e2e:breakglass --as-group=system:masters set env deployment/e-roll REVISION=2 >/dev/null
 for d in web twice scaler rt-web rt-twice; do
   kc -n guard-e2e rollout status "deployment/${d}" --timeout=180s >/dev/null
 done

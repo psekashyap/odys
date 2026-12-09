@@ -37,7 +37,9 @@ async fn restart_runs(e: &E2e, kind: &str, kubectl_kind: &str, name: &str) -> Re
     );
     let desired = at("/outcome/before/desired");
     ensure!(
-        desired.as_i64().unwrap_or(0) >= 1 && at("/outcome/before/ready") == json!(0),
+        // Every pod crash-looping. Not `ready == 0`: a container that exits at once is Ready for a
+        // moment after each start, which a snapshot can catch while the back-off is still short.
+        desired.as_i64().unwrap_or(0) >= 1 && at("/outcome/before/crashlooping") == desired,
         "before snapshot: {done}"
     );
     ensure!(
