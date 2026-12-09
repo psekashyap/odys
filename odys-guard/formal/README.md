@@ -36,13 +36,25 @@ with a mutant, and the configuration that showed it is one that must pass.
 ## How to run
 
 `check.sh` needs bash, java, python3 and coreutils, and the path of `tla2tools.jar` in `TLA2TOOLS_JAR`.
-The jar is not in the repository.
+The jar is not in the repository. CI (the job `tlc` of `.github/workflows/ci.yml`) runs `check.sh`
+with no argument on every push, with `tla2tools.jar` of the TLA+ tools release v1.7.4 (TLC Version 2.19
+of 08 August 2024) on Java 21, and checks the jar against this SHA-256 before it runs:
 
 ```
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh            # about 4 minutes
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --medium   # the medium configuration alone, 8 to 12 minutes
-TLA2TOOLS_JAR=/path/to/tla2tools.jar odys-guard/formal/check.sh --only stop cooldown-target
-odys-guard/formal/check.sh --trace                                         # traceability alone, no TLC
+https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+```
+
+The jar of the rolling `v1.8.0` pre-release is rebuilt from nightly builds, so no digest of it stays
+valid; it works as well. TLC 2.19 writes no trace-exploration spec unless asked and does not know
+`-noGenerateSpecTE`; later builds write one by default. `check.sh` passes that flag only when the
+jar's `-h` lists it.
+
+```
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh            # about 4 minutes
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh --medium   # the medium configuration alone, 8 to 12 minutes
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/check.sh --only stop cooldown-target
+formal/check.sh --trace                                         # traceability alone, no TLC
 ```
 
 In order, `check.sh`:
@@ -80,6 +92,10 @@ four cores, two workers. SHA-256 of the `tla2tools.jar` used:
 ```
 28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b
 ```
+
+With TLC 2.19 (release v1.7.4, the jar CI uses; OpenJDK 21.0.13) every configuration below but `Medium`,
+which was not run with it, gives the same numbers of states generated, distinct states and depth, and
+each of the 42 mutants violates the same invariant.
 
 ## What is modelled
 
