@@ -258,15 +258,20 @@ pub fn redact_value(v: &mut Value) -> bool {
             let mut changed = false;
             if map.keys().any(|k| redact_str(k).1) {
                 let old = std::mem::take(map);
+                // The next suffix to try for each clashing name: the search goes on from where the
+                // last one ended, so many names that redact to one marker cost one pass, not one
+                // pass each.
+                let mut next: std::collections::HashMap<String, usize> =
+                    std::collections::HashMap::new();
                 for (k, item) in old {
                     let (mut name, hit) = redact_str(&k);
                     changed |= hit;
                     if map.contains_key(&name) {
                         let base = name.clone();
-                        let mut n = 2;
+                        let n = next.entry(base.clone()).or_insert(2);
                         while map.contains_key(&name) {
                             name = format!("{base}#{n}");
-                            n += 1;
+                            *n += 1;
                         }
                     }
                     map.insert(name, item);

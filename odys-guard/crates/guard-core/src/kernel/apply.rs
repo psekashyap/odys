@@ -401,6 +401,15 @@ fn apply_action(st: &mut State, r: &Record, void: bool) -> Result<(), ApplyError
             if e.step == Step::Closed {
                 return Ok(());
             }
+            // Once a confirmed `execution_started` is written, only the execution's own result
+            // closes the action: a closing decision must not drop the hold on a target whose
+            // mutation is on the wire. (A void start sent nothing; start-up closes it this way.)
+            if closes.is_some()
+                && e.step == Step::Executing
+                && e.execution.as_ref().is_some_and(|x| x.confirmed)
+            {
+                return Ok(());
+            }
             if d.stage == "submit" {
                 e.decision = Some(decision);
                 e.mode = mode;

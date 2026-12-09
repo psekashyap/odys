@@ -159,10 +159,12 @@ impl Kernel {
                 Received::Conflict
             };
         }
-        // The hash covers the full redacted params; the record keeps at most 1 KiB of an unknown one.
-        let params = match req.action {
-            ActionSel::Unknown { .. } => cap_unknown_params(params),
-            ActionSel::Known { .. } => params,
+        // The hash covers the full redacted params; the record keeps at most 1 KiB of the params of
+        // an unknown action and of params that failed validation. Valid params of a known action are
+        // small by construction.
+        let params = match (&req.action, &req.params) {
+            (ActionSel::Known { .. }, Ok(_)) => params,
+            _ => cap_unknown_params(params),
         };
         let principal = req.principal.to_string();
         if let Some(e) = self.state.actions.values().find(|e| {
@@ -1313,6 +1315,13 @@ impl Kernel {
                                 format!("{principal} may not read {ns}"),
                             ));
                         }
+                    } else if requester.is_some_and(|r| !r.namespaces.is_all()) {
+                        // A cluster-scoped target (a Node): only a requester with every namespace
+                        // in scope, as for cordon and uncordon (POLICY.md section 5).
+                        out.push(reason(
+                            C::RequesterNotPermitted,
+                            format!("{principal} may not read cluster-scoped objects"),
+                        ));
                     }
                 }
                 TargetSel::UnsupportedKind { kind, .. } => out.push(reason(

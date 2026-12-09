@@ -11,6 +11,9 @@ use std::sync::LazyLock;
 const MAX_PARAMS: usize = 16;
 /// Kubernetes replica counts are `int32`.
 const MAX_REPLICAS: i64 = i32::MAX as i64;
+/// The longest grace period a `delete_pod` may ask for: one hour. The value comes from the agent and
+/// the action is tier auto by default; without a ceiling a pod could be left `Terminating` for years.
+const MAX_GRACE_PERIOD_SECONDS: i64 = 3600;
 
 /// `^[A-Za-z_][A-Za-z0-9_$.-]{0,62}$`, the `database` and `user` identifier of section 6.
 static DB_IDENT: LazyLock<Option<regex::Regex>> =
@@ -37,8 +40,18 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The pointer of a member of `params`. The name is the agent's: a long one is cut, so that a
+    /// problem stays small whatever the request holds.
     fn path(key: &str) -> String {
-        child("/params", key)
+        const MAX_NAME_BYTES: usize = 64;
+        if key.len() <= MAX_NAME_BYTES {
+            return child("/params", key);
+        }
+        let mut cut = MAX_NAME_BYTES;
+        while !key.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        child("/params", &format!("{}...", &key[..cut]))
     }
 
     fn problem(&mut self, key: &str, text: impl Into<String>) {
@@ -125,8 +138,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Refuse every key no reader asked for, then return the problems.
+    /// Refuse every key no reader asked for, then return the problems. With more than
+    /// [`MAX_PARAMS`] members the one problem that says so stands for all of them: the list of
+    /// problems is recorded and kept, so it must not grow with the request.
     fn finish(mut self) -> Vec<FieldProblem> {
+        if self.map.len() > MAX_PARAMS {
+            return self.problems;
+        }
         for k in self.map.keys() {
             if !self.known.contains(&k.as_str()) {
                 self.problems
@@ -155,12 +173,11 @@ pub(crate) fn validate(
         ActionName::Rollback => r
             .int("to_revision", 1, i64::MAX)
             .map(|to_revision| Params::Rollback { to_revision }),
-        ActionName::DeletePod => {
-            r.int("grace_period_seconds", 1, i64::MAX)
-                .map(|grace_period_seconds| Params::DeletePod {
-                    grace_period_seconds,
-                })
-        }
+        ActionName::DeletePod => r
+            .int("grace_period_seconds", 1, MAX_GRACE_PERIOD_SECONDS)
+            .map(|grace_period_seconds| Params::DeletePod {
+                grace_period_seconds,
+            }),
         ActionName::TerminateDbConnections => {
             let database = r.ident("database");
             let user = r.ident("user");
