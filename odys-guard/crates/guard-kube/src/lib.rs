@@ -50,6 +50,9 @@ pub struct SelfCheckReport {
     /// Differences between the rules Guard holds and what the chart should have granted.
     pub unexpected: Vec<String>,
     pub missing: Vec<String>,
+    /// What the check could not establish, which does not make it fail: a rules review answered
+    /// `incomplete`, so that a webhook authorizer's extra grants cannot be listed (ADM-8).
+    pub warnings: Vec<String>,
 }
 
 impl SelfCheckReport {

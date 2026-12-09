@@ -896,12 +896,27 @@ impl KubeCluster {
         namespace: Option<&str>,
         q: &selfcheck::Never,
     ) -> Result<bool, Failure> {
+        self.access_review_of(&selfcheck::AccessQuestion {
+            namespace: namespace.map(String::from),
+            group: q.group.to_string(),
+            resource: q.resource.to_string(),
+            subresource: q.subresource.to_string(),
+            verb: q.verb.to_string(),
+            name: None,
+        })
+        .await
+    }
+
+    async fn access_review_of(&self, q: &selfcheck::AccessQuestion) -> Result<bool, Failure> {
         let mut attrs = json!({"group": q.group, "resource": q.resource, "verb": q.verb});
         if !q.subresource.is_empty() {
             attrs["subresource"] = json!(q.subresource);
         }
-        if let Some(ns) = namespace {
+        if let Some(ns) = &q.namespace {
             attrs["namespace"] = json!(ns);
+        }
+        if let Some(name) = &q.name {
+            attrs["name"] = json!(name);
         }
         let body = json!({
             "apiVersion": "authorization.k8s.io/v1",
@@ -1025,12 +1040,15 @@ impl KubeCluster {
 
         let mut namespaces = vec![guard_namespace.to_string()];
         namespaces.extend(allowed.iter().cloned());
-        for ns in namespaces {
-            match self.rules_review(&ns).await {
+        for ns in &namespaces {
+            match self.rules_review(ns).await {
                 Ok((rules, wild, incomplete)) => {
-                    let (u, m) = selfcheck::compare(&spec, &ns, &rules, wild, incomplete);
+                    let (u, m) = selfcheck::compare(&spec, ns, &rules, wild, incomplete);
                     report.unexpected.extend(u);
                     report.missing.extend(m);
+                    if incomplete {
+                        report.warnings.push(selfcheck::incomplete_warning(ns));
+                    }
                 }
                 Err(f) => report.unexpected.push(format!(
                     "could not review the rules in {ns}: {}",
@@ -1038,6 +1056,38 @@ impl KubeCluster {
                 )),
             }
         }
+
+        // Every grant Guard needs, confirmed with an access review (ADM-8). A rules review that an
+        // authorizer cannot complete (a webhook) does not list what that authorizer grants, while an
+        // access review goes through every authorizer. Asked on every cluster, so that a complete
+        // review and the authorizers' answers must agree too.
+        let questions: Vec<_> = selfcheck::confirmations(&spec, &namespaces)
+            .into_iter()
+            .map(|(ns, g)| selfcheck::AccessQuestion::of(ns.as_deref(), &g))
+            .collect();
+        let answers: Vec<_> = futures::stream::iter(questions)
+            .map(|q| async move {
+                let r = self.access_review_of(&q).await;
+                (q, r)
+            })
+            .buffer_unordered(16)
+            .collect()
+            .await;
+        let mut denied = Vec::new();
+        let mut failed = Vec::new();
+        for (q, r) in answers {
+            match r {
+                Ok(true) => {}
+                Ok(false) => denied.push(format!(
+                    "{q}: an access review denies it, so Guard does not hold it"
+                )),
+                Err(f) => failed.push(format!("could not confirm {q}: {}", f.describe())),
+            }
+        }
+        denied.sort();
+        failed.sort();
+        report.missing.extend(denied);
+        report.unexpected.extend(failed);
         report
     }
 }

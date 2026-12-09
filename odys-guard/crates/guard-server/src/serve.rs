@@ -114,6 +114,9 @@ pub async fn run(cfg: ServerConfig, opts: ServeOptions) -> Result<(), String> {
     kube.expected_rbac = expected_rbac(&cfg, &policy, &allowed);
     let kube = Arc::new(kube);
     let report = kube.self_check(&cfg.guard_namespace, &allowed).await;
+    for w in &report.warnings {
+        tracing::warn!(warning = %w, "self-check");
+    }
     if !report.is_clean() {
         for f in &report.forbidden_allowed {
             tracing::error!(permission = %f, "self-check: Guard holds a permission it must never have");

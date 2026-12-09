@@ -174,7 +174,7 @@ allowed namespaces. Guard can therefore read the STOP ConfigMap and can neither 
 and it can overwrite its anchor but not delete it.
 
 **Start-up self-check.** Guard does not take the chart's word for this. At start-up it asks the API
-server about its own identity in two ways:
+server about its own identity in three ways:
 
 - cluster-wide SelfSubjectAccessReviews for the things Guard must never be able to do: get or list
   Secrets, create pods, create or get on `pods/exec`, `pods/attach` or `pods/portforward` (before
@@ -183,7 +183,16 @@ server about its own identity in two ways:
   `admissionregistration.k8s.io`;
 - a SelfSubjectRulesReview in Guard's own namespace and in each allowed namespace, compared with what
   the chart should have granted there. With `actions.delete_pod.evict: false` the expected rules
-  include exactly the extra `delete` on `pods`.
+  include exactly the extra `delete` on `pods`;
+- a SelfSubjectAccessReview for every grant Guard needs (the ClusterRole's cluster-wide, each Role's in
+  its namespace), each of which must be allowed.
+
+An authorizer that cannot list its rules, a webhook authorizer in particular (managed control planes
+often have one), makes every rules review answer `incomplete`. Such a review is still compared, and a
+listed rule beyond the chart's still counts; nothing is reported missing from it, because the access
+reviews, which every authorizer answers, decide that. Guard then logs a warning: permissions granted by
+a webhook authorizer cannot be enumerated, so an extra grant there is not detected (the never-list,
+asked with access reviews, is still checked through it).
 
 Anything beyond the expected rules is a loud warning, and with `--strict-rbac` it is a configuration
 error: Guard exits non-zero at start, visibly, and serves nothing. That is not recovery mode, which is

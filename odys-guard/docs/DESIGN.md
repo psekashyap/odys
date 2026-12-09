@@ -975,13 +975,17 @@ Other rules:
   object or a message string. For `terminate_db_connections` there is no server-side dry run: Guard
   runs its selection query, reports in `detail` how many backends it would terminate, and terminates
   nothing.
-- At start-up Guard checks its own permissions in two ways. It asks, cluster-wide, with
+- At start-up Guard checks its own permissions in three ways. It asks, cluster-wide, with
   SelfSubjectAccessReviews, about the things it must never be able to do: get or list Secrets, create
   pods, create or get `pods/exec`, `pods/attach` or `pods/portforward` (before Kubernetes 1.35 a
   WebSocket upgrade is authorised as `get`), update `pods/ephemeralcontainers`,
   create `serviceaccounts/token`, impersonate, write RBAC objects, write `admissionregistration.k8s.io`.
   And it runs a SelfSubjectRulesReview in its own namespace and in each allowed namespace, and compares
-  the answer with what the chart should have granted (section 12.5). Any difference is a loud warning,
+  the answer with what the chart should have granted (section 12.5). And it confirms every grant it
+  needs with a SelfSubjectAccessReview. A rules review answered `incomplete` (a webhook authorizer) is
+  still compared, extra listed rules still count, and the access reviews decide what is held; Guard
+  warns that a webhook authorizer's extra grants cannot be enumerated (SECURITY.md section 4). Any
+  difference is a loud warning,
   and with `--strict-rbac` Guard exits non-zero at start instead: a configuration error, not recovery
   mode (section 7). The stated limit: a RoleBinding
   that grants Guard something in a namespace that is not on the allow-list is not detected, because
