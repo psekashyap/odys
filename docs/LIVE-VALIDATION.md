@@ -534,3 +534,41 @@ its run's world block, its recorded regime and its seed. All 14 regenerate the s
 
 On an 8-vCPU host (e2-standard-8) the host gate refuses all 14 before the floor is reached. A balloon excursion like the
 recorded 29.0 GiB would take MemAvailable below the 4 GiB guard floor with any of these worlds.
+
+## Pre-release pre-flight A, 2026-12-10 (16 vCPU / 62 GiB host; build dacea235, HEAD f30cb7d1)
+
+**The check, once.** `./odys check --profile export` (4 jobs, 294 s): 15 items, **9 PASS, 6 FAIL**, verdict NOT GREEN. It ran
+in a shell with `odys.env` sourced, and tracked files were edited while it ran (the `--world` work below). Triage, each by
+its own test files afterwards:
+
+- `factory-contracts` (test_local_env) and `operator-commands` (test_odys_productization): pass in a clean environment;
+  they failed on the operator's `ODYS_GOMOD` and `PATH` from `odys.env`. The `ODYS_GOMOD` case is fixed: the test no
+  longer reads the operator's variable (`f30cb7d1`).
+- `mission-control-api`: 33 skipped tests, 32 declared. The new odysrec memory measurement skipped by default; it now
+  builds only with `-tags odysmeasure` (`f30cb7d1`).
+- `self-observability` (22 approval-required verdicts, 21 expected) and `scientific-replay`
+  (test_the_steps_are_the_post_seal_steps_of_odys_run): fail at 5aa02c25 as well, so they predate this session. Not fixed.
+- `arena-go`: TestEveryGeneratedWorldMaterializesOnA32VCPUHost. Some small_dense and medium_mixed worlds request more than
+  their profile request envelopes (for example 14.56 GiB against 14.0). No arena code changed in this session. Not fixed;
+  the envelopes need re-deriving.
+
+**Two recorded live episodes** (mode auto; Mission Control footage and terminal casts in `~/odys-v1-out/demo/raw/`, shot list
+`SHOTLIST.md`). Row 34's world was pinned with the new `odys run S --world CAMPAIGN_ID:KEY`. Its seed is the stream's own
+derivation, it was judged under the whole rule, and it had never been consumed. Its target here is svc-005, where the
+2026-12-09 dry run (another cluster's capacity block) found svc-001.
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 33 | pod-crash (F01) | 1270216388843148368 (1 refused) | VALID_EPISODE | yes (-1 s) | CORRECT -> CORRECT | 42 decisions (NOT_GOVERNED 29, ALLOWED 13); executed: escalate PENDING_MEASUREMENT | LOW, none | RECOVERED in 15.0s after escalate (EXCLUDED_EXPERIMENT_CLEANUP, credited False) | PARTIAL / live NOT_CREDITED | PASS | 6/6 streams scored (7146 windows scored, 606 abstained) | template (LLM 0/4 accepted: the advice word 'kill' copied from the evidence, an ungrounded timestamp) | 100 checks, 0 breaching; min MemAvailable 55.93 GiB; max ingress 0.44 rps |  |
+| 34 | object-store-latency (F09) | 635065151719899861 (0 refused) | VALID_EPISODE | yes (18 s) | CORRECT -> CORRECT | 39 decisions (NOT_GOVERNED 22, ALLOWED 17); executed: escalate PENDING_MEASUREMENT | LOW, none | NOT_RECOVERED after escalate (NOT_APPLICABLE_NOT_RECOVERED, credited False) | PARTIAL / live NOT_CREDITED | PASS | 6/6 streams scored (7182 windows scored, 570 abstained) | LLM 4/13 accepted, 9 template | 96 checks, 0 breaching; min MemAvailable 55.64 GiB; max ingress 0.48 rps |  |
+
+- Both actions were LOW escalations executed automatically (AUTO_RECOVER, connector journal #186 and #192).
+- Neither recovery is credited to the Brain:
+  - Row 33: Kubernetes replaced the crashed pod, recovered in 15 s and excluded as experiment cleanup.
+  - Row 34: an escalation does not restore a slowed object store, so it is NOT_RECOVERED.
+- No HIGH action was proposed, so neither episode shows an approval waiting for or given by a person.
+- Mission Control shows detection, root cause, the action and its tier, the governance verdict and the execution live. It does
+  not show the evaluator's credit verdict: the live operations panel always says "the Brain is not credited", and Replay
+  shows decisions as SHADOW. The verdict is shown in the terminal casts.
+- Row 33's first live recording did not centre the episode's own rows. `a-pod-crash-records.webm` shows them, recorded
+  afterwards from the sealed live records.
