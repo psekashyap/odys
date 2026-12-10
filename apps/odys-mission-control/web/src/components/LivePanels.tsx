@@ -261,7 +261,7 @@ export function DecisionTimeline({ scope, ep }: { scope: string; ep: string }) {
   return (
     <Panel
       title="Decision timeline"
-      subtitle="Each stage as its record states it: the Brain's decisions, governance's verdicts, the approvals store and the connector. Verified is the operational recovery measurement, not the evaluator's verdict."
+      subtitle="Each stage as its record states it: the Brain's decisions, governance's verdicts, the approvals store and the connector. Verified: the operational recovery measurement when one exists, else when 5xx stopped in the live views after the execution (Brain-safe); never the evaluator's verdict, which comes after the seal."
       env={lq.data}
       testId="live-decision-timeline"
     >
