@@ -154,7 +154,7 @@ export function approvalToken(): string | null {
   return tok && APPROVAL_TOKEN.test(tok) ? tok : null
 }
 
-/** Unlock decisions in this tab: keeps a pasted session token (from `./odys ui token`) in this tab's session only, as
+/** Unlock decisions in this tab: keeps a pasted approve/deny session token (from `./odys ui token --approve`) in this tab's session only, as
  * the printed URL would. False when it is not a well-formed token. The server still checks it on every decision. */
 export function setApprovalToken(tok: string): boolean {
   const t = tok.trim()

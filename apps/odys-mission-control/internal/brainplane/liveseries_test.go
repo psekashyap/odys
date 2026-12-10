@@ -43,6 +43,9 @@ func TestLiveSeriesTrailingRatesP95BandsAndDeps(t *testing.T) {
 	if v.P95MS[2] == nil || math.Abs(*v.P95MS[2]-280) > 0.1 {
 		t.Fatalf("p95 %v", deref(v.P95MS))
 	}
+	if s.TotalErrStep[0] != nil || *s.TotalErrStep[2] != 0.2 || *s.TotalErrStep[3] != 0 {
+		t.Fatalf("5xx per step %v", deref(s.TotalErrStep))
+	}
 	if len(s.ErrorBands) != 1 || s.ErrorBands[0].FromS != 60 || s.ErrorBands[0].ToS != 90 {
 		t.Fatalf("5xx bands %+v", s.ErrorBands)
 	}

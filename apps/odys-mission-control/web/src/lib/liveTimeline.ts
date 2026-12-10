@@ -60,7 +60,14 @@ const LABELS: Record<StageKey, string> = {
 
 const at = (o: Obs) => o.timing?.finished_at ?? null
 
-export function decisionTimeline(observations: Obs[], episode: string, decided: Decided[], ops: Op[]): Stage[] {
+// The live views' own series (Brain-safe): when 5xx stopped after the execution and stayed at 0.
+export interface SeriesLite {
+  window_start: string
+  t_s: number[]
+  total_err_step: (number | null)[]
+}
+
+export function decisionTimeline(observations: Obs[], episode: string, decided: Decided[], ops: Op[], series?: SeriesLite | null): Stage[] {
   const obs = observations.filter((o) => o.episode_ref === episode && o.status === 'OK').sort((a, b) => a.seq - b.seq)
   const st = (key: StageKey, state: Stage['state'], when: string | null, detail: string, seq: number | null = null): Stage => ({
     key,
@@ -74,7 +81,8 @@ export function decisionTimeline(observations: Obs[], episode: string, decided: 
   const g = (o: Obs) => (o.governance ?? {}) as Gov
   const out: Stage[] = []
 
-  const det = obs.find((o) => b(o).incident_id)
+  // an incident id the Brain opened (a `noinc-` id is its record of no incident)
+  const det = obs.find((o) => b(o).incident_id && !String(b(o).incident_id).startsWith('noinc'))
   out.push(det ? st('detected', 'REACHED', b(det).decided_at ?? null, `incident ${b(det).incident_id} opened by the Brain`, det.seq) : st('detected', 'PENDING', null, 'no incident yet'))
 
   const prop = obs.find((o) => b(o).outcome === 'RECOMMEND' && b(o).selected_action_id)
@@ -86,14 +94,15 @@ export function decisionTimeline(observations: Obs[], episode: string, decided: 
   else {
     const gg = g(gov)
     const rules = (gg.refusals ?? []).map((r) => r.rule)
+    const held = rules.includes('EFFECT_OBSERVED')
+    const needsHuman = rules.includes('APPROVAL_REQUIRED') || !!gg.approval_request
+    const other = rules.filter((r) => r !== 'EFFECT_OBSERVED' && r !== 'APPROVAL_REQUIRED')
     const why =
       gg.result === 'ALLOWED'
         ? 'allowed'
-        : rules.length && rules.every((r) => r === 'EFFECT_OBSERVED')
-          ? 'held: waiting to confirm the effect'
-          : gg.approval_request
-            ? 'HIGH: approval requested'
-            : `refused (${rules.join(', ') || gg.disposition})`
+        : other.length
+          ? `refused (${other.join(', ')})`
+          : [held ? 'held: waiting to confirm the effect' : '', needsHuman ? 'HIGH: needs a human' : ''].filter(Boolean).join('; ') || `refused (${gg.disposition ?? ''})`
     out.push(st('governance', 'REACHED', at(gov), `${why} · ${gg.action?.kind ?? ''} ${gg.tier ?? ''}`.trim(), gov.seq))
   }
 
@@ -122,14 +131,34 @@ export function decisionTimeline(observations: Obs[], episode: string, decided: 
   )
 
   const op = exec ? ops.find((o) => o.observation.episode_ref === episode && o.outcome.state === 'MEASURED') : undefined
+  const cleared = exec && !op && series ? clearedAfter(series, at(exec)) : null
   out.push(
     !op
-      ? st('verified', 'PENDING', null, exec ? 'recovery not measured yet' : '-')
+      ? cleared
+        ? st('verified', 'REACHED', cleared.at, `5xx stopped in the live views ${cleared.after_s} s after the execution and stayed at 0 for ${cleared.held_s} s (Brain-safe observation; the evaluator scores recovery after the seal)`)
+        : st('verified', 'PENDING', null, exec ? 'watching the live views for the 5xx to stop' : '-')
       : op.outcome.outcome === 'RECOVERED'
         ? st('verified', 'REACHED', null, `recovered${op.outcome.recovery_s !== null ? ` in ${op.outcome.recovery_s} s` : ''} (operational measurement, not the evaluator)`, op.seq)
         : st('verified', 'FAILED', null, `${(op.outcome.outcome ?? 'not recovered').toLowerCase().replace(/_/g, ' ')}`, op.seq),
   )
   return out
+}
+
+// clearedAfter: the end of the last sample step with 5xx, if it is at or after the execution and the views have stayed at
+// zero 5xx for at least 60 s since.
+export function clearedAfter(series: SeriesLite, execAt: string | null): { at: string; after_s: number; held_s: number } | null {
+  if (!execAt) return null
+  const t0 = Date.parse(series.window_start)
+  const ex = (Date.parse(execAt) - t0) / 1000
+  let last = -1
+  series.total_err_step.forEach((v, i) => {
+    if (v !== null && v > 0) last = i
+  })
+  if (last < 0) return null
+  const end = series.t_s[series.t_s.length - 1] ?? 0
+  const stop = series.t_s[last] ?? 0
+  if (stop < ex - 60 || end - stop < 60) return null
+  return { at: new Date(t0 + stop * 1000).toISOString().replace('.000Z', 'Z'), after_s: Math.max(0, Math.round(stop - ex)), held_s: Math.round(end - stop) }
 }
 
 // The hypotheses x windows matrix of the Brain's thoughts: the rows are the hypotheses ranked as the newest window left
@@ -143,7 +172,16 @@ export interface ThoughtWindow {
 const RANK: Record<string, number> = { LEADING: 0, SUPPORTED: 1, UNRESOLVED: 2, REFUTED: 3 }
 
 export function thoughtMatrix(windows: ThoughtWindow[], maxRows = 6, maxCols = 14) {
-  const cols = windows.filter((w) => w.hypotheses.length > 0).slice(-maxCols)
+  // consecutive windows that thought the same (outcome, every hypothesis's status and posterior to 2 places) are one
+  // column, labelled with their first and last window
+  const sig = (w: ThoughtWindow) => `${w.outcome}|${[...w.hypotheses].sort((a, b) => a.hypothesis_id.localeCompare(b.hypothesis_id)).map((h) => `${h.hypothesis_id}:${h.status}:${h.posterior.toFixed(2)}`).join(',')}`
+  const runs: (ThoughtWindow & { to: number })[] = []
+  for (const w of windows.filter((x) => x.hypotheses.length > 0)) {
+    const prev = runs[runs.length - 1]
+    if (prev && sig(prev) === sig(w)) prev.to = w.seq
+    else runs.push({ ...w, to: w.seq })
+  }
+  const cols = runs.slice(-maxCols)
   const last = cols[cols.length - 1]
   const rows = [...(last?.hypotheses ?? [])]
     .sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) || b.posterior - a.posterior || a.hypothesis_id.localeCompare(b.hypothesis_id))
@@ -160,5 +198,5 @@ export function thoughtMatrix(windows: ThoughtWindow[], maxRows = 6, maxCols = 1
         return x ? { posterior: x.posterior, status: x.status } : null
       }),
     }))
-  return { cols: cols.map((w) => ({ seq: w.seq, outcome: w.outcome, decided_at: w.decided_at })), rows }
+  return { cols: cols.map((w) => ({ seq: w.seq, to: w.to, outcome: w.outcome, decided_at: w.decided_at })), rows }
 }

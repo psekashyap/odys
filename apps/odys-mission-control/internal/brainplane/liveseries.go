@@ -71,20 +71,22 @@ type LiveSeriesBand struct {
 
 // LiveSeries is the episode so far, from the newest live view.
 type LiveSeries struct {
-	EpisodeID      string              `json:"episode_id"`
-	View           string              `json:"view"`
-	ViewSHA256     string              `json:"view_sha256"`
-	WindowStart    string              `json:"window_start"`
-	WindowEnd      string              `json:"window_end"`
-	TrailingS      float64             `json:"trailing_s"`
-	TS             []float64           `json:"t_s"`
-	Services       []LiveSeriesService `json:"services"`
-	TotalRPS       []*float64          `json:"total_rps"`
-	TotalErrRPS    []*float64          `json:"total_err_rps"`
-	ErrorBands     []LiveSeriesBand    `json:"error_bands"`
-	TracesStatus   string              `json:"traces_status"`
-	CallGraphKnown bool                `json:"call_graph_known"`
-	Definitions    []string            `json:"definitions"`
+	EpisodeID   string              `json:"episode_id"`
+	View        string              `json:"view"`
+	ViewSHA256  string              `json:"view_sha256"`
+	WindowStart string              `json:"window_start"`
+	WindowEnd   string              `json:"window_end"`
+	TrailingS   float64             `json:"trailing_s"`
+	TS          []float64           `json:"t_s"`
+	Services    []LiveSeriesService `json:"services"`
+	TotalRPS    []*float64          `json:"total_rps"`
+	TotalErrRPS []*float64          `json:"total_err_rps"`
+	// TotalErrStep: 5xx per second over each sample step alone (no trailing window), for when 5xx stopped
+	TotalErrStep   []*float64       `json:"total_err_step"`
+	ErrorBands     []LiveSeriesBand `json:"error_bands"`
+	TracesStatus   string           `json:"traces_status"`
+	CallGraphKnown bool             `json:"call_graph_known"`
+	Definitions    []string         `json:"definitions"`
 }
 
 type seriesView struct {
@@ -184,7 +186,7 @@ func BuildLiveSeries(path, episode string) (LiveSeries, error) {
 	out := LiveSeries{EpisodeID: episode, View: filepath.Base(path), ViewSHA256: hex.EncodeToString(h.Sum(nil)),
 		WindowStart: v.Window.Start.UTC().Format(time.RFC3339), WindowEnd: v.Window.End.UTC().Format(time.RFC3339),
 		TrailingS: liveSeriesTrailingS, TS: []float64{}, Services: []LiveSeriesService{}, TotalRPS: []*float64{},
-		TotalErrRPS: []*float64{}, ErrorBands: []LiveSeriesBand{}, TracesStatus: "MISSING", Definitions: liveSeriesDefinitions}
+		TotalErrRPS: []*float64{}, TotalErrStep: []*float64{}, ErrorBands: []LiveSeriesBand{}, TracesStatus: "MISSING", Definitions: liveSeriesDefinitions}
 	if c, ok := v.Completeness["traces"]; ok && c.Status != "" {
 		out.TracesStatus = c.Status
 	}
@@ -259,6 +261,7 @@ func BuildLiveSeries(path, episode string) (LiveSeries, error) {
 	}
 	totR := make([]float64, len(ts))
 	totE := make([]float64, len(ts))
+	stepE := make([]float64, len(ts))
 	for _, n := range names {
 		s := LiveSeriesService{Service: n, RPS: make([]*float64, len(ts)), ErrRPS: make([]*float64, len(ts)), P95MS: make([]*float64, len(ts)), Deps: []LiveSeriesDep{}}
 		// the bucket bounds of this service, ascending, +Inf last
@@ -284,6 +287,9 @@ func BuildLiveSeries(path, episode string) (LiveSeries, error) {
 			s.RPS[i], s.ErrRPS[i] = fp(r/secs), fp(e/secs)
 			totR[i] += r / secs
 			totE[i] += e / secs
+			if i > 0 {
+				stepE[i] += sum(errs[n], ts[i-1], ts[i]) / ts[i].Sub(ts[i-1]).Seconds()
+			}
 			les, counts := make([]float64, len(bs)), make([]float64, len(bs))
 			for j, x := range bs {
 				les[j], counts[j] = x.le, sum(x.sets, from, ts[i])
@@ -334,10 +340,12 @@ func BuildLiveSeries(path, episode string) (LiveSeries, error) {
 		if i == 0 {
 			out.TotalRPS = append(out.TotalRPS, nil)
 			out.TotalErrRPS = append(out.TotalErrRPS, nil)
+			out.TotalErrStep = append(out.TotalErrStep, nil)
 			continue
 		}
 		out.TotalRPS = append(out.TotalRPS, fp(totR[i]))
 		out.TotalErrRPS = append(out.TotalErrRPS, fp(totE[i]))
+		out.TotalErrStep = append(out.TotalErrStep, fp(stepE[i]))
 		if totE[i] > 0 {
 			if !in {
 				out.ErrorBands = append(out.ErrorBands, LiveSeriesBand{FromS: out.TS[i], ToS: out.TS[i]})

@@ -53,7 +53,8 @@ export function Approvals({ scope, episode }: { scope: string; episode?: string 
   const set = (() => {
     if (!all || !episode) return all
     const pending = all.pending.filter((p) => p.episode === episode)
-    return { ...all, pending, decided: all.decided.filter((d) => d.summary.includes(`arena-${episode}`)), no_requests_yet: all.no_requests_yet || pending.length === 0 }
+    const decided = all.decided.filter((d) => d.summary.includes(`arena-${episode}`))
+    return { ...all, pending, decided, no_requests_yet: all.no_requests_yet || (pending.length === 0 && decided.length === 0) }
   })()
   return (
     <Panel
@@ -668,8 +669,8 @@ export function UnlockDecisions({ onUnlocked }: { onUnlocked: () => void }) {
           <div className="modal unlock-modal" role="dialog" aria-modal="true" aria-labelledby="unlock-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
             <h2 id="unlock-title">Unlock decisions in this tab</h2>
             <p>
-              Paste the session token that <code>./odys ui token</code> prints on the host. It is kept for this browser tab only (closing the tab forgets it) and is
-              checked by the server on every decision.
+              Paste the approve/deny session token that <code>./odys ui token --approve</code> prints on the host (not the evaluator token of{' '}
+              <code>./odys ui token</code>). It is kept for this browser tab only (closing the tab forgets it) and is checked by the server on every decision.
             </p>
             <p className="dim">
               Over an SSH tunnel, forward the same port to the same address (<code>ssh -L 8740:127.0.0.1:8740 …</code>) and open <code>http://127.0.0.1:8740</code>: the

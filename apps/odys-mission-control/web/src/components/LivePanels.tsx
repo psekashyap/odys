@@ -26,6 +26,7 @@ export interface LiveSeries {
   }[]
   total_rps: (number | null)[]
   total_err_rps: (number | null)[]
+  total_err_step: (number | null)[]
   error_bands: { from_s: number; to_s: number }[]
   traces_status: string
   call_graph_known: boolean
@@ -192,7 +193,7 @@ export function BrainThoughts({ scope, ep, onPick }: { scope: string; ep: string
   return (
     <Panel
       title="Brain thoughts over time"
-      subtitle="Each column is one live window's sealed decision; each row a hypothesis, ranked as the newest window left them. Cell: the posterior; ★ the leading hypothesis of that window. Right: prior → posterior now."
+      subtitle="Each column is a live window's sealed decision (consecutive windows that thought the same are one column); each row a hypothesis, ranked as the newest window left them. Cell: the posterior; ★ the leading hypothesis of that window. Right: prior → posterior now."
       env={q.data}
       testId="live-thoughts"
     >
@@ -206,8 +207,8 @@ export function BrainThoughts({ scope, ep, onPick }: { scope: string; ep: string
             <tr>
               <th>Hypothesis</th>
               {m.cols.map((c) => (
-                <th key={c.seq} className={`th-win pickable outcome-${c.outcome.toLowerCase()}`} title={`${c.outcome} · decided ${c.decided_at}`} onClick={onPick ? () => onPick(c.seq) : undefined}>
-                  {c.seq}
+                <th key={c.seq} className={`th-win pickable outcome-${c.outcome.toLowerCase()}`} title={`${c.outcome} · windows ${c.seq}${c.to !== c.seq ? `–${c.to}` : ''} · first decided ${c.decided_at}`} onClick={onPick ? () => onPick(c.seq) : undefined}>
+                  {c.to !== c.seq ? `${c.seq}–${c.to}` : c.seq}
                   <div className="dim">{c.outcome === 'RECOMMEND' ? 'rec' : c.outcome === 'NO_ACTION_NEEDED' ? 'none' : c.outcome === 'INSUFFICIENT_EVIDENCE' ? 'insuf' : c.outcome.slice(0, 5).toLowerCase()}</div>
                 </th>
               ))}
@@ -250,12 +251,13 @@ export function DecisionTimeline({ scope, ep }: { scope: string; ep: string }) {
   const lq = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
   const oq = useLiveRecords<Schemas['ODYSLiveOperationSet']>(scope, LIVE_OPS_ROUTE)
   const aq = useApprovals(scope)
+  const sq = useLiveSeries(scope, ep)
   const stages = useMemo(() => {
     const obs = data(lq.data as { data?: Schemas['ODYSLiveSet'] })?.observations
     const ops = (data(oq.data as { data?: Schemas['ODYSLiveOperationSet'] })?.operations ?? []) as unknown as Op[]
     const decided = (data(aq.data as { data?: Schemas['ODYSApprovalSet'] })?.decided ?? []) as unknown as Decided[]
-    return obs ? decisionTimeline(obs as never, ep, decided, ops) : null
-  }, [lq.data, oq.data, aq.data, ep])
+    return obs ? decisionTimeline(obs as never, ep, decided, ops, data(sq.data as { data?: LiveSeries }) ?? null) : null
+  }, [lq.data, oq.data, aq.data, sq.data, ep])
   return (
     <Panel
       title="Decision timeline"

@@ -4,6 +4,7 @@
 #   scripts/demo-replay.sh up <run-dir>   stage the verified-record inputs of an integrated run, start both servers
 #   scripts/demo-replay.sh synthetic      the same views over the labelled SYNTHETIC revision-2 test records
 #   scripts/demo-replay.sh token          mint an evaluator session token (paste it at the evaluator, default http://127.0.0.2:8741)
+#   scripts/demo-replay.sh approve-token  print the Brain server's approve/deny session token (paste it at "Unlock decisions")
 #   scripts/demo-replay.sh down           stop both servers
 #   scripts/demo-replay.sh clean          stop both servers, keep a copy of their logs, remove the runtime state (key)
 #   scripts/demo-replay.sh stage <run-dir> <out-dir>   staging only (no server)
@@ -245,6 +246,7 @@ case "${1:-}" in
     up_with "$td/records/synthetic-incident" "$td/governance/synthetic-incident" "" "$td/science/synthetic-incident" \
       "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../factory/tests/fixtures/brainview_episodes/PROVENANCE.json}" ;;
   token) "$here/scripts/dev.sh" token ;;
+  approve-token) "$here/scripts/dev.sh" approve-token ;;
   down) "$here/scripts/dev.sh" down ;;
   clean)
     "$here/scripts/dev.sh" down

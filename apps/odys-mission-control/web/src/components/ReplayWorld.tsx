@@ -158,8 +158,10 @@ export function Graph({
 }) {
   const shown = useMemo(() => {
     const linked = new Set(w.edges.flatMap((e) => [e.from, e.to]))
-    return w.services.filter((s) => linked.has(s.service) || (s.application && s.requests > 0))
-  }, [w])
+    // live: every application service stays on the grid (an idle one shows its pods), so the picture does not shrink
+    // when traffic stops reaching part of the world
+    return w.services.filter((s) => linked.has(s.service) || (s.application && (live || s.requests > 0)))
+  }, [w, live])
   const placed = useMemo(
     () =>
       w.edges.length === 0

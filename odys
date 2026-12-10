@@ -91,7 +91,7 @@
 #   odys approvals-root [--approvals DIR]
 #                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
 #                                  e.g. for odys-brain-server --approvals
-#   odys ui [up [<post-seal dir>] [--cluster I] | synthetic | token | down | clean]
+#   odys ui [up [<post-seal dir>] [--cluster I] | synthetic | token [--approve] | down | clean]
 #                                  Mission Control, loopback only. Bare `odys ui` and `odys ui up` open the latest local
 #                                  campaign's post-seal output (ODYS_POST_SEAL_ROOT/<id>); with none yet, bare `odys ui`
 #                                  shows the labelled synthetic records (`odys ui synthetic`). The Brain view serves the
@@ -583,10 +583,15 @@ case "$cmd" in
       synthetic)
         [ "$#" -eq 1 ] || die "ui synthetic takes no argument"
         held bash "$script" synthetic ;;
-      token | down | clean)
+      token)
+        # --approve: the Brain server's approve/deny session token (for "Unlock decisions"), not the evaluator's
+        if [ "$#" -eq 2 ] && [ "$2" = --approve ]; then exec "${CLEAN[@]}" bash "$script" approve-token; fi
+        [ "$#" -eq 1 ] || die "ui token takes no argument but --approve"
+        exec "${CLEAN[@]}" bash "$script" token ;;
+      down | clean)
         [ "$#" -eq 1 ] || die "ui $sub takes no argument"
         exec "${CLEAN[@]}" bash "$script" "$sub" ;;
-      *) die "ui needs one of: up [<post-seal dir>], synthetic, token, down, clean" ;;
+      *) die "ui needs one of: up [<post-seal dir>], synthetic, token [--approve], down, clean" ;;
     esac ;;
   models)
     [ "${1:-}" = parity ] || die "models needs: parity agreement | reference | shadow-check"

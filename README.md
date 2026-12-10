@@ -226,7 +226,9 @@ Mission Control is a web interface over two servers on separate loopback origins
 the models were allowed to see, the other serves the evaluator's records and requires a session token
 (`./odys ui token`). `./odys demo` serves synthetic records; `./odys ui up [<post-seal dir>]` serves the records of a
 campaign, including its incident reports. Its only writes are approve and deny of a waiting HIGH action, which need
-the per-session token in the URL that `./odys ui up` prints. Every response carries one data-state label (`SYNTHETIC`, `REPLAY`, `SHADOW`,
+the per-session token in the URL that `./odys ui up` prints. A tab opened without it, for example over an SSH tunnel
+(`ssh -L 8740:127.0.0.1:8740 …`, then http://127.0.0.1:8740), offers "Unlock decisions": paste the token that
+`./odys ui token --approve` prints; the tab keeps it until it is closed. Every response carries one data-state label (`SYNTHETIC`, `REPLAY`, `SHADOW`,
 `LIVE_NOT_VERIFIED`, `UNAVAILABLE` or `NOT_IMPLEMENTED`), and the interface never upgrades it.
 [apps/odys-mission-control/README.md](apps/odys-mission-control/README.md) describes the servers.
 

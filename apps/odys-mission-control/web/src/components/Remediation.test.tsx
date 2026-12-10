@@ -146,7 +146,7 @@ describe('pending approvals', () => {
     const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: true }) } })
     wrap(<Approvals scope="brain" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Unlock decisions' }))
-    expect(screen.getByRole('dialog').textContent).toContain('./odys ui token')
+    expect(screen.getByRole('dialog').textContent).toContain('./odys ui token --approve')
     fireEvent.change(screen.getByTestId('unlock-token'), { target: { value: 'not-a-token' } })
     fireEvent.click(screen.getByTestId('unlock-submit'))
     expect(screen.getByRole('alert').textContent).toContain('64 hexadecimal')

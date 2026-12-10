@@ -369,6 +369,11 @@ case "${1:-up}" in
   token)
     [[ -f "$state/eval.key" && -f "$state/bin/odys-eval-server" ]] || { echo "dev.sh: no session key yet; run scripts/dev.sh up first" >&2; exit 2; }
     "$state/bin/odys-eval-server" mint-session --key-file "$state/eval.key" --ttl "${ODYS_TTL:-2h}" ;;
+  approve-token)
+    # the Brain server's random approve/deny session token (0600, written when approve/deny is enabled): pasted at
+    # "Unlock decisions" in a tab opened without the printed URL (an SSH tunnel to the same origin)
+    [[ -s "$state/brain-approval.token" ]] || { echo "dev.sh: approve/deny is not enabled for this session (no $state/brain-approval.token)" >&2; exit 2; }
+    tr -dc '0-9a-f' <"$state/brain-approval.token"; echo ;;
   state) echo "$state" ;;
-  *) echo "usage: dev.sh up|down|token|state" >&2; exit 2 ;;
+  *) echo "usage: dev.sh up|down|token|approve-token|state" >&2; exit 2 ;;
 esac
