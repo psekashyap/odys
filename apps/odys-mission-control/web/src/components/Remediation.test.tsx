@@ -96,10 +96,16 @@ describe('pending approvals', () => {
       },
     })
     wrap(<Approvals scope="brain" />)
-    const approve = await screen.findByRole('button', { name: 'Approve' })
+    // an in-page modal (no browser dialog): the request, its countdown and hash prefix, then Approve / Deny
+    fireEvent.click(await screen.findByRole('button', { name: 'Review and decide…' }))
+    const modal = await screen.findByTestId('approval-modal')
+    expect(modal.getAttribute('role')).toBe('dialog')
+    expect(screen.getByTestId('approval-countdown').textContent).toContain('expires in')
+    expect(modal.textContent).toContain(`hash ${H.slice(0, 12)}`)
     expect(screen.getByRole('button', { name: 'Deny' })).not.toBeNull()
     expect(screen.getByTestId('approvals-mode').textContent).toContain('Approve or deny here for this session')
-    fireEvent.change(screen.getByLabelText('Reason for dec-0002'), { target: { value: '  looks right ' } })
+    fireEvent.change(screen.getByLabelText('Reason (recorded with the decision)'), { target: { value: '  looks right ' } })
+    const approve = screen.getByRole('button', { name: 'Approve' })
     fireEvent.click(approve)
     await waitFor(() => expect(screen.getByTestId('odys-approvals').querySelector('[data-verdict="APPROVED"]')).not.toBeNull())
     const post = f.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
@@ -118,8 +124,11 @@ describe('pending approvals', () => {
       [`/api/v1/brain/odys/approvals/${H}/deny`]: { status: 403, body: { api_version: 'odys.api.v1', error: 'forbidden_token' } },
     })
     wrap(<Approvals scope="brain" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review and decide…' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Deny' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('printed for the running server')
+    // the modal stays open with the refusal (and the row says it too)
+    expect((await screen.findAllByRole('alert'))[0]?.textContent).toContain('printed for the running server')
+    expect(screen.getByTestId('approval-modal')).not.toBeNull()
   })
 
   it('without the session token offers no buttons on a server with approve/deny enabled, and says where the token is', async () => {

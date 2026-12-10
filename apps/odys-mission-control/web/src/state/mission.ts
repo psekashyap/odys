@@ -3,7 +3,7 @@
 // store read through useSyncExternalStore.
 import { useSyncExternalStore } from 'react'
 
-export type Perspective = 'world' | 'brain' | 'aiobs' | 'evaluator' | 'replay' | 'catalog'
+export type Perspective = 'world' | 'brain' | 'aiobs' | 'evaluator' | 'replay' | 'catalog' | 'live'
 export type SelectionKind = 'service' | 'edge' | 'trace' | 'log' | 'check'
 export type Selection = { kind: SelectionKind; id: string } | null
 export const RATES = [1, 4, 16, 64] as const
@@ -20,9 +20,11 @@ export interface Mission {
   declared: boolean
   incident: string | null
   modelVersion: string | null
+  // the live episode (?live=ep-…, printed by `odys ui up` while an episode runs): the Live perspective shows it
+  live: string | null
 }
 
-const VIEWS: Perspective[] = ['world', 'brain', 'aiobs', 'evaluator', 'replay', 'catalog']
+const VIEWS: Perspective[] = ['world', 'brain', 'aiobs', 'evaluator', 'replay', 'catalog', 'live']
 const SEL: SelectionKind[] = ['service', 'edge', 'trace', 'log', 'check']
 const EP = /^ep-[0-9a-f]{20}$/
 const SAFE_ID = /^[A-Za-z0-9._:>-]{1,160}$/
@@ -62,6 +64,7 @@ export function fromURL(search: string): Mission {
     declared: q.get('declared') === '1',
     incident: null,
     modelVersion: null,
+    live: q.get('live') && EP.test(q.get('live') ?? '') ? q.get('live') : null,
   }
 }
 
@@ -74,6 +77,7 @@ export function toURL(m: Mission): string {
   if (m.range) q.set('r', `${Math.round(m.range.from * 10) / 10}-${Math.round(m.range.to * 10) / 10}`)
   if (m.selection) q.set('sel', `${m.selection.kind}:${m.selection.id}`)
   if (m.declared) q.set('declared', '1')
+  if (m.live) q.set('live', m.live)
   return `?${q.toString()}`
 }
 

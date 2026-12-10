@@ -13,6 +13,7 @@ import { setMission, useMission, type Perspective, type Rate } from './state/mis
 import AIObsView from './views/AIObsView'
 import CatalogView from './views/CatalogView'
 import BrainView from './views/BrainView'
+import LiveView from './views/LiveView'
 import EvaluatorView from './views/EvaluatorView'
 import ReplayView from './views/ReplayView'
 import WorldView from './views/WorldView'
@@ -46,9 +47,10 @@ const VIEWS: Record<Perspective, () => React.JSX.Element> = {
   evaluator: EvaluatorView,
   replay: ReplayView,
   catalog: CatalogView,
+  live: LiveView,
 }
 // perspectives that are not about one episode at a cursor: no inspector, no timeline
-const EPISODE_FREE: Perspective[] = ['replay', 'catalog']
+const EPISODE_FREE: Perspective[] = ['replay', 'catalog', 'live']
 
 function Mission({ meta, onSignOut }: { meta: Meta; onSignOut: () => void }) {
   const evaluator = meta.server_kind === 'EVALUATOR' && meta.authenticated && meta.role === 'evaluator'
@@ -172,7 +174,7 @@ function Mission({ meta, onSignOut }: { meta: Meta; onSignOut: () => void }) {
         <main id="main" className="main" tabIndex={0} aria-label={`${view} perspective`}>
           {eps.isLoading && view !== 'catalog' ? <Loading label="Loading episodes" /> : null}
           {eps.error ? <Failure error={eps.error} /> : null}
-          {episode || view === 'catalog' ? <View /> : null}
+          {episode || view === 'catalog' || view === 'live' ? <View /> : null}
         </main>
         {EPISODE_FREE.includes(view) ? null : <Inspector />}
         <CommandPalette />
@@ -189,7 +191,7 @@ function Mission({ meta, onSignOut }: { meta: Meta; onSignOut: () => void }) {
             />
           ) : null}
         </div>
-        {meta.synthetic ? (
+        {meta.synthetic && view !== 'live' ? (
           <div className="synthetic-ribbon" role="note" data-testid="synthetic-banner">
             {view === 'replay'
               ? 'This server was started with a labeled synthetic interaction bundle (World, Brain, AI Observability and Evaluator perspectives): not scientific evidence. The ODYS Replay perspective does not use it; each of its panels states its own data state.'

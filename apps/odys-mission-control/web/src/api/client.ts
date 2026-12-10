@@ -49,11 +49,16 @@ export const LIVE_OPS_ROUTE = '/api/v1/brain/odys/live-operations'
 export const SCORECARDS_ROUTE = '/api/v1/evaluator/odys/scorecards'
 // ODYS's own telemetry (odys.self-telemetry.v1): a record that states LIVE is served LIVE_NOT_VERIFIED
 export const SELF_TELEMETRY_ROUTE = '/api/v1/brain/odys/self-telemetry'
+// the live episode panels (Brain-safe, LIVE_NOT_VERIFIED): the newest live view's world and the live sealed decision
+export const LIVE_WORLD_ROUTE = '/api/v1/brain/odys/live/world'
+export const LIVE_DECISION_ROUTE = '/api/v1/brain/odys/live/decision'
 const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = {
   [LIVE_ROUTE]: LIVE_OBSERVED,
   [LIVE_OPS_ROUTE]: LIVE_OPERATED,
   [SCORECARDS_ROUTE]: LIVE_OBSERVED,
   [SELF_TELEMETRY_ROUTE]: LIVE_OBSERVED,
+  [LIVE_WORLD_ROUTE]: LIVE_OBSERVED,
+  [LIVE_DECISION_ROUTE]: LIVE_OBSERVED,
 }
 
 const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', STATE_LIVE, 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
@@ -79,7 +84,7 @@ export function parseEnvelope<T>(route: string, raw: unknown): Envelope<T> {
     if (e.data === null || e.data === undefined) throw new ApiError(0, 'data_state_without_data')
     return { state, source: src, data: e.data as T, route }
   }
-  const liveReason = Object.hasOwn(LIVE_REASON_OF, route) ? LIVE_REASON_OF[route] : undefined
+  const liveReason = Object.hasOwn(LIVE_REASON_OF, routePath(route)) ? LIVE_REASON_OF[routePath(route)] : undefined
   if (state === 'LIVE_NOT_VERIFIED' && liveReason !== undefined && e.reason_code === liveReason) {
     // only these routes, each only with its own reason: records labelled LIVE_NOT_VERIFIED
     if (e.data === null || e.data === undefined || !e.source || typeof e.source !== 'object') throw new ApiError(0, 'data_state_without_data')

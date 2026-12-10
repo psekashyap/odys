@@ -13,19 +13,20 @@
 // (factory/decision_eval.py), as the evaluator server verified and
 // serves them on /api/v1/evaluator/odys/scorecards.
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ApiError,
   approvalToken,
   APPROVALS_ROUTE,
   captureApprovalToken,
   decideApproval,
+  LIVE_DECISION_ROUTE,
   LIVE_EPISODE_ROUTE,
   SCORECARDS_ROUTE,
   type Envelope,
   type Schemas,
 } from '../api/client'
-import { useApprovals, useLiveEpisode, useODYS } from '../api/hooks'
+import { useApprovals, useLiveEpisode, useLiveRecords, useODYS } from '../api/hooks'
 import { Failure, Loading, Panel } from './DataState'
 import { ProvChip, provenanceOf } from './Provenance'
 import { scenarioAlias, scenarioName } from '../lib/scenarios'
@@ -42,9 +43,15 @@ function LiveChip({ env }: { env: Envelope<unknown> | undefined }) {
   return p ? <ProvChip kind={p} /> : null
 }
 
-export function Approvals({ scope }: { scope: string }) {
+export function Approvals({ scope, episode }: { scope: string; episode?: string | null }) {
   const q = useApprovals(scope)
-  const set = data(q.data)
+  const all = data(q.data)
+  // the live episode view: only this episode's requests and decisions (a request names its world namespace arena-<episode>)
+  const set = (() => {
+    if (!all || !episode) return all
+    const pending = all.pending.filter((p) => p.episode === episode)
+    return { ...all, pending, decided: all.decided.filter((d) => d.summary.includes(`arena-${episode}`)), no_requests_yet: all.no_requests_yet || pending.length === 0 }
+  })()
   return (
     <Panel
       title="Pending approvals"
@@ -55,7 +62,7 @@ export function Approvals({ scope }: { scope: string }) {
     >
       {q.error ? <Failure error={q.error} /> : null}
       {!q.data && !q.error ? <Loading /> : null}
-      {set ? <ApprovalList set={set} scope={scope} /> : null}
+      {set ? <ApprovalList set={set} scope={scope} episode={episode ?? null} /> : null}
     </Panel>
   )
 }
@@ -72,7 +79,7 @@ const REFUSAL_TEXT: Record<string, string> = {
   bad_request: 'The decision was refused as malformed (the reason is printable text of at most 500 characters, not starting with -).',
 }
 
-function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: string }) {
+function ApprovalList({ set, scope, episode }: { set: Schemas['ODYSApprovalSet']; scope: string; episode: string | null }) {
   const token = approvalToken()
   const canDecide = set.decisions_enabled && token !== null
   return (
@@ -103,7 +110,7 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
             </thead>
             <tbody>
               {set.pending.map((p) => (
-                <PendingRow key={`${p.decision_hash}-${p.round}`} p={p} canDecide={canDecide} scope={scope} />
+                <PendingRow key={`${p.decision_hash}-${p.round}`} p={p} canDecide={canDecide} scope={scope} episode={episode} />
               ))}
             </tbody>
           </table>
@@ -123,7 +130,7 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
                   </td>
                   <td>{d.summary}</td>
                   <td>
-                    {d.approver} <span className="dim">({d.approver_kind})</span>
+                    {d.approver} <span className="dim">({d.approver_kind}{(d as { channel?: string }).channel ? ` · via ${(d as { channel?: string }).channel}` : ''})</span>
                     {d.source ? (
                       <div className="dim" data-source={d.source}>
                         source: {d.source}
@@ -148,19 +155,22 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
   )
 }
 
-function PendingRow({ p, canDecide, scope }: { p: Schemas['ODYSApprovalRequest']; canDecide: boolean; scope: string }) {
+function PendingRow({ p, canDecide, scope, episode }: { p: Schemas['ODYSApprovalRequest']; canDecide: boolean; scope: string; episode: string | null }) {
   const qc = useQueryClient()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const decide = async (verdict: 'approve' | 'deny') => {
+  const [open, setOpen] = useState(false)
+  const decide = async (verdict: 'approve' | 'deny'): Promise<boolean> => {
     setBusy(true)
     setError(null)
     try {
       await decideApproval(p.decision_hash, verdict, reason)
+      return true
     } catch (e) {
       const code = e instanceof ApiError ? e.code : 'error'
       setError(REFUSAL_TEXT[code] ?? `Refused: ${code}`)
+      return false
     } finally {
       setBusy(false)
       await qc.invalidateQueries({ queryKey: [scope, APPROVALS_ROUTE] })
@@ -188,21 +198,23 @@ function PendingRow({ p, canDecide, scope }: { p: Schemas['ODYSApprovalRequest']
       <td className="approval-commands">
         {canDecide ? (
           <div className="approval-actions">
-            <input
-              aria-label={`Reason for ${p.decision_id}`}
-              placeholder="reason (optional)"
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              disabled={busy}
-            />
-            <button type="button" className="btn small primary" disabled={busy} onClick={() => void decide('approve')}>
-              Approve
-            </button>
-            <button type="button" className="btn small" disabled={busy} onClick={() => void decide('deny')}>
-              Deny
+            <button type="button" className="btn primary review-btn" disabled={busy} onClick={() => setOpen(true)} data-testid="review-approval">
+              Review and decide…
             </button>
           </div>
+        ) : null}
+        {open ? (
+          <ApprovalModal
+            p={p}
+            scope={scope}
+            episode={episode ?? p.episode}
+            reason={reason}
+            onReason={setReason}
+            busy={busy}
+            error={error}
+            onDecide={(v) => decide(v)}
+            onClose={() => setOpen(false)}
+          />
         ) : null}
         {error ? (
           <div className="approval-error" role="alert">
@@ -468,6 +480,138 @@ function CampaignScorecards({ cards }: { cards: CampaignScorecard[] }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+interface LiveDecisionAnswer {
+  episode: string
+  seq: number
+  sha256: string
+  record: {
+    decision_id: string
+    confidence: { value: number; evidence_grade: string }
+    explanation: { summary: string; claims: { claim: string }[]; bundle?: { confidence?: { basis?: string } } }
+    outcome: { selected_action_id: string | null }
+    candidate_actions: { action_id: string; kind: string; target: string; blast_radius?: { pods?: number; services?: number }; reversible?: boolean }[]
+  }
+  policy: { tier: string; ttl_s: number; cooldown_s: number; max_pods: number | null; policy_file: string } | null
+}
+
+function useCountdown(until: string): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return Math.max(0, Math.round((Date.parse(until) - now) / 1000))
+}
+
+// ApprovalModal: an in-page dialog (no browser dialog) with what a person needs to decide one HIGH request: the action and
+// target, the Brain's own reasoning and evidence (its sealed live decision), its confidence, the blast radius, TTL and
+// cooldown, the expiry countdown and the decision hash. The decision is written by the server with `./odys approve|deny`.
+function ApprovalModal({
+  p,
+  scope,
+  episode,
+  reason,
+  onReason,
+  busy,
+  error,
+  onDecide,
+  onClose,
+}: {
+  p: Schemas['ODYSApprovalRequest']
+  scope: string
+  episode: string
+  reason: string
+  onReason: (r: string) => void
+  busy: boolean
+  error: string | null
+  onDecide: (v: 'approve' | 'deny') => Promise<boolean>
+  onClose: () => void
+}) {
+  const route = `${LIVE_DECISION_ROUTE}?episode=${encodeURIComponent(episode)}&decision_id=${encodeURIComponent(p.decision_id)}`
+  const q = useLiveRecords<LiveDecisionAnswer>(scope, route)
+  const d = q.data && 'data' in q.data ? q.data.data : undefined
+  const left = useCountdown(p.expires_at)
+  const sel = d?.record.candidate_actions.find((a) => a.action_id === d.record.outcome.selected_action_id)
+  const basis = d?.record.explanation.bundle?.confidence?.basis ?? ''
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="approval-title" onClick={(e) => e.stopPropagation()} data-testid="approval-modal">
+        <h2 id="approval-title">
+          <span className="tier-high">HIGH</span> {p.action.type} <span className="mono">{p.target}</span>
+        </h2>
+        <div className={`countdown ${left < 60 ? 'urgent' : ''}`} data-testid="approval-countdown">
+          expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} <span className="dim">({p.expires_at})</span>
+        </div>
+        <dl className="modal-facts">
+          <dt>Blast radius</dt>
+          <dd>
+            {sel?.blast_radius ? `${sel.blast_radius.pods ?? '?'} pod · ${sel.blast_radius.services ?? '?'} service` : '-'}
+            {sel ? (sel.reversible ? ' · reversible' : ' · not reversible') : ''}
+            {d?.policy?.max_pods !== undefined && d?.policy?.max_pods !== null ? <span className="dim"> (policy max {d.policy.max_pods} pod)</span> : null}
+          </dd>
+          <dt>TTL · cooldown</dt>
+          <dd>
+            TTL {p.ttl_s} s{d?.policy ? ` · cooldown ${d.policy.cooldown_s} s after execution` : ''} <span className="dim">{d?.policy ? `(${d.policy.policy_file})` : ''}</span>
+          </dd>
+          <dt>Brain confidence</dt>
+          <dd>
+            {d ? `${d.record.confidence.value.toFixed(2)} · evidence ${d.record.confidence.evidence_grade}` : '-'}
+            {basis.includes('MODELS') ? <span className="dim"> · model contributions are advisory (ADVISE), never the basis of a HIGH action</span> : null}
+          </dd>
+          <dt>Decision</dt>
+          <dd className="mono">
+            {p.decision_id} · hash {p.decision_hash.slice(0, 12)}… · round {p.round}
+          </dd>
+        </dl>
+        <h3>The Brain&apos;s reasoning</h3>
+        {d ? (
+          <>
+            <p className="modal-summary">{d.record.explanation.summary}</p>
+            <ul className="modal-claims">
+              {d.record.explanation.claims.slice(0, 5).map((c, i) => (
+                <li key={i}>{c.claim}</li>
+              ))}
+            </ul>
+            <p className="dim">
+              live window {d.seq} · sealed decision <code>{d.sha256.slice(0, 12)}</code> (Brain-safe: no fault or evaluator truth)
+            </p>
+          </>
+        ) : (
+          <p className="dim">{q.isLoading ? 'Reading the Brain’s sealed decision…' : 'The sealed live decision is not available here.'}</p>
+        )}
+        <label className="modal-reason">
+          Reason (recorded with the decision)
+          <input maxLength={500} value={reason} onChange={(e) => onReason(e.target.value)} disabled={busy} placeholder="optional" autoFocus />
+        </label>
+        {error ? (
+          <div className="approval-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <div className="modal-buttons">
+          <button type="button" className="btn primary big" disabled={busy || left === 0} onClick={() => void onDecide('approve').then((ok) => ok && onClose())} data-testid="modal-approve">
+            Approve
+          </button>
+          <button type="button" className="btn big" disabled={busy || left === 0} onClick={() => void onDecide('deny').then((ok) => ok && onClose())} data-testid="modal-deny">
+            Deny
+          </button>
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+        <p className="dim">Recorded by the server with ./odys approve|deny (channel mission-control), as the OS user running Mission Control.</p>
+      </div>
     </div>
   )
 }

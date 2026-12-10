@@ -3,7 +3,7 @@
 // BrainViews they cite. Every value shown is a served value (data-src names
 // its route and JSON pointer); every panel carries the data state the server
 // derived (REPLAY, SHADOW or SYNTHETIC). Nothing here is computed from truth.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Envelope, Schemas } from '../api/client'
 import { LIVE_OPS_ROUTE, LIVE_ROUTE, STATE_LIVE } from '../api/client'
 import { useLiveRecords, useODYS } from '../api/hooks'
@@ -932,9 +932,15 @@ function LiveEpisodes({ episodes }: { episodes: LiveEpisodeRow[] }) {
 /** odys-live-v1: what the ODYS Brain, the SHADOW models and governance said on the live Brain-safe views while the
  * episode ran (the live loop's or the live observer's records, each bound to its log by sha256), polled while the
  * episode runs. LIVE_NOT_VERIFIED; an executed decision is labelled LIVE only from the verified connector journal. */
-export function LiveObservations({ scope }: { scope: string }) {
+export function LiveObservations({ scope, episode, latest, onPick }: { scope: string; episode?: string | null; latest?: number; onPick?: (seq: number) => void }) {
   const q = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
-  const set = data(q.data)
+  const all = data(q.data)
+  // the live episode view shows only its own episode's rows, newest first
+  const set = useMemo(() => {
+    if (!all || !episode) return all
+    const obs = all.observations.filter((o) => o.episode_ref === episode)
+    return { ...all, episodes: all.episodes.filter((e) => e.episode_id === episode), observations: latest ? obs.slice(-latest).reverse() : obs }
+  }, [all, episode, latest])
   return (
     <Panel
       title="Live remediation loop (during the episode)"
@@ -979,6 +985,8 @@ export function LiveObservations({ scope }: { scope: string }) {
                     data-executed={String(g.executed ?? false)}
                     data-execution-label={o.execution?.label ?? ''}
                     data-handoff={h ? (h.requested ? 'REQUESTED' : 'NOT_REQUESTED') : 'OFF'}
+                    className={onPick ? 'pickable' : undefined}
+                    onClick={onPick ? () => onPick(o.seq) : undefined}
                   >
                     <td>
                       {o.seq}
@@ -1092,9 +1100,10 @@ const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : '-')
 /** odys.live-operation.v1: governed LIVE decisions as their governance state records them, one row from the
  * observation to the attribution status. LIVE_NOT_VERIFIED, never LIVE; operational, never evaluator truth; a measured
  * recovery is not proof of causality. Display only: nothing here authorizes or executes. */
-export function LiveOperations({ scope }: { scope: string }) {
+export function LiveOperations({ scope, episode }: { scope: string; episode?: string | null }) {
   const q = useLiveRecords<Schemas['ODYSLiveOperationSet']>(scope, LIVE_OPS_ROUTE)
-  const set = data(q.data)
+  const all = data(q.data)
+  const set = useMemo(() => (all && episode ? { ...all, operations: all.operations.filter((o) => o.observation.episode_ref === episode) } : all), [all, episode])
   return (
     <Panel
       title="Governed live operations"

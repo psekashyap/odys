@@ -16,18 +16,23 @@ export const PERSPECTIVES: { id: Perspective; label: string; key: string; Icon: 
   { id: 'evaluator', label: 'Evaluator', key: '4', Icon: IconEvaluator },
   { id: 'replay', label: 'ODYS Replay', key: '5', Icon: IconSeal },
   { id: 'catalog', label: 'Fault Catalog', key: '6', Icon: IconCatalog },
+  { id: 'live', label: 'Live episode', key: '0', Icon: IconBrain },
 ]
 
 export function Rail() {
   const view = useMission((m) => m.view)
+  const liveEp = useMission((m) => m.live)
   const { evaluator } = useApp()
+  // live mode (a live episode named by ?live=): only the live episode and the verified replay; the labelled synthetic
+  // perspectives belong to `odys demo` / `odys ui synthetic`
+  const shownPerspectives = PERSPECTIVES.filter((p) => (liveEp ? p.id === 'live' || p.id === 'replay' : p.id !== 'live'))
   return (
     <nav className="rail" aria-label="Perspectives">
       <div className="rail-mark">
         <OdysMark size={28} />
       </div>
       <ul>
-        {PERSPECTIVES.map(({ id, label, key, Icon }) => (
+        {shownPerspectives.map(({ id, label, key, Icon }) => (
           <li key={id}>
             <button
               type="button"
@@ -95,7 +100,11 @@ export function ContextBar({ onSignOut }: { onSignOut: () => void }) {
               STATIC PRODUCT CATALOGUE
             </span>
           ) : null}
-          {origin === 'SYNTHETIC' && view !== 'replay' ? (
+          {view === 'live' ? (
+            <span className="ctx-chip live-chip" data-testid="live-chip" title="The live episode: Brain-safe live views and the live loop's own records, read while the episode runs; no fault or evaluator truth">
+              LIVE EPISODE · BRAIN-SAFE
+            </span>
+          ) : origin === 'SYNTHETIC' && view !== 'replay' ? (
             <span className="ctx-chip synthetic prov-chip prov-synthetic" data-provenance="SYNTHETIC" data-testid="synthetic-chip" title="DEMO mode: labeled synthetic interaction fixture, not scientific evidence. Nothing here is live, replayed from a real episode or qualified">
               DEMO · SYNTHETIC TEST DATA
             </span>

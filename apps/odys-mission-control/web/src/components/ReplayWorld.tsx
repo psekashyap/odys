@@ -16,8 +16,10 @@ interface DecisionRecord {
   hypotheses: { hypothesis_id: string; mechanism: string; status: string; suspected_component?: string; posterior: number }[]
 }
 
-function errClass(s: Schemas['ODYSWorldService']): string {
+function errClass(s: Schemas['ODYSWorldService'], live = false): string {
   if (s.symptoms.includes('PODS_NOT_READY') || s.symptoms.includes('CONTAINER_RESTARTS')) return 'critical'
+  // live: a service answering 5xx in the last 60 s is failing now (red), and green again once it stops
+  if (live && s.errors > 0) return 'critical'
   if (s.errors > 0) return 'degraded'
   if (s.requests === 0) return 'unknown'
   return 'ok'
@@ -139,18 +141,20 @@ function Bars({ buckets }: { buckets: Schemas['ODYSWorldBucket'][] }) {
   )
 }
 
-function Graph({
+export function Graph({
   w,
   suspects,
   sel,
   onSel,
   route,
+  live = false,
 }: {
   w: Schemas['ODYSReplayWorld']
   suspects: Map<string, { status: string; mechanism: string; posterior: number }>
   sel: string | null
   onSel: (s: string) => void
   route: string
+  live?: boolean
 }) {
   const shown = useMemo(() => {
     const linked = new Set(w.edges.flatMap((e) => [e.from, e.to]))
@@ -158,10 +162,12 @@ function Graph({
   }, [w])
   const placed = useMemo(
     () =>
-      layout(
-        shown.map((s) => ({ id: s.service, w: W, h: H })),
-        w.edges.filter((e) => shown.some((s) => s.service === e.from) && shown.some((s) => s.service === e.to)).map((e) => ({ from: e.from, to: e.to })),
-      ),
+      w.edges.length === 0
+        ? grid(shown.map((s) => s.service))
+        : layout(
+            shown.map((s) => ({ id: s.service, w: W, h: H })),
+            w.edges.filter((e) => shown.some((s) => s.service === e.from) && shown.some((s) => s.service === e.to)).map((e) => ({ from: e.from, to: e.to })),
+          ),
     [shown, w.edges],
   )
   const idx = new Map(w.services.map((s, i) => [s.service, i]))
@@ -206,7 +212,7 @@ function Graph({
             <g
               key={s.service}
               transform={`translate(${n.x - n.w / 2},${n.y - n.h / 2})`}
-              className={`rw-node st-${errClass(s)} ${sus ? `suspect suspect-${sus.status.toLowerCase()}` : ''} ${sel === s.service ? 'sel' : ''}`}
+              className={`rw-node st-${errClass(s, live)} ${sus ? `suspect suspect-${sus.status.toLowerCase()}` : ''} ${sel === s.service ? 'sel' : ''}`}
               onClick={() => onSel(s.service)}
               data-service={s.service}
               data-src={`${route}#/data/services/${idx.get(s.service)}`}
@@ -216,7 +222,13 @@ function Graph({
                 {s.service}
               </text>
               <text x={10} y={34} className="rw-meta">
-                {s.requests ? `${s.errors}/${s.requests} err · p95 ${s.p95_ms === null ? '—' : Math.round(s.p95_ms)} ms` : s.pods ? `${s.pods_ready}/${s.pods} ready` : 'no server spans'}
+                {s.requests
+                  ? live
+                    ? `${s.errors}/${s.requests} err · last 60 s`
+                    : `${s.errors}/${s.requests} err · p95 ${s.p95_ms === null ? '—' : Math.round(s.p95_ms)} ms`
+                  : s.pods
+                    ? `${s.pods_ready}/${s.pods} ready`
+                    : 'no server spans'}
               </text>
               {sus ? (
                 <text x={n.w - 8} y={14} textAnchor="end" className="rw-suspect">
@@ -228,9 +240,28 @@ function Graph({
         })}
       </svg>
       <div className="world-legend dim">
-        <span className="lg st-ok">no errors</span> <span className="lg st-degraded">errors observed</span> <span className="lg st-critical">pods not ready / restarts</span>{' '}
-        <span className="lg suspect">outlined: the Brain&apos;s suspects (its own decision)</span> · edge width: calls · dashed: asynchronous
+        {live ? (
+          <>
+            <span className="lg st-ok">no errors in the last 60 s</span> <span className="lg st-critical">5xx errors in the last 60 s / pods not ready</span>{' '}
+            <span className="lg suspect">outlined: the Brain&apos;s suspects (its own live decision)</span> · calls are drawn after the seal (traces)
+          </>
+        ) : (
+          <>
+            <span className="lg st-ok">no errors</span> <span className="lg st-degraded">errors observed</span> <span className="lg st-critical">pods not ready / restarts</span>{' '}
+            <span className="lg suspect">outlined: the Brain&apos;s suspects (its own decision)</span> · edge width: calls · dashed: asynchronous
+          </>
+        )}
       </div>
     </div>
   )
+}
+
+// grid places the services of a world without observed calls (a live view has no traces) in rows of six
+function grid(ids: string[]): ReturnType<typeof layout> {
+  const cols = 6
+  const gx = W + 28
+  const gy = H + 28
+  const nodes = new Map(ids.map((id, i) => [id, { x: (i % cols) * gx + W / 2, y: Math.floor(i / cols) * gy + H / 2, w: W, h: H }]))
+  const rows = Math.max(1, Math.ceil(ids.length / cols))
+  return { nodes, edges: new Map(), width: Math.min(ids.length, cols) * gx - 28, height: rows * gy - 28 } as unknown as ReturnType<typeof layout>
 }

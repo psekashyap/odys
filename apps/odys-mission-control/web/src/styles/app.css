@@ -979,3 +979,51 @@ tr.cat-excluded td.cat-fault { opacity: 1; }
 .self-counts li { display: flex; justify-content: space-between; gap: 8px; }
 .self-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
 .self-models .odys-table, .self-health .odys-table { width: 100%; }
+
+/* ---- the live episode perspective (?view=live): sized for a 1080p recording ---- */
+.live-view { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 40px; }
+.live-head h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; }
+.live-head p { font-size: var(--fs-14, 14px); }
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.live-view .panel-head h3 { font-size: 20px; }
+.live-view .panel-sub { font-size: 14px; }
+.live-view .odys-table { font-size: 14px; }
+.live-view .odys-table td, .live-view .odys-table th { padding: 6px 10px; }
+.live-view .odys-table tr.pickable { cursor: pointer; }
+.live-view .odys-table tr.pickable:hover { background: var(--surface-3); }
+.live-view .rw-name { font-size: 15px; }
+.live-view .rw-meta { font-size: 12px; }
+.live-view .rw-node.st-ok rect { fill: color-mix(in srgb, var(--ok) 14%, var(--surface-3)); stroke: var(--ok); stroke-width: 2; }
+.live-view .rw-node.st-critical rect { fill: color-mix(in srgb, var(--critical) 30%, var(--surface-3)); stroke: var(--critical); stroke-width: 3; }
+.live-view .rw-node.suspect rect { stroke: var(--brain); stroke-width: 4; }
+.live-status { font-size: 18px; font-weight: 650; margin: 2px 0 8px; }
+.live-status.bad { color: var(--critical); }
+.live-status.ok { color: var(--ok); }
+.live-reasoning { font-size: 16px; line-height: 1.45; display: flex; flex-direction: column; gap: 8px; }
+.reason-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 18px; }
+.reason-lead { font-size: 18px; }
+.reason-conf { font-size: 16px; }
+.reason-summary { font-size: 15px; color: var(--text-2, inherit); }
+.reason-claims { font-size: 14px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.tag.outcome-recommend { background: color-mix(in srgb, var(--brain) 25%, transparent); }
+.tier-low { color: var(--ok); font-weight: 600; }
+.postseal { padding: 10px 4px; }
+.postseal-main { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; }
+.postseal.credited .postseal-main { color: var(--ok); }
+.review-btn { font-size: 15px; padding: 8px 14px; }
+
+/* the approval modal: an in-page dialog, never a browser dialog */
+.modal-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.62); display: flex; align-items: center; justify-content: center; }
+.modal { width: min(880px, 92vw); max-height: 90vh; overflow: auto; background: var(--surface-2, #161a20); border: 1px solid var(--hairline-strong); border-radius: 12px; padding: 22px 26px; box-shadow: 0 20px 60px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 12px; }
+.modal h2 { font-size: 24px; font-weight: 650; }
+.modal h3 { font-size: 17px; margin-top: 4px; }
+.countdown { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.countdown.urgent { color: var(--critical); }
+.modal-facts { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; font-size: 15px; }
+.modal-facts dt { color: var(--text-3, #9aa3ad); }
+.modal-summary { font-size: 15px; line-height: 1.45; }
+.modal-claims { font-size: 14px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.modal-reason { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.modal-reason input { font-size: 15px; padding: 6px 8px; }
+.modal-buttons { display: flex; gap: 10px; }
+.btn.big { font-size: 17px; padding: 10px 22px; }
