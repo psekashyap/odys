@@ -72,6 +72,7 @@ seeds 1 and 57, medium_mixed seeds 61 and 74), and the trace-retention bound mak
 `resource_envelope.memory_bytes` and its `prior` floor (the request model, amplification 1.0) are the new maximum
 (12,012,486,656 and 15,636,365,312 bytes); CPU and pods are unchanged. Admission needs do not move: for both profiles the
 calibrated usage times the fault amplification, not the requests or the floor, sets the memory need.
+Envelope re-derived after the larger trace sink; the 6 stored references to the old profiles are sealed 2026-12-09 scale runs, unaffected (only admission and launch check the profile sha256), so nothing needed re-planning.
 
 ## Admission per profile: modelled usage
 

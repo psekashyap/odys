@@ -242,6 +242,17 @@ onset, and an approval later than onset + 420 s earns no recovery credit
 prints a Brain-safe URL with a random per-session token, and only a browser holding that URL can approve or deny from
 the page.
 
+From another machine, forward the port and open the forwarded address:
+
+```bash
+ssh -L 8740:127.0.0.1:8740 <host>    # then open http://127.0.0.1:8740, not http://localhost:8740
+./odys ui token --approve            # on the host: prints the approval token for "Unlock decisions"
+```
+
+The server accepts an approve or deny only from the origin `http://127.0.0.1:8740`, so a page opened as `localhost`
+cannot decide. Over a tunnel the page has no session token: press "Unlock decisions" and paste the token that
+`./odys ui token --approve` prints (`./odys ui token` alone prints the evaluator token). The page keeps it for that tab only.
+
 ### `odys report`
 
 `./odys report <EPISODE> [--post-seal DIR] [--template] [--json]` writes the incident reports of one episode next to
