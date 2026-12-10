@@ -34,8 +34,12 @@ def _evidence_runtime():
         return json.load(fh)['runtime']
 
 
-EVIDENCE_RUNTIME = _evidence_runtime()
-ON_EVIDENCE_RUNTIME = parity.m5_sc_runtime() == EVIDENCE_RUNTIME
+# the shadow evidence is a model artifact (odys setup --models installs it under the model root); without it nothing here can run
+HAVE_EVIDENCE = os.path.isfile(os.path.join(parity.M5_SC_DIR, 'm5-computational-ubuntu.json'))
+NEEDS_EVIDENCE = unittest.skipUnless(HAVE_EVIDENCE, 'the M5 shadow evidence is not installed at %s (odys setup --models)'
+                                     % parity.M5_SC_DIR)
+EVIDENCE_RUNTIME = _evidence_runtime() if HAVE_EVIDENCE else None
+ON_EVIDENCE_RUNTIME = HAVE_EVIDENCE and parity.m5_sc_runtime() == EVIDENCE_RUNTIME
 PACKAGE = os.path.expanduser('~/odys-inbox/m5-computational-reference/M5-COMPUTATIONAL-REFERENCE-20261123.tar.gz')
 NEEDS_RUNTIME = unittest.skipUnless(ON_EVIDENCE_RUNTIME, 'not the runtime the evidence was produced on (use ~/odys-venvs/models)')
 
@@ -54,6 +58,7 @@ def variant(b, hashes=None, **spec_kw):
                                  artifact_sha256=b.artifact_sha256, packages=dict(b.packages))
 
 
+@NEEDS_EVIDENCE
 class Shipped(unittest.TestCase):
     """The installed state: golden parity stays UNVERIFIED; the streams open only under this class, and only on the runtime
     the evidence was produced on."""
@@ -132,6 +137,7 @@ class Shipped(unittest.TestCase):
         self.assertEqual(sorted(set(calls)), [os.path.join('odys_models', 'parity.py')])
 
 
+@NEEDS_EVIDENCE
 class ChainBase(unittest.TestCase):
     """The evidence copied to a temporary directory. Helpers only, no tests (test_formula_shadow_scoring builds on it)."""
 

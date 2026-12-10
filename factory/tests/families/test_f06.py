@@ -5,6 +5,7 @@ and science policy of tests/fixtures/families/f06/) and on the 19-service p00-sh
   nice -n 19 python3 -I -B -m unittest discover -s factory/tests -p 'test_f06.py'
 """
 import copy
+import importlib.util
 import json
 import math
 import os
@@ -19,7 +20,10 @@ for p in (OPS_FACTORY, HERE, FIX):
     if p not in sys.path:
         sys.path.insert(0, p)
 import worlds as W  # noqa: E402
-import make_fixtures as M  # noqa: E402
+# by path, under its own name: factory/evaluator/tests/fixtures has another make_fixtures, and one interpreter (pytest) may import both
+_MF = importlib.util.spec_from_file_location('f06_make_fixtures', os.path.join(FIX, 'make_fixtures.py'))
+M = importlib.util.module_from_spec(_MF)
+_MF.loader.exec_module(M)
 from factory import common, science_policy as sp  # noqa: E402
 from factory.families import base, f06, registry  # noqa: E402
 from factory.iface import _v, fault, metrics, world as iw  # noqa: E402

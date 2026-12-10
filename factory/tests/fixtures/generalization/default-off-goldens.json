@@ -10,7 +10,7 @@
   "apps/odys-mission-control/testsrc/realfixtures/dq/fault/eligibility.json": "11f74a589f3cc988765639b31ddf89bd9d3973e9ce6ae5b9cc36fdacbb3f1c75",
   "apps/odys-mission-control/testsrc/realfixtures/dq/healthy/dq.json": "2ac606726668d167ca0580af112829267b76512022729c85f0d0bbc392fccd21",
   "apps/odys-mission-control/testsrc/realfixtures/dq/healthy/eligibility.json": "274fcd88825962115f9766596e79de33489dead74d3b844716db2d815033db1e",
-  "arena/cmd/factory-target/testdata/bad-deploy-authority.json": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+  "arena/cmd/factory-target/testdata/bad-deploy-authority.json": "ac685fa88dac573e981d08204968b437518cc114e1a1f33032e28bac56271319",
   "arena/cmd/factory-target/testdata/bad-deploy-targets.json": "b55272eeb4c2455768a3aaee531d50b72742ed34e8c586028a90bc04b2edd72e",
   "arena/internal/dataset/testdata/podcrash-replay/sealed/BSD-H0-attempt-1.json": "45f2751fe97e6d648287a5d9bdc37037a467cb80eb9321431165aa6a5c298471",
   "arena/internal/dataset/testdata/podcrash-replay/sealed/BSD35-H0-attempt-1.json": "b0e5c42039e280962bc12d0c8fff5f2b8e72fa584f3bbcf1e84de14c6aee51e8",
@@ -32,9 +32,9 @@
   "arena/internal/episodeharness/testdata/independent-compound/E7/TARGETS.json": "78aaeb5bb4b60d9a9b40c0acbbb0d2ba9317949dfa8b6f81391d0665d85fb5e7",
   "arena/internal/episodeharness/testdata/independent-compound/E7/receipts/F-RABBIT-CONSUMER-SLOWDOWN.json": "ab3ab5d52051018527ee5675c690ec9fea9ba80d7a490ae0d1ac31209eb66dd2",
   "arena/internal/episodeharness/testdata/independent-compound/E7/receipts/F-SERVICE-LATENCY.json": "348b88c9599fb88b0b78c25dbe6b52716fe034d77569c2fb598d752a88658638",
-  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-482302501.json": "0618e6fed9f94810e040c5eef8f633b650e96d7a81adbd4dc26b244237f5f781",
-  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-670547661.json": "68d4694bf9889d3c3e717b87db201131f7507f0578a73f363ddd315f4cf4a2e8",
-  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_sparse-91000001.json": "5758628a28d84a54ce6c272bcc08cb5b15826a9fd848a0d615a09c9c5deeab81",
+  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-482302501.json": "62ae8df7e218c13968a7e1f35440f3df5990e14f6e6db54a466c9a53bd284223",
+  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-670547661.json": "81186294ffaeebe4f7d57a0a98cdfde8b0e6d73b42f6f4c7aba4b8075f264795",
+  "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_sparse-91000001.json": "cd4f939340edbfdd879c904aeb0f0783e639d9223524e3d5a5bd821512cd59b8",
   "arena/internal/episodeharness/testdata/independent-compound/proposed/BSD-E6/TARGETS.json": "30d2d0b9c39826581af720c4655bb4e4b1cf2de2eabb113035d32f692b6cb1d0",
   "arena/internal/episodeharness/testdata/independent-compound/proposed/BSDR-E7/TARGETS.json": "4971db7baf494e3be60746c4332d038c2f4f608fbf26f5b6290ae31e594a2e3e",
   "arena/internal/factory/campaign/testdata/historical-freeze.json": "df71e3ab2f029cd0a5720a57e8b3cfe87d657bad3b54e6a414ad21f9f5c2a9c9",
@@ -187,6 +187,31 @@
   "arena/internal/worldgen/testdata/recorded-worlds/world-950180.json": "9502f624e9ade62fc0aa8c2746a7e7301c179f26f8bc4341170e0d550e9642f0"
  },
  "generated_by": "git ls-tree -r 938618d -- arena | grep /testdata/ ; sha256 of git show 938618d:<path>",
+ "repinned_2026_12_10": {
+  "files": {
+   "arena/cmd/factory-target/testdata/bad-deploy-authority.json": {
+    "base_sha256": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+    "sha256": "ac685fa88dac573e981d08204968b437518cc114e1a1f33032e28bac56271319",
+    "why": "bc98615b/b975f150 fixed episode timing (window 720->1020 s, fault_active 240->600 s, healthy scenario version 4->12)"
+   },
+   "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-482302501.json": {
+    "base_sha256": "0618e6fed9f94810e040c5eef8f633b650e96d7a81adbd4dc26b244237f5f781",
+    "sha256": "62ae8df7e218c13968a7e1f35440f3df5990e14f6e6db54a466c9a53bd284223",
+    "why": "77f75d30 trace sink sized for the 17 min window: only the world bundle sha256 changes"
+   },
+   "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_dense-670547661.json": {
+    "base_sha256": "68d4694bf9889d3c3e717b87db201131f7507f0578a73f363ddd315f4cf4a2e8",
+    "sha256": "81186294ffaeebe4f7d57a0a98cdfde8b0e6d73b42f6f4c7aba4b8075f264795",
+    "why": "77f75d30 trace sink sized for the 17 min window: only the world bundle sha256 changes"
+   },
+   "arena/internal/episodeharness/testdata/independent-compound/TARGET-FACTS-small_sparse-91000001.json": {
+    "base_sha256": "5758628a28d84a54ce6c272bcc08cb5b15826a9fd848a0d615a09c9c5deeab81",
+    "sha256": "cd4f939340edbfdd879c904aeb0f0783e639d9223524e3d5a5bd821512cd59b8",
+    "why": "77f75d30 trace sink sized for the 17 min window: only the world bundle sha256 changes"
+   }
+  },
+  "note": "deliberate default changes after the base, re-pinned with their reason; every other file keeps its base bytes"
+ },
  "rule": "every Go testdata file of the base (arena/**/testdata/**) keeps its exact bytes: the default-off goldens and fixtures the Go tests compare against; additions are allowed, edits and removals are not",
  "schema": "odys.factory.v2.tests.generalization.default-off-goldens.v1"
 }
