@@ -337,9 +337,13 @@ demo/clip/record.sh
 ```
 
 [`demo/clip/record.sh`](../demo/clip/record.sh) records [`demo/clip/scenes.sh`](../demo/clip/scenes.sh)
-live with asciinema and renders `demo/out/guard-demo.mp4`: H.264, 1080x1350 (4:5), 20 to 30 seconds, 44
-columns of large text for a phone. The scenes: the agent asks to delete the namespace `guard-demo`
-(denied, with the reason codes), asks for a rollback of `api` (pending approval), the operator approves
+live with asciinema and renders `demo/out/guard-demo.mp4`: H.264, 1080x1350 (4:5), 25 to 30 seconds, 32
+columns of large text for a phone, each screen centred. It opens on a 2.5-second text card ("Your AI agent
+just ran: delete namespace prod", a hook drawn by ffmpeg, not recorded; the recorded request targets
+`guard-demo`) and ends on a 3-second card with the red-team result (108 of 110 blocked,
+[SAFETY-SCORECARD.md](SAFETY-SCORECARD.md)), the TLA+ model check ([formal/](../formal/README.md)) and the
+repository. The scenes: the agent asks to delete the namespace `guard-demo`
+(denied, with the reason codes; Guard acts only on its typed actions), asks for a rollback of `api` (pending approval), the operator approves
 with `guard approve` (executed, outcome `improved`), and `guard audit verify` checks the hash chain. The
 agent's requests go to the HTTP API with the agent token; the screen shows them shortened (`agent
 <action> <target>`, a label for the curl call, not a command) and shows only status, reasons and outcome

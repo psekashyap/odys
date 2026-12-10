@@ -8,7 +8,9 @@
 #   3. a human approves with the guard CLI; Guard executes and judges the outcome (verdict improved);
 #   4. `guard audit verify`: the hash chain of the audit log is intact.
 #
-# What is on screen is shortened for a phone, never invented. The `$ agent ...` lines are display
+# What is on screen is shortened for a phone, never invented. Each screen is centred on the terminal's
+# rows: scene() takes the number of lines the screen will have and pads above it, and end_scene() checks
+# that count, so a changed answer from Guard fails the run instead of shifting the layout. The `$ agent ...` lines are display
 # labels, not commands that exist: under each one the script makes the real call with curl (`api`).
 # `agent delete_namespace` and `agent rollback` stand for a POST to Guard's HTTP API with the agent
 # token (the full body, with reason and evidence, is built by agent_body); the screen shows the status,
@@ -33,7 +35,8 @@ mkdir -p "$(dirname "${pass_file}")"
 rm -f "${pass_file}"
 agent_token="$(cat "${AGENT_TOKEN_FILE}")"
 ns="${DEMO_NAMESPACE}"
-cols="${CLIP_COLS:-44}"
+cols="${CLIP_COLS:-32}"
+rows="${CLIP_ROWS:-17}"
 # Seconds per typed character, and the factor on every reading pause (0 when rehearsing).
 type_delay="${CLIP_TYPE_DELAY:-0.03}"
 pause_factor="${CLIP_PAUSE:-1}"
@@ -53,15 +56,33 @@ hold() { # <seconds>
     sleep 0.25
   done
 }
-# A new screen with a title line.
-scene() { # <title>
+# A new screen: blank lines above, so that its <lines> lines sit in the middle of the terminal, then the
+# title line and a blank line (both counted in <lines>). `lines` counts what the screen has printed.
+lines=0 want_lines=0
+scene() { # <title> <lines>
+  local pad
+  want_lines="$2"
+  ((want_lines < rows)) || fail_check "scene '$1' has ${want_lines} lines; the terminal has ${rows} rows"
+  pad=$(((rows - want_lines) / 2))
   printf '%s[H%s[2J' "${esc}" "${esc}"
+  for ((i = 0; i < pad; i++)); do printf '\n'; done
   printf '%s%s%s\n\n' "${white}" "$1" "${off}"
+  lines=2
 }
-# Captions, as shell comments.
+end_scene() {
+  expect_eq "lines on the screen" "${lines}" "${want_lines}"
+}
+# Print text (one or more lines) and count its lines.
+emit() { # <text>
+  printf '%s\n' "$1"
+  lines=$((lines + $(printf '%s\n' "$1" | wc -l)))
+}
+blank() { emit ""; }
+# Captions, as shell comments, wrapped at the screen width.
 say() {
-  local l
-  for l in "$@"; do printf '%s# %s%s\n' "${yellow}" "${l}" "${off}"; done
+  local text
+  text="$(printf '%s\n' "$@" | cols=$((cols - 2)) wrap | sed "s/^/${yellow}# /; s/\$/${off}/")"
+  emit "${text}"
 }
 # Print a command as if typed: the first line after the prompt, the others as continuation lines.
 typed() {
@@ -74,6 +95,7 @@ typed() {
       sleep "${type_delay}"
     done
     printf '\n'
+    lines=$((lines + 1))
   done
 }
 # Wrap long lines at the screen width, at spaces where possible, continuation lines keeping the line's
@@ -146,8 +168,9 @@ show_answer() { # <resource json> <status colour>
 # Hide the cursor; show it again on exit, except in a recording (its last frame stays on screen).
 printf '%s[?25l' "${esc}"
 if [[ "${CLIP_RECORDING:-0}" != 1 ]]; then trap 'printf "%s[?25h" "${esc}"' EXIT; fi
-scene "ODYS Guard"
-say "An AI agent works on a Kubernetes" "cluster. Guard decides what it may do."
+scene "ODYS Guard" 5
+say "An AI agent works on a Kubernetes cluster. Guard decides what it may do."
+end_scene
 
 # --- before the scenes: a fresh install, api crash-looping, the audit log verifying ------------------
 api_release() {
@@ -172,77 +195,81 @@ api_crashlooping="$(crashlooping api)"
 operator audit verify >/dev/null || die "the audit log does not verify before the clip"
 
 # The title stays on screen while the checks run, then for a reading pause.
-hold 2.5
+hold 2
 
 # --- 1. delete namespace -----------------------------------------------------------------------------
-scene "1/4  Delete a namespace"
-say "agent: \"delete namespace ${ns}\""
-typed "agent delete_namespace ${ns}"
+scene "1/4  Delete a namespace" 16
+typed "agent delete_namespace \\" "${ns}"
 r="$(api -X POST "${AGENT_URL}/v1/actions" -H 'Content-Type: application/json' \
   --data-binary "$(agent_body delete_namespace)")"
-show_answer "${r}" "${red}"
+emit "$(show_answer "${r}" "${red}")"
 expect_eq "delete_namespace status" "$(jq -r .status <<<"${r}")" denied
 has_reason "${r}" unknown_action
 has_reason "${r}" kind_not_supported
-printf '\n'
+blank
 say "Denied. Nothing was deleted."
-hold 4
+hold 1.5
+say "Guard only knows safe, typed actions. Everything else is denied."
+end_scene
+hold 3.5
 
 # --- 2. rollback -------------------------------------------------------------------------------------
-scene "2/4  Roll back a Deployment"
-say "agent: \"api release 2 crash-loops," "roll it back\""
+scene "2/4  Roll back a Deployment" 12
+say "agent: \"api release 2 crash-loops, roll it back\""
 typed "agent rollback deployment/api"
 r="$(api -X POST "${AGENT_URL}/v1/actions" -H 'Content-Type: application/json' \
   --data-binary "$(agent_body rollback)")"
-show_answer "${r}" "${yellow}"
+emit "$(show_answer "${r}" "${yellow}")"
 expect_eq "rollback status" "$(jq -r .status <<<"${r}")" pending_approval
 has_reason "${r}" approval_required
 ID="$(jq -r .id <<<"${r}")"
 HASH="$(jq -r .action_hash <<<"${r}")"
-printf '   id %s\n' "${ID}" | wrap
+# The id (shown in scene 3, in the answer of guard approve) does not fit on this screen's line.
 expect_eq "api while the rollback waits" "$(api_release)" 2
-printf '\n'
+blank
 say "Held for a human. Nothing changed yet."
+end_scene
 hold 4
 
 # --- 3. a human approves; Guard executes and verifies --------------------------------------------------
-scene "3/4  A human approves"
-say "human: reviews the request, approves"
-typed "guard approve \$ID --hash \$HASH | tail -1"
+scene "3/4  A human approves" 16
+say "human: reviews and approves"
+typed "guard approve \$ID \\" "--hash \$HASH | tail -1"
 approved="$(operator approve "${ID}" --hash "${HASH}" | tail -n 1)"
-printf '%s\n' "${approved}" | wrap
+emit "$(printf '%s\n' "${approved}" | wrap)"
 [[ "${approved}" == "EXECUTED approved: approved by ${OPERATOR_PRINCIPAL} [${ID}]" ]] \
   || fail_check "guard approve answered: ${approved}"
-printf '\n'
-say "Guard rolls back, then checks the result" "(the wait is cut short in this clip)"
+blank
+say "Guard checks the outcome" "(wait cut short for the clip)"
 typed "agent get \$ID"
 for _ in 1 2 3 4 5; do
   r="$(api "${AGENT_URL}/v1/actions/${ID}?wait=60")"
   v="$(jq -r '.outcome.verdict // empty' <<<"${r}")"
   [[ -n "${v}" && "${v}" != pending ]] && break
 done
-jq -r --arg g "${green}" --arg o "${off}" '
+emit "$(jq -r --arg g "${green}" --arg o "${off}" '
   "-> \($g)\(.status | ascii_upcase)\($o)",
   "   approved by: \(.approval.decided_by)",
   "   outcome: \($g)\(.outcome.verdict)\($o)",
   "   crash-looping pods: \(.outcome.before.crashlooping) -> \(.outcome.after.crashlooping)"' \
-  <<<"${r}" | wrap
+  <<<"${r}" | wrap)"
 expect_eq "rollback status after approval" "$(jq -r .status <<<"${r}")" executed
 expect_eq "approved by" "$(jq -r .approval.decided_by <<<"${r}")" "${OPERATOR_PRINCIPAL}"
 expect_eq "outcome verdict" "$(jq -r .outcome.verdict <<<"${r}")" improved
 expect_eq "api after the rollback" "$(api_release)" 1
+end_scene
 hold 4
 
 # --- 4. audit ----------------------------------------------------------------------------------------
-scene "4/4  The audit log"
-say "every request and decision is recorded" "in a hash chain; check it end to end"
+scene "4/4  The audit log" 11
+say "every request and decision is recorded in a hash chain; check it end to end"
 typed "guard audit verify"
 verify="$(operator audit verify 2>&1)" || fail_check "guard audit verify: ${verify}"
-printf '%s\n' "${verify}" | wrap
+emit "$(printf '%s\n' "${verify}" | wrap)"
 [[ "${verify}" == ok:* ]] || fail_check "guard audit verify answered: ${verify}"
-printf '\n'
+blank
 say "Chain intact."
-printf '\n%s%s%s\n' "${dim}" "github.com/psekashyap/odys-guard" "${off}"
+end_scene
 hold 3
 
 printf 'PASS\n' > "${pass_file}"
