@@ -6,8 +6,11 @@
 #   those same binaries with deploy/release/Dockerfile and pushes it as ghcr.io/psekashyap/odys-guard:<version>,
 #   then attaches the binaries and SHA256SUMS to the GitHub release of the tag (created with
 #   RELEASE-NOTES.md as its notes when it does not exist yet).
-# * workflow_dispatch is a DRY RUN: the same builds, checks and checksums, and the image is built (and the
-#   amd64 one run), but there is no registry login, no push and no release.
+#   The image is built once into an OCI layout, scripts/release-image-check.sh checks that layout (its two
+#   platforms hold the SHA256SUMS binaries), and that exact layout is pushed; the pushed index digest and the
+#   pushed amd64 image's `--version` are checked again.
+# * workflow_dispatch is a DRY RUN: the same builds, checks and checksums, and the image is built, checked
+#   (and the amd64 one run), but there is no registry login, no push and no release.
 #
 # What it may write, and why: the top level is `contents: read`. Only the `image` job has
 # `packages: write` (to push the image to GHCR with GITHUB_TOKEN; it logs in only on a tag), and only the
@@ -216,28 +219,37 @@ jobs:
           out="$(docker run --rm odys-guard:release-check --version)"
           echo "$out"
           [ "$out" = "guard ${VERSION}" ] || { echo "::error::expected 'guard ${VERSION}'"; exit 1; }
+      - name: Multi-architecture image as an OCI layout, checked against SHA256SUMS
+        run: |
+          layout="$RUNNER_TEMP/odys-guard-${VERSION}.oci"
+          rm -rf "$layout"
+          docker buildx build --builder guard-release --platform "$PLATFORMS" \
+            -f deploy/release/Dockerfile \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "${IMAGE}:${VERSION}" --output "type=oci,dest=${layout},tar=false" "$CONTEXT"
+          scripts/release-image-check.sh "$layout" dist "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "LAYOUT=$layout" >> "$GITHUB_ENV"
+          echo "INDEX_DIGEST=$(jq -r '.manifests[0].digest' "$layout/index.json")" >> "$GITHUB_ENV"
       - name: Log in to ghcr.io (tag only)
         if: env.PUBLISH == 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Multi-architecture image (pushed on a tag; an OCI archive in the dry run)
+      - name: Push the checked layout (tag only), then check what the registry serves
         run: |
-          args=(--builder guard-release --platform "$PLATFORMS"
-                -f deploy/release/Dockerfile
-                --label "org.opencontainers.image.version=${VERSION}"
-                --label "org.opencontainers.image.revision=${GITHUB_SHA}"
-                -t "${IMAGE}:${VERSION}")
-          if [ "$PUBLISH" = true ]; then
-            docker buildx build "${args[@]}" --push "$CONTEXT"
-            docker buildx imagetools inspect "${IMAGE}:${VERSION}" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            docker buildx build "${args[@]}" \
-              --output "type=oci,dest=${RUNNER_TEMP}/odys-guard-${VERSION}.oci.tar" "$CONTEXT"
-            ls -l "${RUNNER_TEMP}/odys-guard-${VERSION}.oci.tar"
-            echo "Dry run: ${IMAGE}:${VERSION} built for linux/amd64 and linux/arm64, not pushed."
+          if [ "$PUBLISH" != true ]; then
+            echo "Dry run: ${IMAGE}:${VERSION} (${INDEX_DIGEST}) built for ${PLATFORMS} and checked, not pushed."
+            exit 0
           fi
+          # The exact index checked above, copied blob for blob; nothing is rebuilt.
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "oci-layout://${LAYOUT}@${INDEX_DIGEST}"
+          pushed="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "$pushed" = "$INDEX_DIGEST" ] || { echo "::error::${IMAGE}:${VERSION} is ${pushed}, expected ${INDEX_DIGEST}"; exit 1; }
+          out="$(docker run --rm --pull always --platform linux/amd64 "${IMAGE}@${INDEX_DIGEST}" --version)"
+          [ "$out" = "guard ${VERSION}" ] || { echo "::error::the pushed amd64 image says '${out}'"; exit 1; }
+          docker buildx imagetools inspect "${IMAGE}@${INDEX_DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Log out and remove the builder
         if: always()
         run: |

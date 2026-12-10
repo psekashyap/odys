@@ -2,7 +2,8 @@
 //!
 //! * `deploy/release/Dockerfile`, which the release workflow builds from the release binaries, has the same
 //!   runtime base, labels, user, entrypoint and command as the final stage of the main `Dockerfile`, and
-//!   no `RUN` step (so a multi-architecture build needs no emulation).
+//!   no `RUN` step (so a multi-architecture build needs no emulation), and no `# syntax=` parser directive
+//!   that is not pinned by digest (the publishing job would otherwise build with a floating frontend image).
 //! * The chart's `appVersion` (the image tag it pulls by default) is the workspace version, which is the
 //!   version a release tag must name.
 
@@ -113,6 +114,72 @@ fn release_dockerfile_matches_the_main_dockerfile_final_stage() {
         copies[0].ends_with(" /usr/local/bin/guard") && copies[0].contains("${TARGETARCH}"),
         "the release binary for TARGETARCH lands where the main image puts it: {}",
         copies[0]
+    );
+}
+
+/// The value of a parser directive (`# syntax=...`), if the Dockerfile has one. Directives are only read
+/// in the leading `# key=value` comment lines, before any blank line or instruction.
+fn parser_directive(text: &str, key: &str) -> Option<String> {
+    for line in text.lines() {
+        let rest = line.trim_start().strip_prefix('#')?;
+        let (k, v) = rest.split_once('=')?;
+        let k = k.trim();
+        if k.is_empty() || k.contains(char::is_whitespace) {
+            return None;
+        }
+        if k.eq_ignore_ascii_case(key) {
+            return Some(v.trim().to_owned());
+        }
+    }
+    None
+}
+
+#[test]
+fn parser_directive_reads_only_the_leading_directives() {
+    assert_eq!(
+        parser_directive("# syntax=docker/dockerfile:1\nFROM x\n", "syntax").as_deref(),
+        Some("docker/dockerfile:1")
+    );
+    assert_eq!(
+        parser_directive("# escape=`\n# Syntax = a/b:1\n", "syntax").as_deref(),
+        Some("a/b:1")
+    );
+    assert_eq!(
+        parser_directive("# a comment\n# syntax=docker/dockerfile:1\n", "syntax"),
+        None
+    );
+    assert_eq!(parser_directive("FROM x\n# syntax=a\n", "syntax"), None);
+}
+
+#[test]
+fn release_dockerfile_uses_no_floating_frontend() {
+    if let Some(frontend) = parser_directive(&read("deploy/release/Dockerfile"), "syntax") {
+        let digest = frontend
+            .split_once("@sha256:")
+            .map(|(_, d)| d)
+            .unwrap_or("");
+        assert!(
+            digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+            "deploy/release/Dockerfile: `# syntax={frontend}` is not pinned by digest; drop it (the \
+             digest-pinned BuildKit's built-in frontend is used) or pin it"
+        );
+    }
+}
+
+#[test]
+fn release_workflow_checks_the_image_it_pushes() {
+    let wf = read(".github/workflows/release.yml");
+    assert!(wf.contains("scripts/release-image-check.sh \"$layout\" dist \"$VERSION\""));
+    assert!(wf.contains("oci-layout://${LAYOUT}@${INDEX_DIGEST}"));
+    let script = root().join("scripts/release-image-check.sh");
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(&script)
+            .unwrap_or_else(|e| panic!("{}: {e}", script.display()))
+            .permissions(),
+    );
+    assert!(
+        mode & 0o111 != 0,
+        "scripts/release-image-check.sh is executable"
     );
 }
 

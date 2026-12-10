@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # ODYS Guard release image (DESIGN.md section 14, "Release"), built by .github/workflows/release.yml from the
 # release binaries themselves, so the image runs the exact bytes listed in SHA256SUMS.
 #
@@ -8,6 +6,8 @@
 # The build context holds guard-linux-amd64 and guard-linux-arm64 (static musl binaries). There is no RUN
 # step, so a multi-architecture build needs no emulation. The runtime base, labels, user, entrypoint and
 # command are those of the final stage of the main Dockerfile (crates/guard/tests/release_files.rs checks it).
+# No `# syntax=` line: the Dockerfile frontend built into the digest-pinned BuildKit (BUILDKIT_IMAGE in
+# release.yml) is used, not a floating docker/dockerfile image pulled at build time.
 
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
