@@ -6,7 +6,7 @@ records carry. Records are written by the tools; this page summarises them and n
 row's evidence lives. Approvals of HIGH actions come from the owner (remote session) and are run with
 `./odys approve|deny <hash>` exactly as instructed.
 
-## Tally across all rows (recomputed from the rows, 2026-12-10, through row 41)
+## Tally across all rows (recomputed from the rows, 2026-12-10, through row 42)
 
 **14 of 14 scenarios have at least one VALID live row.** Row numbers restart in the 2026-12-08 rerun; each row below is
 cited with its section.
@@ -15,7 +15,7 @@ cited with its section.
   - pod-crash (F01): rerun row 3, pre-flight A row 33.
   - service-latency (F02): cycle row 3, rerun row 4.
   - service-errors (F03): cycle row 1, rerun row 1, pre-flight B row 37.
-  - postgres-lock-contention (F04): cycle row 18, rerun row 17, pre-flight B row 38, pre-flight C row 40.
+  - postgres-lock-contention (F04): cycle row 18, rerun row 17, pre-flight B row 38, pre-flight C rows 40 and 42.
   - redis-latency (F05): cycle row 9, rerun row 5.
   - bad-deploy (F06): cycle rows 14, 16, 20, 22; rerun rows 16, 32.
   - kafka-consumer-lag (F07): cycle row 6, rerun row 6.
@@ -684,6 +684,7 @@ limitation.
 | 39 | postgres-lock-contention (F04) | 540792653930927589 (21 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 4 checks, 0 breaching; min MemAvailable 59.31 GiB; max ingress 0 rps | infrastructure (world deploy): async qualification 'resolve RabbitMQ pod for queue queue-002: backing resource mq-rabbit-001 has 0 usable RabbitMQ pods; want exactly 1' (before ca316e1b); re-run on a new seed after the fix |
 | 40 | postgres-lock-contention (F04) | 4297656515639203213 (1 refused) | VALID_EPISODE | yes (22 s) | IN_TOPK -> IN_TOPK | 41 decisions (NOT_GOVERNED 20, ALLOWED 15, REFUSED 4, PENDING_APPROVAL 2); executed: terminate_db_connections SUCCEEDED | HIGH, APPROVED by the owner (local_user, 10:01:13Z) | RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (7560 windows scored, 600 abstained) | LLM 4/7 accepted, 3 template | 92 checks, 0 breaching; min MemAvailable 56.67 GiB; max ingress 1.739226666666667 rps |  |
 | 41 | postgres-lock-contention (F04) | 7179912033662406761 (5 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 5 ticks, 0 breaching; min MemAvailable 59.07 GiB | infrastructure (world deploy): async qualification 'inspect RabbitMQ consumers for queue queue-001: kubectl command canceled: context deadline exceeded' |
+| 42 | postgres-lock-contention (F04) | 3967226440862048949 (5 refused) | VALID_EPISODE | yes (12.8 s) | CORRECT -> CORRECT | 36 decisions (NOT_GOVERNED 15, ALLOWED 14, REFUSED 7: 4 approval pending, 3 effect-confirmation holds); 32 views skipped stale; executed: terminate_db_connections ACCEPTED (connector journal #220) | HIGH, APPROVED by the owner (local_user, channel cli, 15:35:02Z, 80 s after the request) | RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6 streams; M1 detection 15/15, false alarm 0/46; M2 10/15, 3/46; M3 and M4 0/15; M5 abstained (model agreement) | LLM 6/10 accepted, 4 template | 97 checks, 0 breaching; min MemAvailable 49.45 GiB; max ingress 1.2 rps |  |
 
 **Row 39, F04 f04.25, INVALID (infrastructure).** The same RabbitMQ deploy failure as rows 35 and 36. Neither Mission
 Control nor the recorder had started; they wait for the first live view. Kubelet: the pod started at 08:58:29. Every
@@ -712,6 +713,33 @@ CrashLoopBackOff restart (10, 20, 40, 80 s), which a 10 s budget cannot cover. c
 expectation the backing readiness window (120 s) to settle. It also reports the last observed reason when the window
 closes mid-command. The seed is consumed; a rerun uses a new seed.
 
+**Cluster recreated, 15:12-15:18Z.** On the owner's go: `./odys setup` (build 30dfbc744f67, which includes ca85ff0b),
+`./odys down`, then `./odys up --cpus 12 --memory-gib 40 --max-pods 250` (session until 03:12Z). Mission Control ran
+with the wording fixes (cc376ad6).
+
+**15:19Z, refused as host busy (no seed used).** My own launch shell also ran a `pgrep` whose pattern contained "go test",
+which the busy-host check matches. That is the same mistake as 08:55Z. Nothing was launched (raw label h-f04).
+
+**Row 42, F04 f04.71, VALID: the HIGH action was approved by the owner and executed, recorded in Mission Control's Live
+perspective.**
+- **Deploy:** passed with the 120 s settle window. The first live view came at 15:29:03Z, 5.5 min after `running`.
+- **Fault and root cause:** detected in 12.8 s. The root cause DB_LOCK_CONTENTION at svc-021/datastore:d0:postgres was
+  correct from the first diagnosis on.
+- **Proposed:** terminate_db_connections on dependency/postgres (HIGH, confidence 0.67 MODERATE). Governance opened the
+  approval request at 15:33:44Z (hash `033f40f8…`, expiring 15:38:42Z).
+- **Approved:** the owner approved at 15:35:02Z with `./odys approve` from their own terminal. The record shows
+  `channel: cli` and approver_kind local_user. The Mission Control modal was on screen (the recorder opened it and closed
+  it with Esc) but was not the channel used.
+- **Executed:** governance ALLOWED it at live window 24; the connector executed it (journal #220, ACCEPTED).
+- **Credited:** the sealed evaluation shows RECOVERED in 30 s and CREDITED (`brain credited True`). The approval wait was
+  80 s, within budget.
+- **Display gap seen in the footage:** while the approval was pending, the decisions table showed those windows as
+  REFUSED (rule APPROVAL_REQUIRED). They are waiting for a person, not refused. That is display wording only and is not
+  fixed yet.
+- **Not done by me:** I did not approve or deny anything; the watcher only read `odys pending`.
+- **Footage:** `~/odys-v1-out/demo/raw/` i-f04-live.webm (full screen 1080p, 23:10) and i-f04-verdict.webm. The shot
+  list is section i of `SHOTLIST.md`.
+
 ### Open problems after C (not fixed)
 
 - **HIGH approval requests are opened without the Engine's preconditions** (above).
@@ -724,3 +752,11 @@ closes mid-command. The seed is consumed; a rerun uses a new seed.
   generalization, self-observability, acceptance).
 - **Mission Control still shows no credit verdict.** The live operation row stays "pending measurement".
 - **The narrator's LLM text passed the grounding check on 4 of 7 decisions**; the other 3 fell back to the template.
+
+### Post-release list
+
+- **Queue consumers reconnect with backoff.** This is the real fix behind the 120 s settle window (ca85ff0b). Today a
+  RabbitMQ consumer has no in-process reconnect: one that starts before its broker is ready exits and returns only on
+  the kubelet's CrashLoopBackOff restart. The deploy qualification waits that out (row 41 failed before the window was
+  widened). With an in-process reconnect and backoff, the consumer registers seconds after the broker is ready, and the
+  window could shrink back.
