@@ -116,7 +116,7 @@ export function ContextBar({ onSignOut }: { onSignOut: () => void }) {
             />
           ) : null}
           {DEMO_AUTHORITY && !meta.synthetic && meta.bundle_kind === 'SEALED_EXPORT' ? <ProvChip kind="TEST" testId="demo-authority-chip" /> : null}
-          {q && view !== 'catalog' ? <ProvChip kind={q} testId="qualification-chip" /> : null}
+          {q && view !== 'catalog' ? <ProvChip kind={q} testId="qualification-chip" label={q === 'NOT_QUALIFIED' ? 'DATASETS NOT SCIENTIFICALLY QUALIFIED' : undefined} /> : null}
           {evidence ? (
             <span className="ctx-chip evidence" data-testid="evidence-chip" title={`Evidence source (the operator's provenance label): ${evidence}`}>
               {evidence}

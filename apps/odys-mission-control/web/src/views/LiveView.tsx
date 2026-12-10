@@ -3,7 +3,8 @@
 // the governed operations of this one episode. No fault, target or evaluator truth is read here; the post-seal verdict is
 // the evaluator's scorecard, shown only on the evaluator origin once the episode is sealed.
 import { useMemo, useState } from 'react'
-import { LIVE_DECISION_ROUTE, LIVE_WORLD_ROUTE, SCORECARDS_ROUTE, type Schemas } from '../api/client'
+import { LIVE_DECISION_ROUTE, LIVE_ROUTE, LIVE_WORLD_ROUTE, SCORECARDS_ROUTE, type Schemas } from '../api/client'
+import { brainSummary } from '../lib/liveWording'
 import { useLiveRecords, useODYS } from '../api/hooks'
 import { useApp } from '../app/context'
 import { Loading, Panel } from '../components/DataState'
@@ -118,6 +119,17 @@ function LiveReasoning({ scope, ep, seq, onLatest }: { scope: string; ep: string
   const lead = r?.hypotheses.find((h) => h.status === 'LEADING')
   const sel = r?.candidate_actions.find((a) => a.action_id === r.outcome.selected_action_id)
   const models = (r?.explanation.bundle?.confidence?.basis ?? '').includes('MODELS')
+  // did governance let the connector execute this decision's action (at this window or a later one of the episode)?
+  const lq = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
+  const obs = data(lq.data as { data?: Schemas['ODYSLiveSet'] })?.observations
+  const executed = !!(
+    d &&
+    sel &&
+    obs?.some((o) => {
+      const g = (o.governance ?? {}) as { executed?: boolean; action?: { action_id?: string } | null }
+      return o.episode_ref === ep && o.seq >= d.seq && g.executed === true && g.action?.action_id === sel.action_id
+    })
+  )
   return (
     <Panel
       title="Brain reasoning"
@@ -151,7 +163,7 @@ function LiveReasoning({ scope, ep, seq, onLatest }: { scope: string; ep: string
             Confidence {r.confidence.value.toFixed(2)} · evidence {r.confidence.evidence_grade}
             {models ? <span className="dim"> · model scores are advisory (ADVISE)</span> : null}
           </p>
-          <p className="reason-summary">{r.explanation.summary}</p>
+          <p className="reason-summary">{brainSummary(r.explanation.summary, executed)}</p>
           <ul className="reason-claims">
             {r.explanation.claims.slice(0, 4).map((c, i) => (
               <li key={i}>{c.claim}</li>

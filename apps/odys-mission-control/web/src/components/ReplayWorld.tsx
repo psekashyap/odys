@@ -261,7 +261,8 @@ function grid(ids: string[]): ReturnType<typeof layout> {
   const cols = 5
   const gx = W + 28
   const gy = H + 34
-  const nodes = new Map(ids.map((id, i) => [id, { x: (i % cols) * gx + W / 2, y: Math.floor(i / cols) * gy + H / 2, w: W, h: H }]))
+  const top = 22 // room for the suspect label drawn above a first-row node
+  const nodes = new Map(ids.map((id, i) => [id, { x: (i % cols) * gx + W / 2, y: top + Math.floor(i / cols) * gy + H / 2, w: W, h: H }]))
   const rows = Math.max(1, Math.ceil(ids.length / cols))
-  return { nodes, edges: new Map(), width: Math.min(ids.length, cols) * gx - 28, height: rows * gy - 28 } as unknown as ReturnType<typeof layout>
+  return { nodes, edges: new Map(), width: Math.min(ids.length, cols) * gx - 28, height: top + rows * gy - 28 } as unknown as ReturnType<typeof layout>
 }

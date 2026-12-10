@@ -12,6 +12,7 @@ import { shortSha, streamKind } from '../lib/format'
 import { scenarioAlias, scenarioName } from '../lib/scenarios'
 import { ProvChip } from './Provenance'
 import { DecisionExplanation } from './DecisionExplanation'
+import { collapseHeld, heldText, heldWaitS, plainRefusal } from '../lib/liveWording'
 import { OdysIncidentReport } from './IncidentReport'
 
 type View = Schemas['ODYSDecisionView']
@@ -935,22 +936,43 @@ function LiveEpisodes({ episodes }: { episodes: LiveEpisodeRow[] }) {
 export function LiveObservations({ scope, episode, latest, onPick }: { scope: string; episode?: string | null; latest?: number; onPick?: (seq: number) => void }) {
   const q = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
   const all = data(q.data)
+  const [showAll, setShowAll] = useState(false)
   // the live episode view shows only its own episode's rows, newest first
-  const set = useMemo(() => {
-    if (!all || !episode) return all
-    const obs = all.observations.filter((o) => o.episode_ref === episode)
-    return { ...all, episodes: all.episodes.filter((e) => e.episode_id === episode), observations: latest ? obs.slice(-latest).reverse() : obs }
-  }, [all, episode, latest])
+  const [set, total] = useMemo(() => {
+    if (!all || !episode) return [all, 0] as const
+    // consecutive effect-confirmation holds of the same action collapse into one row (display only)
+    const obs = collapseHeld(all.observations.filter((o) => o.episode_ref === episode))
+    const shown = latest && !showAll ? obs.slice(-latest) : obs
+    return [{ ...all, episodes: all.episodes.filter((e) => e.episode_id === episode), observations: latest ? shown.reverse() : shown }, obs.length] as const
+  }, [all, episode, latest, showAll])
   return (
     <Panel
       title="Live remediation loop (during the episode)"
-      subtitle="The real ODYS Brain on the executor's live Brain-safe views, the SHADOW model streams, governance and, in mode auto, what the connector executed. As stated by the records; an execution is labelled Live only when this host's verified connector journal holds it."
+      subtitle={
+        episode
+          ? "The ODYS Brain on this episode's live views, the model streams, governance and what the connector executed, as stated by the records. Held: governance waits until the incident's effect is confirmed before it lets an action through."
+          : "The real ODYS Brain on the executor's live Brain-safe views, the SHADOW model streams, governance and, in mode auto, what the connector executed. As stated by the records; an execution is labelled Live only when this host's verified connector journal holds it."
+      }
       env={q.data}
       testId="odys-live"
+      actions={
+        episode && latest && total > latest ? (
+          <button type="button" className="btn small ghost" data-testid="live-rows-toggle" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? `newest ${latest}` : `show all ${total}`}
+          </button>
+        ) : undefined
+      }
     >
       {set ? (
         <div>
-          <p className="note dim">{set.statement}</p>
+          {episode ? (
+            <details className="note dim">
+              <summary>About these records</summary>
+              {set.statement}
+            </details>
+          ) : (
+            <p className="note dim">{set.statement}</p>
+          )}
           <p className="note dim">read {set.scanned_at}</p>
           <LiveEpisodes episodes={set.episodes} />
           {set.observations.length === 0 ? <p className="note dim">No live observation was recorded.</p> : null}
@@ -973,6 +995,8 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                 const g = (o.governance ?? {}) as LiveGov
                 const h = (o.handoff ?? null) as LiveHandoff | null
                 const m = (o.models ?? {}) as LiveModels
+                const held = episode ? heldWaitS(g) : null
+                const heldN = (o as { held?: { n: number; from: number; to: number } }).held
                 const scored = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.SCORED ?? 0), 0)
                 const ns = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.NOT_SCOREABLE ?? 0), 0)
                 return (
@@ -989,7 +1013,7 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                     onClick={onPick ? () => onPick(o.seq) : undefined}
                   >
                     <td>
-                      {o.seq}
+                      {heldN && heldN.n > 1 ? `${heldN.from}–${heldN.to}` : o.seq}
                       {set.episodes.length > 1 ? <div className="dim mono">{o.episode_ref}</div> : null}
                     </td>
                     <td className="mono" data-freshness={o.timing?.freshness ?? ''}>
@@ -1018,10 +1042,28 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                         </span>
                       )}
                     </td>
-                    <td>
-                      {g.result ? (
+                    <td data-held={held !== null ? String(heldN?.n ?? 1) : undefined}>
+                      {held !== null ? (
                         <>
-                          <b>{g.result}</b> <span className="dim">{g.disposition} · {g.effective_mode}</span>
+                          <b className="held">{heldText(held)}</b>
+                          {heldN && heldN.n > 1 ? <span className="dim"> · held ×{heldN.n}</span> : null}
+                          {g.action ? (
+                            <div>
+                              <b>{g.action.kind}</b> <code>{g.action.target}</code>
+                              {g.tier ? <span className="dim"> · {g.tier}</span> : null}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : g.result ? (
+                        <>
+                          <b>{g.result}</b>{' '}
+                          {episode ? (
+                            <span className="dim" title={`${g.disposition ?? ''} · mode ${g.effective_mode ?? '-'}`}>
+                              {g.result === 'ALLOWED' && g.executed ? 'executed' : g.disposition === 'NO_ACTION' ? 'no action' : ''}
+                            </span>
+                          ) : (
+                            <span className="dim">{g.disposition} · {g.effective_mode}</span>
+                          )}
                           {g.action ? (
                             <div>
                               <b>{g.action.kind}</b> <code>{g.action.target}</code>
@@ -1036,11 +1078,17 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                           ) : null}
                           {g.refusals?.length ? (
                             <ul className="odys-problems">
-                              {g.refusals.map((r, i) => (
-                                <li key={i}>
-                                  <b>{r.rule}</b> {r.detail}
-                                </li>
-                              ))}
+                              {g.refusals.map((r, i) =>
+                                episode ? (
+                                  <li key={i} title={`${r.rule ?? ''}: ${r.detail ?? ''}`}>
+                                    {plainRefusal(r)}
+                                  </li>
+                                ) : (
+                                  <li key={i}>
+                                    <b>{r.rule}</b> {r.detail}
+                                  </li>
+                                ),
+                              )}
                             </ul>
                           ) : null}
                         </>

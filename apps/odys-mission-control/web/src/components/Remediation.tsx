@@ -29,6 +29,7 @@ import {
 import { useApprovals, useLiveEpisode, useLiveRecords, useODYS } from '../api/hooks'
 import { Failure, Loading, Panel } from './DataState'
 import { ProvChip, provenanceOf } from './Provenance'
+import { brainSummary } from '../lib/liveWording'
 import { scenarioAlias, scenarioName } from '../lib/scenarios'
 
 // the URL `./odys ui` printed carries the session token: taken into this tab's
@@ -577,7 +578,7 @@ function ApprovalModal({
         <h3>The Brain&apos;s reasoning</h3>
         {d ? (
           <>
-            <p className="modal-summary">{d.record.explanation.summary}</p>
+            <p className="modal-summary">{brainSummary(d.record.explanation.summary, true)}</p>
             <ul className="modal-claims">
               {d.record.explanation.claims.slice(0, 5).map((c, i) => (
                 <li key={i}>{c.claim}</li>
