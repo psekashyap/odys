@@ -1,4 +1,4 @@
-"""Compound recovery evaluator, DC-1 v2 extension (odys.factory.v2.compound-recovery.dc1v2.v1 r3): FACTORY diagnostic recovery
+"""Compound recovery evaluator, DC-1 v2 extension (odys.factory.v2.compound-recovery.dc1v2.v1 r4): FACTORY diagnostic recovery
 of V2-DC-1:F02>F01/v2 (executor token E4/v11 behind the 72427b7 run-level pre-injection gate, rebound from af2ad14 with the gate source unchanged; cause F-SERVICE-LATENCY, effect
 F-POD-CRASH). Specification: this docstring and evaluator/compound_recovery.py.
 
@@ -19,6 +19,10 @@ never adopted) after independent review 1. Revision r3 supersedes r2 (CONTRACT_S
 r3 (BASE_CONTRACT_SHA256 d1ae6c45..., which supersedes r2 d1301d44...) and, like it, accepts the E4/v11 chain run under the
 world's own load-profile plan (scenario version 14, FactoryCausalChainVersion: only the traffic plan differs) exactly as version
 11; every other version still FAILs CR-IDENTITY. A normal reviewed code change: the owner waived the adoption ceremony.
+Revision r4 supersedes r3 (CONTRACT_SHA256 2622de11...): it extends base r4 (BASE_CONTRACT_SHA256 00261aec..., cd189345, owner
+instruction 2026-12-09: an E4 cause removed by an attributed ODYS remediation keeps the effect member's own later start in
+contract) and states the same e4_remediated_cause. The base moved to r4 without this extension, so from cd189345 on every
+DC-1 v2 evaluation was INCONCLUSIVE (CR-BASE); DC-1 v2 is an E4 chain run by the same base code, so it takes r4 unchanged.
 Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
 Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_gate_evidence.gate_evidence
@@ -49,16 +53,17 @@ PROJECTION_RTOL = 1e-9
 GATE_CEILING_MAX = 300.0               # af2ad14 dataset/manifest_gate.go:31 GateInternalCeilingRPS (guard v4 internal max)
 
 BASE_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'compound_recovery.py')
-BASE_CONTRACT_SHA256 = 'd1ae6c453a394b90b34e8a842f4109e22b7e25cd3786dc61bcba75e3340291da'   # base r3
+BASE_CONTRACT_SHA256 = '00261aec32b6b92725e30bed9cdb2d239c714fbba9d87ada7f4be18cb5749234'   # base r4 (cd189345)
 
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.dc1v2.v1',
     'contract_version': 1,
-    'contract_revision': 'r3',
+    'contract_revision': 'r4',
     'supersedes': [{'revision': 'r0', 'contract_sha256': '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'},
                    {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c'},
-                   {'revision': 'r2', 'contract_sha256': 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'}],
-    'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r3', 'contract_sha256': BASE_CONTRACT_SHA256,
+                   {'revision': 'r2', 'contract_sha256': 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'},
+                   {'revision': 'r3', 'contract_sha256': '2622de11c681f082f5a7b8823aacf56522ce29416e2daf8b71c4ebea8bcb3726'}],
+    'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r4', 'contract_sha256': BASE_CONTRACT_SHA256,
                 'module': 'evaluator/compound_recovery.py',
                 'reuse': 'r2 executed as a private module object with this contract table; r2 never mutated'},
     'scope': 'FACTORY diagnostic recovery of DC-1 v2 behind the release pre-injection gate; not QUALIFY qualification, not '
@@ -72,6 +77,7 @@ CONTRACT = {
                  'distinct_services': True},
     },
     'effect_member': copy.deepcopy(_r2.CONTRACT['effect_member']),
+    'e4_remediated_cause': _r2.CONTRACT['e4_remediated_cause'],   # base r4
     'phase_policy': copy.deepcopy(_r2.CONTRACT['phase_policy']),
     'post_cause_offset_ns': _r2.CONTRACT['post_cause_offset_ns'],
     'clearance_journal_equality': _r2.CONTRACT['clearance_journal_equality'],
@@ -113,7 +119,7 @@ def _base():
     mod.__file__, mod.__package__ = BASE_MODULE, __package__
     exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the repository's own r2 source
     if mod.CONTRACT_SHA256 != BASE_CONTRACT_SHA256:
-        return None, 'the base evaluator contract is %s, not the r3 contract this extension extends %s' % (
+        return None, 'the base evaluator contract is %s, not the r4 contract this extension extends %s' % (
             mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
     mod.CONTRACT = CONTRACT
     mod.CONTRACT_SHA256 = CONTRACT_SHA256
