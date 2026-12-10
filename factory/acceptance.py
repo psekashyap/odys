@@ -313,11 +313,20 @@ class WinStats:
         self.pp = pp or {}
         self._cache = {}
         self._units = {}
+        self._ser = {}
 
     def total_windows(self):
         return sum(s['n'] for s in self.segs)
 
     def _series(self, stat, which):
+        """The per-segment unit series of a statistic, built once per (series kind, which): every judged length reads the same
+        series (p95 and frac share the cumulative bucket arrays), and no caller changes it."""
+        key = ('cum' if stat in ('p95', 'frac') else stat, which)
+        if key not in self._ser:
+            self._ser[key] = self._build_series(stat, which)
+        return self._ser[key]
+
+    def _build_series(self, stat, which):
         out = []
         for s in self.segs:
             if stat == 'ratio':

@@ -1779,6 +1779,22 @@ class Revision17(unittest.TestCase):
         self.assertEqual(self._seg(lambda s: s['slots']['svc-orders/pg-main'].__setitem__('latency_windows', sw)), [
             "segments[0].slots.svc-orders/pg-main.latency_windows: the windows do not sum to the segment latency map at le ['0.005']"])
 
+    def test_stepper_is_step(self):
+        """_windows_sum's bisecting _stepper gives _step's value for every key: sparse, unsorted, repeated le spellings
+        (the first in dict order wins), +Inf, keys between, below and above the present ones, NaN."""
+        import random
+        rng = random.Random(7)
+        les = ['0.001', '0.005', '0.01', '0.025', '0.05', '0.1', '0.25', '0.5', '1', '2.5', '5', '10', '+Inf']
+        probes = les + ['0.0001', '0.007', '0.3', '7', '1e3', '1.0', '0.10', 'NaN']
+        maps = [{}, {'+Inf': 3}, {'0.1': 2, '0.10': 5, '+Inf': 9}, {'0.10': 5, '0.1': 2}, {'NaN': 4, '1': 1}]
+        for _ in range(300):
+            keys = rng.sample(les + ['1.0', '0.10', '1e1'], rng.randint(1, 10))
+            maps.append({k: rng.randint(0, 50) for k in keys})
+        for h in maps:
+            at = world._stepper(h)
+            for k in probes + list(h):
+                self.assertEqual(at(k), world._step(h, k), (h, k))
+
     # ---- I1 1(b) queue conservation
     def test_queue_conservation(self):
         q = world.example_measurement()['segments'][0]['slots']['svc-worker/orders-q']

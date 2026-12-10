@@ -718,6 +718,8 @@ class Candidate(unittest.TestCase):
         self.ours = {sid: [r[:4] + ('2/4',) if r[4] else r for r in OURS] for sid in STREAMS}
         self.assertEqual(self.status(proper), {'M5-D01': 'PASS', 'M5-D02': 'PASS'}, 'the same exact rational written another way is the same score')
 
+    @unittest.skipUnless(os.path.isfile(parity.M5_INVESTIGATION), 'the recorded M5 parity investigation is not installed at %s '
+                         '(odys setup --models)' % parity.M5_INVESTIGATION)
     def test_the_agreement_check_scores_the_csv_whose_hash_it_checked(self):
         res = parity.m5_agreement(FAKE_CSV)
         self.assertEqual(self.scored, [(sid, FAKE_CSV, res['features_csv_sha256']) for sid in STREAMS])

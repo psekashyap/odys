@@ -53,7 +53,7 @@ PRODUCER = 'factory/families/f04.py'
 PG_TECH = 'db.postgres'
 
 # ---- mechanism facts of the world runtime (physics of the bounded wait; none is an acceptance value)
-LOCK_WAIT_THRESHOLD_MS = 250      # arena/internal/intervention/registry.go:593 LockWaitThreshold
+LOCK_WAIT_THRESHOLD_MS = 250      # arena/internal/intervention/registry.go:599 LockWaitThreshold
 LOCK_WAIT_S = LOCK_WAIT_THRESHOLD_MS / 1000.0
 OVERRIDE_LO_MS = 250              # arena/internal/worldgen/overrides.go:52 MinLockTimeoutMs (exclusive)
 OVERRIDE_HI_MS = 1000             # overrides.go:53 MaxLockTimeoutMs (exclusive)
@@ -71,7 +71,7 @@ WORLDGEN_OP_LIST = ('query', 'update')   # generator.go:1716-1760: CROSS-CHECK O
 # Every line-cited Go constant above, as (repo-relative path, line, the exact stripped source line); checked against the Go source by
 # test_f04 (TestCitations), so a moved or changed constant fails the family tests instead of leaving a stale citation.
 CITES = (
-    ('arena/internal/intervention/registry.go', 593, 'const LockWaitThreshold = 250 * time.Millisecond'),
+    ('arena/internal/intervention/registry.go', 599, 'const LockWaitThreshold = 250 * time.Millisecond'),
     ('arena/internal/worldgen/overrides.go', 52, 'MinLockTimeoutMs = 250'),
     ('arena/internal/worldgen/overrides.go', 53, 'MaxLockTimeoutMs = 1000'),
     ('arena/internal/worldgen/overrides.go', 229, 'case l.LockTimeoutMs <= MinLockTimeoutMs || l.LockTimeoutMs >= MaxLockTimeoutMs:'),
@@ -91,7 +91,7 @@ CITES = (
     ('arena/internal/datastore/backend.go', 283, 'func (b *PostgresBackend) Query(ctx context.Context, rows int) error {'),
 )
 SOURCES = {
-    'lock_wait_threshold_ms': 'arena/internal/intervention/registry.go:593 LockWaitThreshold',
+    'lock_wait_threshold_ms': 'arena/internal/intervention/registry.go:599 LockWaitThreshold',
     'override_bounds_ms': 'arena/internal/worldgen/overrides.go:48-53,229 MinLockTimeoutMs / MaxLockTimeoutMs, exclusive',
     'pool_size': 'arena/internal/config/config.go:12 DefaultDatastorePoolSize (datastore/backend.go:128 MaxConns)',
     'hop_ms': 'arena/internal/worldgen/runtime_overhead.go:33 overheadHTTPHopMs',

@@ -57,6 +57,7 @@ Conventions (1.2, stated here and enforced by the validator):
     pre-injection segment. 1.4 adds the optional `gate_a.per_service {service: {crash_to_ready_s?, rollout_s?, undo_s?}}`, each a
     {value, provenance} number like the others, with at least one timing per service; the top-level timings stay world-level.
 """
+import bisect
 import re
 
 from .. import common
@@ -269,6 +270,26 @@ def _step(h, k):
     return h[best] if best is not None else 0
 
 
+def _stepper(h):
+    """_step(h, k) for many k: h's (le, count) pairs sorted once and found by bisection, instead of a scan of every key per k.
+    The same value as _step: the first key of a repeated le value (dict order), and nothing at or below a NaN le."""
+    first = {}
+    for x in h:
+        v = _v.le_value(x)
+        if v == v and v not in first:
+            first[v] = h[x]
+    les = sorted(first)
+    counts = [first[v] for v in les]
+
+    def at(k):
+        kv = _v.le_value(k)
+        if kv != kv:
+            return 0
+        i = bisect.bisect_right(les, kv)
+        return counts[i - 1] if i else 0
+    return at
+
+
 INF_WINDOW_TOLERANCE = 1        # 1.10 (X-1): +Inf vs requests, per window and over the segment
 
 
@@ -277,7 +298,8 @@ def _windows_sum(total, windows, at, out, requests=None):
     if not windows or all(not w for w in windows):
         return
     keys = sorted(set(total).union(*windows), key=_v.le_value)
-    bad = [k for k in keys if abs(sum(_step(w, k) for w in windows) - _step(total, k)) > 1e-9]
+    steps, step_total = [_stepper(w) for w in windows], _stepper(total)
+    bad = [k for k in keys if abs(sum(at(k) for at in steps) - step_total(k)) > 1e-9]
     if bad:
         out.append('%s: the windows do not sum to the segment latency map at le %s' % (at, bad))
     if requests is not None:

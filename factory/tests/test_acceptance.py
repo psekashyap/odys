@@ -1037,6 +1037,8 @@ class TestR4Replay(unittest.TestCase):
     def _req(self, fam):
         return requirements(fam)
 
+    @unittest.skipUnless(os.path.isdir(DERIVE_OUT), 'the sealed-V1 replay records (factory/derive_out/records, from the V2 lab '
+                         'branch) are not in this tree')
     def test_no_loosening_without_both_controls(self):
         """Each replayed world is REFUSED and gets no tolerance at all (fail-closed): its stored replay record carries neither the
         stage seal nor the raw per-window series the windowed variance needs, and its namespace p95 bucket (67-123 % of the p95)
