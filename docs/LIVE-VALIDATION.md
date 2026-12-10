@@ -625,3 +625,65 @@ with no lift.
 - **Mission Control still has no view of the evaluator's credit verdict.** Row 37's credit is shown in the terminal cast.
 - **The incident narrator's LLM text passed the grounding check on 2 of 6 decisions (row 37) and 4 of 10 (row 38)**;
   the rest fell back to the template.
+
+
+## Pre-release pre-flight C, 2026-12-10 (same host; F04 rerun after two fixes; cluster recreated on build ca316e1b)
+
+Two fixes came before the rerun. Neither touches what the Brain sees.
+
+- **6f7b2a50 (planner).** An F04 world is eligible only with exactly one PostgreSQL datastore, the rule the Engine
+  applies as WORLD_POSTGRES_BOUND. The rerun's selection skipped f04.4, f04.5 and f04.6 (2, 3 and 3 PostgreSQL) for it.
+- **ca316e1b (deploy).** Before checking a queue, the deploy now waits for exactly one usable RabbitMQ, Redis or Kafka
+  pod. It waits for the rendered startup probe's allowance plus 60 s, at least 120 s: RabbitMQ 120 s, Kafka 150 s,
+  Redis 120 s. Before, it looked once inside a 10 s per-queue budget.
+
+Running the new build needed a new runtime image. `odys up` refuses a running cluster with a different image, so with
+the owner's approval odys-local was taken down and brought up again on the same limits (12 CPUs, 40 GiB, 250 pods).
+
+Launches that never became episodes (no seed consumed):
+
+- **08:55Z, refused as host busy:** my own launch command contained "go test", which the busy-host check matches.
+- **09:04Z, f04.59, refused before the GO:** the memory balloon was inflated (1.17 GiB).
+- **09:40Z, refused:** runtime image mismatch, before the cluster was recreated.
+
+Not fixed: governance still opens a HIGH approval request without first running the Engine's preconditions for that
+action (step 2 of the owner's request). That needs a dry-run path through the Engine's assessment, which reads the cluster
+and writes the audit log, plus an escalation verdict in place of the request, touching the governance verdict, the ledger
+and Mission Control. The planner rule covers the case that occurred (several PostgreSQL), so this is recorded as a known
+limitation.
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 39 | postgres-lock-contention (F04) | 540792653930927589 (21 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 4 checks, 0 breaching; min MemAvailable 59.31 GiB; max ingress 0 rps | infrastructure (world deploy): async qualification 'resolve RabbitMQ pod for queue queue-002: backing resource mq-rabbit-001 has 0 usable RabbitMQ pods; want exactly 1' (before ca316e1b); re-run on a new seed after the fix |
+| 40 | postgres-lock-contention (F04) | 4297656515639203213 (1 refused) | VALID_EPISODE | yes (22 s) | IN_TOPK -> IN_TOPK | 41 decisions (NOT_GOVERNED 20, ALLOWED 15, REFUSED 4, PENDING_APPROVAL 2); executed: terminate_db_connections SUCCEEDED | HIGH, APPROVED by the owner (local_user, 10:01:13Z) | RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (7560 windows scored, 600 abstained) | LLM 4/7 accepted, 3 template | 92 checks, 0 breaching; min MemAvailable 56.67 GiB; max ingress 1.739226666666667 rps |  |
+
+**Row 39, F04 f04.25, INVALID (infrastructure).** The same RabbitMQ deploy failure as rows 35 and 36. Neither Mission
+Control nor the recorder had started; they wait for the first live view. Kubelet: the pod started at 08:58:29. Every
+readiness probe (`rabbitmq-diagnostics -q ping`, 2 s) timed out until 08:59:03, and the deploy gave up by 08:59:09, inside the
+60 s its startup probe allows. Host CPU load (the row 36 explanation) does not cover this one. The deploy simply did not
+wait; ca316e1b fixes that.
+
+**Row 40, F04 f04.2, VALID: the HIGH action was approved by a person and executed.**
+- **Fault and root cause:** detected in 22 s, root cause DB_LOCK_CONTENTION on svc-009/datastore:d0:postgres.
+- **Proposed:** terminate_db_connections on dependency/postgres (HIGH). Governance opened the approval request at
+  10:00:53Z (hash `bf83c04d…`, expiring 10:05:53Z).
+- **Approved:** the owner ran `./odys approve` in tmux window `demo:approve` (recorded) at 10:01:13Z. The record shows
+  approver_kind local_user.
+- **Allowed:** governance ALLOWED it as "authorized by … (local_user)" (ledger 1652).
+- **Executed:** the connector executed pg_terminate on ds-001 (the world's one PostgreSQL) at 10:01:14-15Z, rc 0, and
+  marked the approval USED.
+- **Credited:** the sealed evaluation shows RECOVERED in 30 s and CREDITED, `brain credited True` (terminal cast 32:37.7).
+- **Not done by me:** I did not approve or deny anything; the watcher only read `odys pending`.
+
+### Open problems after C (not fixed)
+
+- **HIGH approval requests are opened without the Engine's preconditions** (above).
+- **The deploy time budget does not count the queue check.** episodeharness `ExperimentDeployOverhead` (300 s) leaves out
+  async qualification, which may now wait up to 120 to 150 s per backing resource. It did not count the check before
+  either.
+- **Earlier pre-existing test failures are unchanged:** worldgen TestF04EdgePolicy*, liveworld
+  TestEveryGeneratedWorldMaterializesOnA32VCPUHost, campaign TestHistoricalV1FreezeStillVerifiesUnchanged, episodeharness
+  timeouts, and the six factory Python modules that fail the same at HEAD (compound recovery, gate A offline,
+  generalization, self-observability, acceptance).
+- **Mission Control still shows no credit verdict.** The live operation row stays "pending measurement".
+- **The narrator's LLM text passed the grounding check on 4 of 7 decisions**; the other 3 fell back to the template.
