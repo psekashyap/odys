@@ -137,3 +137,25 @@ func (v kubectlAsyncQualificationVerifier) resolveRedisPod(
 		},
 	)
 }
+
+// consumerSettleWindow is how long a RabbitMQ or Redis Streams expectation
+// may take to settle (its consumer registered, no DLQ) once the backing pod is
+// usable: never less than the backing readiness window. A queue consumer has
+// no in-process reconnect (queue_transport.go: it exits for restart), so a
+// consumer that started before its broker was ready comes back only on the
+// kubelet's CrashLoopBackOff restart (10, 20, 40, 80 s). Live 2026-12-10 (F04
+// ep-1592c51639249234f770): the RabbitMQ pod was usable, queue-001 had no
+// consumer yet, and the fixed 10 s budget closed during rabbitmqctl
+// list_consumers. v.backingWindow overrides it in tests.
+func (v kubectlAsyncQualificationVerifier) consumerSettleWindow(provider string, timeout time.Duration) time.Duration {
+	window := v.backingWindow
+	if window <= 0 {
+		window = backingReadinessWindow(provider)
+	}
+
+	if timeout > window {
+		return timeout
+	}
+
+	return window
+}

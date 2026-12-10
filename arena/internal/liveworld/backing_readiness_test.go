@@ -123,3 +123,84 @@ func TestRabbitMQPodResolutionWaitsForReadiness(t *testing.T) {
 		t.Fatalf("pod=%q err=%v lookups=%d, want the pod once it is Ready (3 lookups)", pod, err, len(runner.calls))
 	}
 }
+
+func TestConsumerSettleWindowCoversABackoffRestart(t *testing.T) {
+	v := kubectlAsyncQualificationVerifier{}
+	for provider, want := range map[string]time.Duration{
+		"rabbitmq":      120 * time.Second,
+		"redis_streams": 120 * time.Second,
+	} {
+		if got := v.consumerSettleWindow(provider, defaultAsyncQualificationTimeout); got != want {
+			t.Fatalf("consumerSettleWindow(%s, %s) = %s, want %s", provider, defaultAsyncQualificationTimeout, got, want)
+		}
+	}
+	// the largest CrashLoopBackOff step a consumer restart can wait inside the
+	// backing readiness window (10, 20, 40, 80 s) plus a container start fits
+	if w := v.consumerSettleWindow("rabbitmq", defaultAsyncQualificationTimeout); w < 80*time.Second+30*time.Second {
+		t.Fatalf("settle window %s does not cover an 80 s backoff restart plus start", w)
+	}
+	if got := v.consumerSettleWindow("rabbitmq", 200*time.Second); got != 200*time.Second {
+		t.Fatalf("a longer configured timeout must win: got %s", got)
+	}
+	if got := (kubectlAsyncQualificationVerifier{backingWindow: 30 * time.Millisecond}).consumerSettleWindow("rabbitmq", time.Millisecond); got != 30*time.Millisecond {
+		t.Fatalf("test override: got %s", got)
+	}
+}
+
+// lateConsumerBroker: the RabbitMQ pod is usable, queue-001 has no consumer for
+// the first noConsumer list_queues reads (each taking delay), then one. With
+// blockConsumers, list_consumers blocks until its context closes.
+type lateConsumerBroker struct {
+	noConsumer     int
+	delay          time.Duration
+	blockConsumers bool
+	queueReads     int
+}
+
+func (b *lateConsumerBroker) Run(ctx context.Context, args ...string) (kubectlResult, error) {
+	joined := strings.Join(args, " ")
+	switch {
+	case len(args) > 0 && args[0] == "get":
+		return kubectlResult{Stdout: []byte(rabbitPods(true))}, nil
+	case strings.Contains(joined, "rabbitmq-diagnostics"):
+		return kubectlResult{}, nil
+	case strings.Contains(joined, "list_queues"):
+		b.queueReads++
+		time.Sleep(b.delay)
+		if b.queueReads <= b.noConsumer {
+			return kubectlResult{Stdout: []byte("queue-001\t0\t0\t0\n")}, nil
+		}
+		return kubectlResult{Stdout: []byte("queue-001\t1\t0\t0\n")}, nil
+	case strings.Contains(joined, "list_consumers"):
+		if b.blockConsumers {
+			<-ctx.Done()
+			return kubectlResult{}, fmt.Errorf("kubectl command canceled: %w", ctx.Err())
+		}
+		return kubectlResult{Stdout: []byte("queue-001\t<rabbit@node.1.1>\tsvc-017\ttrue\t1\t[]\n")}, nil
+	}
+	return kubectlResult{}, fmt.Errorf("unexpected kubectl call: %v", args)
+}
+
+var lateExpectation = asyncExpectation{Provider: "rabbitmq", Queue: "queue-001", Consumer: "svc-017", BackingResource: "mq-rabbit-001"}
+
+// Live 2026-12-10 F04 ep-1592c51639249234f770: the consumer registered only
+// after the per-queue budget (10 s); it now has the settle window.
+func TestRabbitMQConsumerRegisteringAfterThePerQueueBudgetSettles(t *testing.T) {
+	b := &lateConsumerBroker{noConsumer: 6, delay: 10 * time.Millisecond}
+	v := kubectlAsyncQualificationVerifier{runner: b, backingWindow: 5 * time.Second, pollInterval: time.Millisecond}
+	if err := v.verifyAsyncExpectation(context.Background(), "arena-ep-x", "rabbitmq", lateExpectation, 20*time.Millisecond); err != nil {
+		t.Fatalf("a consumer registering after the 20 ms budget but inside the settle window must settle: %v", err)
+	}
+}
+
+// The window closing during rabbitmqctl list_consumers reports what was last
+// observed, not the canceled command.
+func TestRabbitMQSettleDeadlineDuringAnExecReportsTheLastReason(t *testing.T) {
+	b := &lateConsumerBroker{noConsumer: 1, blockConsumers: true}
+	v := kubectlAsyncQualificationVerifier{runner: b, backingWindow: 50 * time.Millisecond, pollInterval: time.Millisecond}
+	err := v.verifyAsyncExpectation(context.Background(), "arena-ep-x", "rabbitmq", lateExpectation, time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "did not settle") || !strings.Contains(err.Error(), "queue has no consumers") ||
+		strings.Contains(err.Error(), "inspect RabbitMQ consumers") || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want a did-not-settle error naming the last reason", err)
+	}
+}

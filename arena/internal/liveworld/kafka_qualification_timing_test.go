@@ -1406,6 +1406,8 @@ func TestCP9RedisExpectationBudgetIgnoresKafkaWindow(t *testing.T) {
 		timeout:      40 * time.Millisecond,
 		pollInterval: time.Millisecond,
 		kafkaWindow:  10 * time.Second,
+		// the settle window (consumerSettleWindow) at its test scale
+		backingWindow: 40 * time.Millisecond,
 	}).Verify(context.Background(), prepared)
 
 	elapsed := time.Since(started)
@@ -1486,6 +1488,8 @@ func TestCP9RabbitMQExpectationBudgetIgnoresKafkaWindow(t *testing.T) {
 		timeout:      40 * time.Millisecond,
 		pollInterval: time.Millisecond,
 		kafkaWindow:  10 * time.Second,
+		// the settle window (consumerSettleWindow) at its test scale
+		backingWindow: 40 * time.Millisecond,
 	}).Verify(context.Background(), prepared)
 
 	elapsed := time.Since(started)

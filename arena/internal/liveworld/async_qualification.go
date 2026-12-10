@@ -274,7 +274,7 @@ func (v kubectlAsyncQualificationVerifier) verifyAsyncExpectation(
 
 		expectationCtx, cancel := context.WithTimeout(
 			ctx,
-			timeout,
+			v.consumerSettleWindow(provider, timeout),
 		)
 		err = v.waitForRedisExpectation(
 			expectationCtx,
@@ -304,7 +304,7 @@ func (v kubectlAsyncQualificationVerifier) verifyAsyncExpectation(
 
 		expectationCtx, cancel := context.WithTimeout(
 			ctx,
-			timeout,
+			v.consumerSettleWindow(provider, timeout),
 		)
 		err = v.waitForRabbitMQExpectation(
 			expectationCtx,
@@ -745,6 +745,17 @@ func (v kubectlAsyncQualificationVerifier) waitForRabbitMQExpectation(
 			)
 
 		if err != nil {
+			if ctx.Err() != nil {
+				// the window closed during an observation: report what was
+				// last observed, not the canceled command
+				return fmt.Errorf(
+					"queue %s did not settle before RabbitMQ qualification deadline: %s: %w",
+					expectation.Queue,
+					lastReason,
+					ctx.Err(),
+				)
+			}
+
 			return err
 		}
 
@@ -802,6 +813,15 @@ func (v kubectlAsyncQualificationVerifier) waitForRedisExpectation(
 			expectation,
 		)
 		if err != nil {
+			if ctx.Err() != nil {
+				return fmt.Errorf(
+					"queue %s did not settle before async qualification deadline: %s: %w",
+					expectation.Queue,
+					lastReason,
+					ctx.Err(),
+				)
+			}
+
 			return err
 		}
 

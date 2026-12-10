@@ -433,6 +433,8 @@ func TestDay4AAsyncQualificationTimesOutOnPersistentPending(
 		runner:       runner,
 		timeout:      10 * time.Millisecond,
 		pollInterval: 100 * time.Millisecond,
+		// the settle window (consumerSettleWindow) at its test scale
+		backingWindow: 10 * time.Millisecond,
 	}).Verify(
 		context.Background(),
 		prepared,
@@ -606,6 +608,8 @@ func TestDay4AAsyncQualificationTimesOutWhenConsumerGroupMissing(
 		runner:       runner,
 		timeout:      10 * time.Millisecond,
 		pollInterval: 100 * time.Millisecond,
+		// the settle window (consumerSettleWindow) at its test scale
+		backingWindow: 10 * time.Millisecond,
 	}).Verify(
 		context.Background(),
 		prepared,
