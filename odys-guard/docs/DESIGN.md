@@ -1906,6 +1906,18 @@ Notes on these choices:
   `tests/e2e/tests/zz_conform.rs`, which replays the log the kind run left with `guard audit conform`.
   Planned (v0.2 or later): the medium configuration nightly, and `guard audit verify` and `guard audit
   conform` over every log the jobs produce.
+- **Release** (`.github/workflows/release.yml`). On a tag `v*`: `scripts/release-version.sh` requires the
+  tag to be `v` + the workspace version and the chart's `appVersion` to be that version; the static musl
+  `guard` is built natively for amd64 (`ubuntu-24.04`) and arm64 (`ubuntu-24.04-arm`), each checked to be
+  static and to report its version, as `guard-<version>-linux-<arch>`, with `SHA256SUMS` over both; the
+  image `ghcr.io/psekashyap/odys-guard:<version>` (linux/amd64 and linux/arm64) is built from those same
+  binaries with `deploy/release/Dockerfile` (the runtime base, labels, user and entrypoint of the main
+  Dockerfile's final stage, no `RUN`; `crates/guard/tests/release_files.rs` checks it) and pushed with
+  `GITHUB_TOKEN`; the binaries and `SHA256SUMS` are attached to the GitHub release of the tag, created
+  with `RELEASE-NOTES.md` as its notes if it does not exist. Both architectures are required: cutting
+  arm64 (the Binary item above) means removing its matrix leg and platform from the workflow.
+  `workflow_dispatch` is a dry run of the same builds without login, push or release. Only the image job
+  may write packages and only the release job may write contents.
 - **CI tool versions**, current at design time: runner `ubuntu-24.04`, named explicitly and not
   `ubuntu-latest`; `cargo-deny` through `EmbarkStudios/cargo-deny-action@v2`, with the action's
   `rust-version` input set to the project toolchain because its image carries an older one;
