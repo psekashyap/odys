@@ -6,6 +6,33 @@ records carry. Records are written by the tools; this page summarises them and n
 row's evidence lives. Approvals of HIGH actions come from the owner (remote session) and are run with
 `./odys approve|deny <hash>` exactly as instructed.
 
+## Tally across all rows (recomputed from the rows, 2026-12-10, through row 40)
+
+**14 of 14 scenarios have at least one VALID live row.** Row numbers restart in the 2026-12-08 rerun; each row below is
+cited with its section.
+
+- **Families (9 of 9):**
+  - pod-crash (F01): rerun row 3, pre-flight A row 33.
+  - service-latency (F02): cycle row 3, rerun row 4.
+  - service-errors (F03): cycle row 1, rerun row 1, pre-flight B row 37.
+  - postgres-lock-contention (F04): cycle row 18, rerun row 17, pre-flight B row 38, pre-flight C row 40.
+  - redis-latency (F05): cycle row 9, rerun row 5.
+  - bad-deploy (F06): cycle rows 14, 16, 20, 22; rerun rows 16, 32.
+  - kafka-consumer-lag (F07): cycle row 6, rerun row 6.
+  - rabbitmq-consumer-lag (F08): cycle row 7, rerun row 7.
+  - object-store-latency (F09): cycle row 8, rerun row 8, pre-flight A row 34.
+- **Compounds (5 of 5):**
+  - chained-latency-pod-crash (DC-1v2): rerun row 9.
+  - chained-errors-pod-crash (DC-2v2): cycle row 19, rerun row 24.
+  - errors-plus-bad-deploy (IC-1): cycle row 15, rerun row 31.
+  - errors-plus-pod-crash (IC-2v2): rerun row 29.
+  - chained-kafka-lag-pod-crash (QW-1v2): rerun row 30.
+- **Not counted:** the healthy controls (healthy, healthy-harmless-deploy, healthy-traffic-surge) are not among the 14.
+  Each has a VALID rerun row (rows 13, 14, 15).
+
+A VALID row says the experiment worked. It does not say the Brain was right or that an action was credited; those are
+per-row columns.
+
 ## Environment
 
 | | |
@@ -73,8 +100,8 @@ recorded, re-run on a new seed).
 - Window: VM resized to e2-standard-16 at about 08:10Z on 2026-12-07; the last episode ended and `./odys down` ran at
   00:23Z on 2026-12-08: about 16.2 VM hours. The cluster was idle about 21:00-22:53Z waiting for an owner answer (over the
   15 min cost rule).
-- 14 scenarios, 22 rows. VALID at least once: F02, F03, F04, F05, F06, F07, F08, F09, IC-1, chained-errors-pod-crash (10 of 14). Never
-  VALID: F01 and chained-kafka-lag-pod-crash (the pod-crash effect not observed), chained-latency-pod-crash and errors-plus-pod-crash (no eligible world).
+- 14 scenarios, 22 rows. VALID at least once: F02, F03, F04, F05, F06, F07, F08, F09, IC-1, chained-errors-pod-crash (10 of 14 in this cycle; 14 of 14 across all rows to date, see the tally at the top). Never
+  VALID in this cycle: F01 and chained-kafka-lag-pod-crash (the pod-crash effect not observed), chained-latency-pod-crash and errors-plus-pod-crash (no eligible world).
 - Live actions: one LOW restart executed and credited (F03, recovered in 30 s); escalate (LOW) in F01, F07, F08, IC-1 and
   the F06 approve run, never credited.
 - HIGH approvals: expiry exercised live (F06 row 16, the owner's id sent through the remote session, no answer); deny

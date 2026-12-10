@@ -28,7 +28,7 @@ shown as they were.
 | detected in 22 s | walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 (Detection "yes (22 s)") |
 | approved 10:01:13Z, request expiring 10:05:53Z (approval window) | reel 19-25 s; walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 note (approval request "expiring 10:05:53Z", owner approval "at 10:01:13Z") |
 | recovered in 30 s, credited (postgres-lock-contention) | reel 30-36 s; walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 ("RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True)") |
-| 10 of 14 scenarios validated live in one cycle | reel numbers card | docs/LIVE-VALIDATION.md, Cycle summary ("VALID at least once: ... (10 of 14)") |
+| 10 of 14 scenarios validated live in one cycle (as rendered; the tally across all rows is now 14 of 14, to be shown at the next render) | reel numbers card | docs/LIVE-VALIDATION.md, Cycle summary ("VALID at least once: ... (10 of 14)") |
 | 84 services, the largest live world, fault fixed and credited | reel numbers card; walkthrough "Scale" | docs/SCALE.md, "The largest fault episode" (f03.6, 84 services; the LOW restart SUCCEEDED, recovery 30 s, credited) |
 | detected in 27 s, recovered in 30 s (84 services) | walkthrough "Scale" | docs/SCALE.md, "The largest fault episode" ("Detection in 27 s"; "Recovery took 30 s and was credited") |
 | 2 race conditions found with TLA+ and fixed / closed | reel numbers card; walkthrough "Safety" | docs/FORMAL-VERIFICATION.md, "What the check found about the code" (the STOP/action race and the Factory writer-lock gap, both closed) |
