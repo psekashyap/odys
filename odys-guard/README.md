@@ -8,7 +8,8 @@ of the cluster, then executes the action with its own credentials, waits for a h
 refuses. After a change it judges the outcome, and every request and decision goes into a hash-chained
 audit log.
 
-Version 0.1.0. Apache-2.0. No image is published yet: you build it from the [Dockerfile](Dockerfile).
+Version 0.1.0. Apache-2.0. [RELEASE-NOTES.md](RELEASE-NOTES.md) lists what the v0.1.0 release publishes
+(an image and static binaries); the quickstart below builds the image from the [Dockerfile](Dockerfile).
 
 ## Quickstart on kind
 
