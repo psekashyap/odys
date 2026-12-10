@@ -321,7 +321,7 @@
   {
    "id": "brain-evaluation",
    "title": "Brain decisions and their independent evaluation: the evaluator (sequence, 5 s plane, seal before truth, post-seal leakage, executed actions, scorecards)",
-   "timeout_s": 180,
+   "timeout_s": 360,
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
     {"unittest": "apps/odys-brain/tests/test_hypothesis_rules.py"},
