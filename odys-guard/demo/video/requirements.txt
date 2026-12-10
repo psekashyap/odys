@@ -1,0 +1,3 @@
+# The agent harness of the product video (demo/video/agent.py, capture.py): the official Anthropic
+# Python SDK and the MCP Python SDK (streamable HTTP client).
+anthropic[mcp]

@@ -10,7 +10,8 @@
 #      complete, and applies them again after an interrupted run;
 #   5. tokens for agent:claude-code and operator:demo, generated here (demo/out/tokens, never committed),
 #      in a Secret that holds only their SHA-256;
-#   6. the chart with demo/values.yaml (admission policies enforcing);
+#   6. the chart with demo/values.yaml (admission policies enforcing), then EXTRA_VALUES if set: one more
+#      Helm values file layered on top (the product video uses demo/video/values.yaml);
 #   7. port-forwards: agent listener on 127.0.0.1:18080, admin listener on 127.0.0.1:18081
 #      (AGENT_PORT, ADMIN_PORT);
 #   8. on Linux, the guard CLI copied out of the image to demo/out/bin/guard, for the operator commands.
@@ -110,10 +111,16 @@ image:
 tokens:
   existingSecret: ${GUARD_RELEASE}-tokens
 EOF
+extra=()
+if [[ -n "${EXTRA_VALUES:-}" ]]; then
+  [[ -f "${EXTRA_VALUES}" ]] || die "EXTRA_VALUES=${EXTRA_VALUES}: no such file"
+  extra=(-f "${EXTRA_VALUES}")
+  log "extra values: ${EXTRA_VALUES}"
+fi
 log "installing release ${GUARD_RELEASE} into ${GUARD_NAMESPACE}"
 helm upgrade --install "${GUARD_RELEASE}" "${GUARD_ROOT}/deploy/helm/odys-guard" \
   --kube-context "${KUBE_CONTEXT}" --namespace "${GUARD_NAMESPACE}" \
-  -f "${here}/values.yaml" -f "${E2E_OUT}/image-values.yaml" >/dev/null
+  -f "${here}/values.yaml" "${extra[@]}" -f "${E2E_OUT}/image-values.yaml" >/dev/null
 "${E2E_SCRIPTS_DIR}/port-forward.sh"
 
 # --- the guard CLI -----------------------------------------------------------------------------------

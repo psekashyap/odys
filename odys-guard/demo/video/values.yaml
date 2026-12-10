@@ -1,0 +1,12 @@
+# Policy overlay of the product video (demo/video/, docs/DEMO.md). demo/up.sh layers it over
+# demo/values.yaml when EXTRA_VALUES names it: `EXTRA_VALUES=demo/video/values.yaml demo/up.sh`.
+# Helm merges maps, so everything else stays as demo/values.yaml sets it.
+#
+# The one change: deleting a pod is switched off (POLICY.md: `tier: deny`). With the demo policy a delete
+# of a crash-looping pod is automatic and would run; under this overlay Guard answers it with `denied`
+# and the reason code `action_not_permitted`. It is a real Guard policy, recorded in every take's
+# meta.json and disclosed in the video's documentation.
+policy:
+  actions:
+    delete_pod:
+      tier: deny
