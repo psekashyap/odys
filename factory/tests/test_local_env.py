@@ -2023,7 +2023,9 @@ class LocalFactory(LocalFactoryBase):
             factory_cli.lab_env_uid(lab)
         self.assertEqual(calls[0][0], k)
         self.assertEqual(factory_cli._kubectl({}), factory_cli.KUBECTL_DEFAULT, 'a lab without configured paths keeps the defaults')
-        self.assertEqual(factory_cli._modcache({}), os.path.expanduser(factory_cli.MODCACHE_DEFAULT))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(factory_cli.MODCACHE_ENV, None)    # the operator's shell may name one (odys.env): not this test's
+            self.assertEqual(factory_cli._modcache({}), os.path.expanduser(factory_cli.MODCACHE_DEFAULT))
 
     def test_the_prepare_step_hands_the_runner_the_verified_kubectl(self):
         k, _ = self.tools
@@ -4065,6 +4067,22 @@ class PublicExecute(LocalFactoryBase):
         self.assertIn(sci['status'], le.EPISODE_SCIENCE_DONE, sci)
         self.assertTrue(os.path.isfile(os.path.join(sci['path'], 'EPISODE-SCIENCE-STEP.json')))
         self.assertEqual(os.path.dirname(sci['path']), r['post_seal_dir'])
+
+    def test_odys_run_world_pins_one_scenario_and_reaches_the_factory_child(self):
+        """`odys run F09 --world CAMPAIGN_ID:KEY`: the pin is the campaign's, and its Factory child gets --world (planner
+        select pins the world there); with --all, a malformed pin or a second scenario it is refused before anything runs."""
+        pin = 'odys-factory/41fff1b3/F09:f09.10'
+        rc, out, err = self.odys('run', 'F09', '--world', pin, '--plan', *self.tool_args(), '--json')
+        self.assertEqual(rc, 0, out + err)
+        r = json.loads(out)
+        [x] = r['results']
+        self.assertEqual(x['argv'][-3:], ['--world', pin, '--plan-only'])
+        self.assertEqual(common.read_json(r['campaign'])['world'], pin)
+        for args, why in ((('--all', '--world', pin), 'pins the world of one scenario'), (('F09', '--world', 'f09.10'), 'CAMPAIGN_ID:KEY')):
+            with self.subTest(args):
+                rc, out, err = self.odys('run', *args, '--plan', *self.tool_args(), '--json')
+                self.assertEqual(rc, 64, out + err)
+                self.assertIn(why, out + err)
 
     def test_odys_run_all_plan_plans_the_fourteen_offline_and_records_the_campaign(self):
         """The checkpoint command `./odys run --all --profile small-sparse --plan`: every scenario through its own Factory

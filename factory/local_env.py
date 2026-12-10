@@ -2596,7 +2596,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
             clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
             science_fn=episode_science, balloon=balloon_at_launch, live_loop=None, agreement_run=_authority_tool,
-            executor_renew=None):
+            executor_renew=None, world=None):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2667,9 +2667,15 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     if camp:
         scenarios, profile, mode, approve_high, plan_only = (camp['scenarios'], camp['profile'], camp['mode'], camp['approve_high'],
                                                              bool(camp['plan_only']))
+        world = camp.get('world')
     else:
         # a plain name is taken for its code: the code is what the campaign record, the seed and the evidence carry
         scenarios = [scenario_names.resolve(x) or x for x in (scenarios or [])]
+    if world:
+        # `odys run S --world CAMPAIGN_ID:KEY`: one single-fault scenario on that world (planner.parse_pin / _select_pinned)
+        planner.parse_pin(world)
+        if len(scenarios or []) != 1:
+            raise LocalRefused('--world pins the world of one scenario, not of %d' % len(scenarios or []), 64)
     unknown = [x for x in (scenarios or []) if x not in planner.RUNNABLE]
     if unknown or not scenarios:
         raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(
@@ -2720,7 +2726,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         else:
             camp = {'schema': CAMPAIGN_SCHEMA, 'campaign_id': cid, 'created_at': _iso(now), 'scenarios': list(scenarios),
                     'profile': profile or planner.DEFAULT_RUN_PROFILE, 'mode': mode, 'approve_high': approve_high,
-                    'plan_only': bool(plan_only), 'runner': FACTORY_RUNNER, 'store': base_store,
+                    'world': world, 'plan_only': bool(plan_only), 'runner': FACTORY_RUNNER, 'store': base_store,
                     'episodes': [_episode_entry(s) for s in scenarios], 'post_seal_root': post_seal_root,
                     'post_seal_dir': post_seal_dir(post_seal_root, cid) if post_seal_root else None}
         if post_seal_root and not camp.get('post_seal_root'):
@@ -2858,7 +2864,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                                 home_paths(sl['home'])['home'], '--local-name', sl['name'], '--prom-port', str(int(sl['prom_port'])),
                                 '--kubectl', k, '--modcache', m, '--invocation-dir', inv, 'run', '--family', s, '--mode', mode] + \
                             (['--profile', profile] if profile else []) + (['--approve-high', approve_high] if approve_high else []) + \
-                            (['--plan-only'] if plan_only else [])
+                            (['--world', world] if world else []) + (['--plan-only'] if plan_only else [])
                         _keep_earlier(e)
                         e.update(outcome='RUNNING', cluster=sl['name'], argv=argv, invocation_dir=inv, reason='', post_seal=None,
                                  balloon=balloon(), live_loop=None)

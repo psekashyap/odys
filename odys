@@ -33,7 +33,8 @@
 #                                  its own home under ODYS_LOCAL_HOME (kubeconfig, writer lock, STOP latch) and its own
 #                                  Prometheus port 19092+i. It never touches ~/.kube/config or a cluster it did not create
 #   odys run <NAME>|--all [--profile small-sparse|small-dense|medium|large-sparse|large-dense] [--mode auto|observe]
-#            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
+#            [--approve-high auto] [--world CAMPAIGN_ID:KEY] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR]
+#            [--json]
 #   odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
 #                                  a campaign: each scenario as one bounded Factory episode on cluster I (default 0), or
 #                                  spread over the first N clusters of `odys up --clusters N` (one episode per cluster at
@@ -45,6 +46,9 @@
 #                                  --all runs the 14 scenarios; the 3 healthy controls (healthy, healthy-harmless-deploy,
 #                                  healthy-traffic-surge: no fault, scored by false incidents and false actions) run by
 #                                  name only.
+#                                  --world CAMPAIGN_ID:KEY pins the world of one single-fault scenario to a key of a seed
+#                                  stream (a demonstration world found by a dry run): judged under the whole rule, refused
+#                                  if ineligible or if its seed was ever consumed, never replaced by another world.
 #                                  --mode (default auto: governance allows LOW actions and makes HIGH actions wait for
 #                                  `odys approve`; observe decides and records only) reaches the remediation side. `run`
 #                                  governs decisions after the seal, so it executes no action. --approve-high auto (off by
@@ -310,8 +314,13 @@ case "$cmd" in
           scen=("$1")
           shift
         fi
-        take run --all --profile:val --mode:val --approve-high:val --plan --plan-only --resume:val --cluster:val --clusters:val \
-          --kubectl:val --modcache:val --json -- "$@"
+        take run --all --profile:val --mode:val --approve-high:val --world:val --plan --plan-only --resume:val --cluster:val \
+          --clusters:val --kubectl:val --modcache:val --json -- "$@"
+        if gave --world; then
+          [[ "$(arg --world)" =~ ^odys-factory/[0-9a-f]{8}/[A-Z][A-Z0-9-]{1,15}:[a-z][a-z0-9-]{1,15}\.[1-9][0-9]{0,6}$ ]] \
+            || die "run: --world is CAMPAIGN_ID:KEY (for example odys-factory/41fff1b3/F09:f09.10)"
+          [ "${#scen[@]}" -eq 1 ] || die "run --world pins the world of one scenario"
+        fi
         if gave --resume; then
           [ "${#scen[@]}" -eq 0 ] && ! gave --all || die "run --resume continues a campaign with its own scenarios: no scenario or --all"
         elif [ "${#scen[@]}" -eq 1 ]; then gave --all && die "run takes one scenario or --all"

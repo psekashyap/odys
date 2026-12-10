@@ -1709,8 +1709,47 @@ def offer_problem(family, store_root=None, lab_identity=None, _member=False, bad
     return None
 
 
+# ---------------------------------------------------------------- a pinned world (`odys run S --world CAMPAIGN_ID:KEY`)
+# The owner may name one world for one single-fault episode (a demonstration world found by a dry run): a key of a family
+# seed stream. Its seed is that stream's own derivation (campaign.entry_seed), never a number typed in; a seed any record
+# ever consumed is refused (seeds are never reused); the world is generated with this run's block and judged under the
+# whole rule, the target floor's lift included; a refused pin refuses the run and never falls back to another world. The
+# stream is not advanced or reserved (the key belongs to another cluster's campaign); the runner GO consumes the seed in the
+# ledger, under the same seed lock and checks as every seed (record_go_consumption: "a plan made outside the stream").
+PIN_RE = re.compile(r'(odys-factory/[0-9a-f]{8}/[A-Z][A-Z0-9-]{1,15}):([a-z][a-z0-9-]{1,15}\.[1-9][0-9]{0,6})')
+
+
+def parse_pin(text):
+    """{'campaign_id', 'key'} of CAMPAIGN_ID:KEY (odys-factory/41fff1b3/F09:f09.10), else PlannerRefused."""
+    m = PIN_RE.fullmatch(text or '')
+    if not m:
+        raise PlannerRefused('--world %r is not CAMPAIGN_ID:KEY (for example odys-factory/41fff1b3/F09:f09.10)' % (text,))
+    return {'campaign_id': m.group(1), 'key': m.group(2)}
+
+
+def _select_pinned(family, pin, judge, planner_fn, exe, block, workdir, store_root, host, route, held):
+    cid, key = pin['campaign_id'], pin['key']
+    kf = key_family(family, route)
+    if cid.rsplit('/', 1)[1] != kf or key.split('.')[0] != kf.lower():
+        raise PlannerRefused('--world %s:%s is not a %s world (its campaign family and key must be %s)' % (cid, key, family, kf))
+    seed = cm.entry_seed(cid, key)
+    with seed_lock(store_root):
+        if seed in consumed_seeds(store_root):
+            raise PlannerRefused('--world %s:%s: its seed %d was already consumed; a seed is never reused' % (cid, key, seed))
+    rec = planner_fn(exe, block, [seed], workdir).get(seed, {'error': 'no planner output'})
+    ok, why, choice, rec = judge(rec, seed, None)
+    if not ok:
+        raise PlannerRefused('--world %s:%s (seed %d) is refused by the rule, and no other world is taken: %s' % (cid, key, seed, why))
+    return {'schema': SCHEMA, 'rule': SELECTION_RULE, 'family': family, 'campaign_id': cid, 'key': key, 'seed': seed,
+            'world_bundle_sha256': rec['world_bundle_sha256'], 'service_count': choice['services'], 'choice': choice,
+            'explanation': why, 'rejected': [], 'rejected_total': 0, 'host': host, 'preview_only': bool(held), 'held_by': held,
+            'stream': {'version': STREAM_VERSION, 'persisted': False, 'pinned': True},
+            'pinned': {'campaign_id': cid, 'key': key, 'by': 'odys run --world'}, **scenario_identity(family, route)}
+
+
 def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=None, n=CANDIDATES,
-           planner_fn=run_planner, preview=False, lab_identity=None, reserve=None, max_batches=None, bad_image_pending=False):
+           planner_fn=run_planner, preview=False, lab_identity=None, reserve=None, max_batches=None, bad_image_pending=False,
+           pin=None):
     """The published rule for one family or compound, over the family's seed stream. preview=True evaluates a refused family
     read-only (readiness): the selection is marked preview_only with the refusal it is held by, write_inputs never accepts it,
     and only one batch is judged. reserve=<holder> (the one-command path) persists the stream: every judgment is recorded,
@@ -1726,6 +1765,9 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
         raise PlannerRefused('%s: %s' % (family, F06_NO_NODE_IDENTITY))
     persist = bool(reserve) and not preview
     mb = 1 if preview else (max_batches or MAX_BATCHES)
+    if pin and (family in COMPOUNDS or family in CONTROLS):
+        raise PlannerRefused('--world pins the world of a single-fault scenario; %s is a %s' % (
+            family, 'compound' if family in COMPOUNDS else 'healthy control'))
     if family in COMPOUNDS:
         sel = select_compound(family, exe, block, policy, store_root, cluster_uid, workdir, host, n, planner_fn,
                               reserve=reserve if persist else None, max_batches=mb)
@@ -1756,6 +1798,8 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
                     why3 if not ok2 else ('; '.join(unreal) if unreal else 'target moved')), None, rec
             return True, why3, dict(ch2, world_overrides=choice['world_overrides']), r2
         return ok, why2, choice, rec
+    if pin:
+        return _select_pinned(family, pin, judge, planner_fn, exe, block, workdir, store_root, host, route, why)
     regimes = [{'regime': rg, 'start': st, 'ceiling': ce, 'block': block, 'wd': workdir}
                for rg, st, ce in _ceilings([(block.get('regime'), 1)])]
     rejected, basis = [], stream_basis(block, policy)

@@ -316,8 +316,11 @@ def plan_episode(lab, family, work, attempt, log=say, environment=None, plan_onl
     block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], authority, regime=run_profile(lab)[1])
     # the seed stream (SEED-STREAM-V1): the selected key is RESERVED for this plan before any input is written; the runner GO
     # consumes it (factory_episode.authorize_runner); a plan refused before its GO releases it
+    pin = planner.parse_pin(lab['pin_world']) if lab.get('pin_world') else None
     sel = planner.select(family, exe, block, pol, lab['store'], env['cluster']['uid'], work,
-                         lab_identity=ident, reserve=os.path.abspath(work), bad_image_pending=plan_only)
+                         lab_identity=ident, reserve=os.path.abspath(work), bad_image_pending=plan_only, pin=pin)
+    if sel.get('pinned'):
+        log('world pinned by --world %s:%s (not a stream pick)' % (sel['pinned']['campaign_id'], sel['pinned']['key']))
     log('world: %s seed %d -> %s' % (sel['key'], sel['seed'], sel['explanation']))
     for r in sel['rejected'][:5]:
         log('  skipped %s: %s' % (r['key'], r['why']))
@@ -1071,6 +1074,9 @@ def main(argv=None):
     for p_ in [r]:
         p_.add_argument('--profile', choices=sorted(planner.RUN_PROFILES), default=planner.DEFAULT_RUN_PROFILE,
                         help='world size and density (default %s)' % planner.DEFAULT_RUN_PROFILE)
+    r.add_argument('--world', metavar='CAMPAIGN_ID:KEY',
+                   help='pin the world of one single-fault scenario to a seed-stream key (planner.parse_pin): judged under the '
+                        'whole rule, refused if ineligible or its seed was ever consumed, never replaced by another world')
     sub.add_parser('check', help='read-only: lab, release, policy, host capacity')
     sub.add_parser('status', help='read-only: ENGINEERING_READY / LIVE_VERIFIED / QUALIFIED per family, from store evidence')
     rc_ = sub.add_parser('reconcile', help='read-only: independently re-verify a cleanup ESCALATION into a separate record')
@@ -1100,6 +1106,10 @@ def main(argv=None):
         lab = local_lab_context(os.path.abspath(a.store), os.path.abspath(a.local_home), name=a.local_name,
                                 build_home=a.build_home, policy_path=a.policy, prom_port=a.prom_port, **paths)
         lab['run_profile'] = getattr(a, 'profile', None)
+        lab['pin_world'] = getattr(a, 'world', None)
+        if lab['pin_world'] and (getattr(a, 'all', False) or not getattr(a, 'family', None)):
+            say('REFUSED: --world pins the world of one scenario (--family), not --all')
+            return 3
         say('cluster: %s (ODYS-owned, %s), build %s, policy %s, profile %s' % (
             lab['context'], lab['lab_verify']['status'], lab['candidate'].get('build_id'), lab['policy_path'],
             lab['run_profile'] or planner.DEFAULT_RUN_PROFILE))

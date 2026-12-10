@@ -240,6 +240,44 @@ def world(seed, services=15, rps=400, facts=(), eligible='ELIGIBLE', static_err=
 
 
 class Planner(Base):
+    def test_a_pinned_world_is_judged_by_the_whole_rule_and_never_replaced(self):
+        """`odys run S --world CAMPAIGN_ID:KEY` (owner demonstration worlds): the seed is the stream's own derivation, the
+        world is judged under the whole rule, the stream is neither read nor advanced, and a refusal takes no other world."""
+        self.calibrate()
+        pin = pl.parse_pin('odys-factory/41fff1b3/F09:f09.10')
+        seed = pl.cm.entry_seed('odys-factory/41fff1b3/F09', 'f09.10')
+        self.assertEqual(seed, 635065151719899861)
+        good = {seed: world(seed, services=20, rps=340, facts=[fact('svc-001', 'MINIO_SLOW', 'o0', expected_rps=0.85)])}
+        asked = []
+
+        def gen(recs):
+            return lambda exe, block, seeds, wd: (asked.append(list(seeds)), {s: recs[s] for s in seeds if s in recs})[1]
+        s3 = pl.cm.entry_seed('odys-factory/41fff1b3/F03', 'f03.10')
+        sel = pl.select('F03', 'exe', {'load_profile': 'HEALTHY_LOW'}, self.policy, self.store, 'uid-1', self.root, host=host(60.0),
+                        planner_fn=gen({s3: world(s3, services=20, rps=500, facts=[fact('svc-001', 'SERVICE_ERROR', expected_rps=0.5)])}),
+                        pin=pl.parse_pin('odys-factory/41fff1b3/F03:f03.10'), reserve=self.root)
+        self.assertEqual((sel['campaign_id'], sel['key'], sel['pinned']['by'], sel['stream']['persisted']),
+                         ('odys-factory/41fff1b3/F03', 'f03.10', 'odys run --world', False))
+        self.assertEqual(sel['seed'], pl.cm.entry_seed('odys-factory/41fff1b3/F03', 'f03.10'))
+        self.assertFalse(pl.release_seed(self.store, sel, 'x'), 'no stream reservation to release')
+        with self.assertRaisesRegex(pl.PlannerRefused, 'is not a F03 world'):
+            pl.select('F03', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), planner_fn=gen(good), pin=pin)
+        with self.assertRaisesRegex(pl.PlannerRefused, 'pins the world of a single-fault scenario; DC-2v2 is a compound'):
+            pl.select('DC-2v2', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), planner_fn=gen(good), pin=pin)
+        thin = {seed: world(seed, services=20, rps=400, eligible='INSUFFICIENT_EVIDENCE', facts=[fact('svc-001', 'SERVICE_ERROR')])}
+        asked.clear()
+        with self.assertRaisesRegex(pl.PlannerRefused, 'is refused by the rule, and no other world is taken'):
+            pl.select('F03', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), planner_fn=gen(
+                {pl.cm.entry_seed('odys-factory/41fff1b3/F03', 'f03.11'): thin[seed]}), pin=pl.parse_pin('odys-factory/41fff1b3/F03:f03.11'))
+        self.assertEqual(len(asked), 1, 'one world generated: no fallback search')
+        pl.consume_seed(self.store, pl.cm.entry_seed('odys-factory/41fff1b3/F03', 'f03.12'), 'ep-1', 'runner started')
+        with self.assertRaisesRegex(pl.PlannerRefused, 'was already consumed; a seed is never reused'):
+            pl.select('F03', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), planner_fn=gen(good),
+                      pin=pl.parse_pin('odys-factory/41fff1b3/F03:f03.12'))
+        for bad in ('f09.10', 'odys-factory/41fff1b3/F09', 'odys-factory/XYZ/F09:f09.10', 'odys-factory/41fff1b3/F09:f09.0'):
+            with self.subTest(bad), self.assertRaisesRegex(pl.PlannerRefused, 'is not CAMPAIGN_ID:KEY'):
+                pl.parse_pin(bad)
+
     def test_candidates_are_deterministic_and_skip_consumed_seeds(self):
         cid, a = pl.candidate_seeds('uid-1', 'F01', set(), n=4)
         self.assertEqual(pl.candidate_seeds('uid-1', 'F01', set(), n=4), (cid, a))

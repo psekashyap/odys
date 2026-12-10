@@ -3,7 +3,7 @@
     odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
             [--no-observability] [--no-preload] [--mode auto|observe] [--json]
     odys run <NAME>|--all [--profile small-sparse|small-dense|medium|large-sparse|large-dense] [--mode auto|observe]
-            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
+            [--approve-high auto] [--world CAMPAIGN_ID:KEY] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
             [--modcache DIR] [--json]
     odys run --resume CAMPAIGN [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH] [--modcache DIR] [--json]
     odys scenarios [--json]
@@ -99,6 +99,7 @@ def parser():
     r.add_argument('--profile', choices=sorted(planner.RUN_PROFILES))
     r.add_argument('--mode', choices=local_env.REMEDIATION_MODES)
     r.add_argument('--approve-high', choices=('auto',))
+    r.add_argument('--world', metavar='CAMPAIGN_ID:KEY')
     r.add_argument('--plan', '--plan-only', dest='plan', action='store_true')
     r.add_argument('--resume', metavar='CAMPAIGN')
     r.add_argument('--clusters', type=int)
@@ -351,10 +352,12 @@ def main(argv=None):
         elif a.cmd == 'run':
             if a.resume:
                 given = [o for o, v in (('a scenario', a.scenario), ('--all', a.all), ('--profile', a.profile), ('--mode', a.mode),
-                                        ('--approve-high', a.approve_high), ('--plan', a.plan)) if v]
+                                        ('--approve-high', a.approve_high), ('--plan', a.plan), ('--world', a.world)) if v]
                 if given:
                     return refuse('run --resume continues the campaign with its own scenarios and settings: %s is not taken with it'
                                   % given[0], 64)
+            elif a.world and a.all:
+                return refuse('run --world pins the world of one scenario, not --all', 64)
             elif bool(a.scenario) == bool(a.all):
                 return refuse('run needs one scenario or --all (scenarios: %s), or --resume CAMPAIGN' % ', '.join(scenario_names.NAMES), 64)
             scenario = None
@@ -399,7 +402,7 @@ def main(argv=None):
                                     sl['name'], plan_only=a.plan, profile=a.profile or (None if a.resume else planner.DEFAULT_RUN_PROFILE),
                                     mode=mode, approve_high=a.approve_high,
                                     prom_port=sl['prom_port'], tools=tools, clusters=slots if len(slots) > 1 else None,
-                                    resume=a.resume, post_seal_root=a.post_seal_root)
+                                    resume=a.resume, post_seal_root=a.post_seal_root, world=a.world)
             code = EXECUTE_EXIT.get(out['status'], 3)
         elif a.cmd == 'rbac':
             if not re.fullmatch(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?', a.namespace):

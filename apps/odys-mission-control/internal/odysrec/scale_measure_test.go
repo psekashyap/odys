@@ -1,3 +1,5 @@
+//go:build odysmeasure
+
 package odysrec
 
 import (
@@ -12,6 +14,8 @@ import (
 // the live Go heap and the process RSS. It runs only when
 // ODYS_MEASURE_RECORDS names the directory (ODYS_MEASURE_INDEX: its replay
 // index): it measures a real campaign and is never part of a default run.
+// Built only with -tags odysmeasure, so a default run neither compiles nor
+// skips it (the check manifest counts every skipped test).
 // The numbers behind MaxRecordFiles came from it.
 func TestMeasureLoad(t *testing.T) {
 	dir := os.Getenv("ODYS_MEASURE_RECORDS")
