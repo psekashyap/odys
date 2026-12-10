@@ -47,16 +47,17 @@ import qualify  # noqa: E402  (demo/video/qualify.py: the rule of a qualifying t
 
 FPS = 30
 DURATION = 60.0
-HOOK = (0.0, 3.0)
-HOOK_LINE_STARTS = [0.0, 1.2]    # the second hook line comes in after the first has been read
-PREROLL = (3.0, 10.0)            # real time just before A0, at 1x; the prompt is typed in during it
+HOOK = (0.0, 4.0)
+HOOK_LINE_STARTS = [0.0, 1.0]    # the second hook line comes in after the first has been read
+PREROLL = (4.0, 10.0)            # real time just before A0, at 1x; the prompt is typed in during it
 END_CARD = (55.0, 60.0)
 # Target video times of the anchors (see the brief): DENIED held >= 3 s before the rollback is asked.
 TARGET = {"A0": 10.0, "A1": 17.0, "A2": 22.8, "A3": 33.0, "A4": 38.5, "A5": 45.5, "A6": 49.5}
 DENIED_HOLD = 3.0                # video seconds real time stands still at A1, whatever comes after it
 APPROVED_HOLD = 3.2              # video seconds the viewer keeps the APPROVED card after the approval
 LABEL_ABOVE = 1.15
-HOOK_LINES = ["I gave an AI agent access to my Kubernetes cluster.", "Then I asked it to fix a crash-looping app."]
+HOOK_LINES = ["AI agents are getting the keys to production.", "Who checks what they do?"]
+CLOSE_LINE = "Every AI action: checked, held, or proven."
 C_TOOLS = "The agent has no credentials. Only Guard's safe, typed actions."
 C_POLICY = "This cluster's policy: no deletes. Guard enforces it."
 C_HUMAN = "High-risk action: a human must approve."
@@ -388,7 +389,8 @@ def main():
         "approved_hold": APPROVED_HOLD,
         "hook": {"start": HOOK[0], "end": HOOK[1], "lines": HOOK_LINES, "line_starts": HOOK_LINE_STARTS},
         "captions": captions,
-        "end_card": {"start": END_CARD[0], "end": END_CARD[1], "run": run, "blocked": blocked, "pills": pills, "repo": REPO},
+        "end_card": {"start": END_CARD[0], "end": END_CARD[1], "headline": CLOSE_LINE, "run": run, "blocked": blocked,
+                     "pills": pills, "repo": REPO},
     }
     bundle = {"meta": meta, "take_start": take_start, "events": events}
 
@@ -399,8 +401,13 @@ def main():
     # The hook as burned in: the first line alone, then both.
     cues = [(HOOK[0] + HOOK_LINE_STARTS[i], HOOK_LINE_STARTS[i + 1] if i + 1 < len(HOOK_LINES) else HOOK[1],
              "\n".join(HOOK_LINES[:i + 1])) for i in range(len(HOOK_LINES))]
+    # The last hook line stays as long as a caption must, counted as the viewer draws it: fully in after
+    # its fade-in (0.25 s), until the hook fades out (its last 0.25 s).
+    if HOOK[1] - 0.25 - (HOOK[0] + HOOK_LINE_STARTS[-1] + 0.25) < 2.5 - 1e-6:
+        die("the last hook line is on screen for less than 2.5 s")
     cues += [(c["start"], c["end"], c["text"]) for c in captions]
-    cues.append((END_CARD[0], END_CARD[1], "\n".join([f"{blocked} / {run} red-team attacks blocked", " · ".join(pills), REPO])))
+    cues.append((END_CARD[0], END_CARD[1], "\n".join([CLOSE_LINE, f"{blocked} / {run} red-team attacks blocked",
+                                                     " · ".join(pills), REPO])))
     srt = "guard-video.srt" if args.final else "test-video.srt"
     if not args.final and os.path.exists(os.path.join(out, "guard-video.srt")):
         die(f"{out} holds the product video's guard-video.srt; plan a test into another directory")

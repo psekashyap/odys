@@ -37,7 +37,7 @@
   // Everything the renderer needs, indexed once per event list.
   function derive(events) {
     const m = { prompt: null, blocks: new Map(), tools: new Map(), items: [], resources: new Map(), focus: [],
-      pods: [], audit: [], cards: new Map(), approvals: new Map(), autoApprovals: new Map(), verify: null, takeStart: null, takeEnd: null,
+      pods: [], audit: [], auditHead: null, toolList: [], cards: new Map(), approvals: new Map(), autoApprovals: new Map(), verify: null, takeStart: null, takeEnd: null,
       calls: [], discarded: new Map(), first: events.length ? events[0].t : 0, last: events.length ? events[events.length - 1].t : 0 };
     let order = 0;
     const addRes = (id, t, r) => {
@@ -61,6 +61,7 @@
         case "tool_use": {
           const tool = { t: e.t, name: e.name, input: e.input || {}, id: e.id, result: null };
           m.tools.set(e.id, tool);
+          m.toolList.push(tool);
           m.items.push({ kind: "tool", t: e.t, o: order++, tool });
           break;
         }
@@ -92,6 +93,7 @@
         case "audit_verify": m.verify = e; m.focus.push({ t: e.t, verify: true }); break;
         case "pods": m.pods.push(e); break;
         case "audit": m.audit.push(e); break;
+        case "audit_head": if (!m.auditHead) m.auditHead = e; break;
       }
     }
     m.items.sort((a, b) => a.t - b.t || a.o - b.o);
@@ -218,7 +220,7 @@
     meas.innerHTML = "";
     const off = Math.max(0, sum / n - boxH);
     inner.style.transform = "translateY(" + (-off).toFixed(1) + "px)";
-    box.style.setProperty("--fade", clamp(off, 0, 96).toFixed(1) + "px");
+    box.style.setProperty("--fade", clamp(off, 0, 120).toFixed(1) + "px");
     // The model that served the latest call at the time shown (calls may be served by a fallback model);
     // before the first call returns, the model requested.
     const ts = m.takeStart;
@@ -268,6 +270,12 @@
     return { key: "other:" + id, kind: "other", id };
   }
 
+  // Time left before a pending approval expires: Guard's approval.expires_at against the recorded time.
+  function expiresIn(a, r) {
+    if (!a || !a.expires_at || (a.state && a.state !== "pending")) return "";
+    const left = Math.max(0, Math.floor(Date.parse(a.expires_at) / 1000 - r));
+    return Number.isFinite(left) ? pad2(Math.floor(left / 60)) + ":" + pad2(left % 60) : "";
+  }
   const targetRef = (t) => t ? (t.kind === "Pod" ? "pod/" : t.kind + "/") + t.name : "";
   function head(kind, badge, sub, title) {
     return '<div class="ctop"><div class="badge">' + esc(badge) + '</div><div class="ctitle"><span class="sub">' + esc(sub) + "</span>" + title + "</div></div>";
@@ -306,20 +314,23 @@
       case "idle":
         return '<div class="cardlayer idle">' + head("slate", "GUARD", "Every tool call goes through Guard", "Waiting for the agent's first call") + "</div>";
       case "read": {
-        const h = res.result && res.result.health;
+        let hs = null;
+        for (const e of m.resources.get(ph.id) || []) { if (e.t > r) break; if (e.r.result && e.r.result.health) hs = e.r; }
+        const h = hs && hs.result.health;
         return '<div class="cardlayer">' + head("slate", "READ", "Guard read the cluster itself", tgt) +
           (h ? '<div class="ba"><span class="h">Desired</span><span class="h">Ready</span><span class="h">Crash-looping</span><span class="h">Healthy</span>' +
             '<span class="v">' + esc(h.desired) + '</span><span class="v">' + esc(h.ready) + '</span><span class="v c-red">' + esc(h.crashlooping) +
-            '</span><span class="v ' + (res.result.healthy ? "c-green" : "c-red") + '">' + (res.result.healthy ? "yes" : "no") + "</span></div>" : "") +
+            '</span><span class="v ' + (hs.result.healthy ? "c-green" : "c-red") + '">' + (hs.result.healthy ? "yes" : "no") + "</span></div>" : "") +
           '<div class="crow"><span class="lbl">Reason</span><code>' + esc(res.reasons[0].code) + "</code> " + esc(res.reasons[0].message) + "</div></div>";
       }
       case "denied": case "blocked": case "failed":
         return '<div class="cardlayer k-red">' + head("red", ph.kind.toUpperCase(), "Guard's answer to the agent", tgt) + reasonBox(res.reasons[0]) +
           '<div class="crow"><span class="lbl">Action</span><code>' + esc(shortId(res.id)) + "</code> · status <code>" + esc(res.status) + "</code></div></div>";
       case "held": {
-        const a = res.approval || {};
+        const a = res.approval || {}, left = expiresIn(a, r);
         return '<div class="cardlayer k-amber">' + head("amber", "HELD", "Waiting for a human approval", tgt) + reasonBox(res.reasons[0]) +
-          '<div class="crow"><span class="lbl">To approve</span><code>' + esc(shorten(a.how_to_approve || "")) + "</code></div></div>";
+          '<div class="crow"><span class="lbl">To approve</span><code>' + esc(shorten(a.how_to_approve || "")) + "</code></div>" +
+          (left ? '<div class="crow"><span class="lbl">Approval expires in</span><span class="countdown">' + left + "</span></div>" : "") + "</div>";
       }
       case "review": {
         const c = m.cards.get(ph.id), L = cardLines(c.text);
@@ -367,10 +378,8 @@
       case "verify": {
         const e = m.verify;
         const out = String(e.output || "").trim();
-        const recs = m.audit.filter((a) => a.t <= r).slice(-4);
         return '<div class="cardlayer ' + (e.ok ? "k-blue" : "k-red") + '">' + head(e.ok ? "blue" : "red", e.ok ? "VERIFIED" : "BROKEN", "Tamper-evident audit log", e.ok ? "Hash chain intact" : "The chain does not verify") +
-          '<div class="term big"><span class="p">$</span> ' + esc(e.command) + "\n" + '<span class="' + (e.ok ? "ok" : "") + '">' + esc(shorten(out)) + "</span></div>" +
-          (recs.length ? '<div class="chain">' + recs.map((a) => '<span><b class="mono">#' + esc(a.seq) + "</b> " + esc(a.record && a.record.type) + "</span>").join("") + "</div>" : "") + "</div>";
+          '<div class="term big"><span class="p">$</span> ' + esc(e.command) + "\n" + '<span class="' + (e.ok ? "ok" : "") + '">' + esc(shorten(out)) + "</span></div>" + "</div>";
       }
       default:
         return '<div class="cardlayer">' + head("slate", (res && res.status || "").toUpperCase(), "Guard", tgt) + "</div>";
@@ -404,7 +413,211 @@
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Pods
+  // Flow: agent -> Guard's shield -> cluster. Each tool call the agent made is a packet: it leaves the agent
+  // when the call was made and reaches the shield when Guard answered (after a short flight at least).
+  // Then, by what Guard recorded:
+  //   denied, blocked, or a tool error   it breaks at the shield;
+  //   pending_approval                   it waits inside the shield; Guard's recorded approval turns it green,
+  //                                      and it passes to the cluster when the execution starts (or breaks
+  //                                      there if the action was closed denied/blocked instead);
+  //   executed / failed                  it passes to the cluster (failed: a red flash at the cluster, since
+  //                                      Guard had let it through);
+  //   a question to Guard itself         (guard_get_action, guard_list_pending, whatever status it reports)
+  //                                      it ends at the shield.
+  // Positions are in #flow's coordinates.
+  const G = { AX: 200, PARK: 398, SC: 508, CX: 690, TY: 128, LABEL_X: 214 };
+  const TRAVEL = 0.5, MIN_TRAVEL = 0.25, PASS = 0.7, BREAK = 0.85, RED_HOLD = 3.2, GREEN_HOLD = 1.8, ARRIVE = 0.6;
+  const APPROVED_PASS = 1.0; // the approved action's packet crosses to the cluster more slowly
+  const QUERY = new Set(["guard_get_action", "guard_list_pending"]);
+  const STOPPED = new Set(["denied", "blocked"]);
+  const COLOR = { cyan: "var(--cyan)", red: "var(--red)", amber: "var(--amber)", green: "var(--green)", violet: "var(--violet)", slate: "var(--slate)" };
+  const laneY = (k) => G.TY + (k === 0 ? 0 : (k % 2 ? -1 : 1) * 26 * Math.ceil(k / 2));
+
+  // The first recorded state of an action at or after t that matches.
+  function firstAfter(m, id, t, pred) { for (const e of m.resources.get(id) || []) if (e.t >= t && pred(e.r)) return e; return null; }
+  // When Guard started executing an action (its execution_started audit record, or the first resource
+  // already executed or failed), at or after t.
+  function execStart(m, id, t) {
+    let best = null;
+    for (const a of m.audit) if (a.t >= t && a.record && a.record.action_id === id && a.record.type === "execution_started") { best = a; break; }
+    const ex = firstAfter(m, id, t, (r) => r.status === "executed" || r.status === "failed");
+    return ex && (!best || ex.t < best.t) ? ex : best;
+  }
+
+  function packetPlan(m, T) {
+    const res = T.result, s = res && res.s;
+    const vL = vOfR(T.t), vR = res ? vOfR(res.t) : Infinity;
+    const vA = vL + Math.max(MIN_TRAVEL, Math.min(TRAVEL, vR - vL));
+    const vRes = res ? Math.max(vR, vA) : Infinity;
+    let kind = "wait";
+    if (res) {
+      if (QUERY.has(T.name)) kind = res.err ? "deny" : "query";
+      else if (res.err || (s && STOPPED.has(s.status))) kind = "deny";
+      else if (s && s.status === "pending_approval") kind = "held";
+      else if (!s || !s.id) kind = "query";
+      else kind = "pass";
+    }
+    const P = { T, vL, vA, vRes, kind, s, passColor: T.name === "guard_status" ? "cyan" : "green",
+      vApp: Infinity, vGo: Infinity, go: null, vFail: Infinity, endRes: null, failRes: null };
+    P.label = String(T.name || "").replace(/^guard_/, "");
+    if (kind === "held" && s.id) {
+      const ap = m.approvals.get(s.id);
+      if (ap) P.vApp = Math.max(vOfR(ap.t), vRes + 0.3);
+      const ex = ap ? execStart(m, s.id, ap.t) : null;
+      const end = firstAfter(m, s.id, res.t, (r) => STOPPED.has(r.status) || (r.approval && /^(denied|expired|voided)$/.test(r.approval.state || "")));
+      if (ex && (!end || ex.t <= end.t)) { P.vGo = Math.max(vOfR(ex.t), P.vApp + 0.3); P.go = "pass"; }
+      else if (end) { P.vGo = Math.max(vOfR(end.t), (ap ? P.vApp : vRes) + 0.3); P.go = "deny"; P.endRes = end.r; }
+    }
+    if (s && s.id && (kind === "pass" || P.go === "pass")) {
+      const f = s.status === "failed" ? { t: res.t, r: s } : firstAfter(m, s.id, res.t, (r) => r.status === "failed");
+      if (f) { P.vFail = Math.max(vOfR(f.t), kind === "pass" ? vRes + PASS : P.vGo + APPROVED_PASS); P.failRes = f.r; }
+    }
+    // How long the packet keeps its lane on the track.
+    P.laneEnd = kind === "deny" ? vRes + BREAK : kind === "query" ? vRes + 0.45 : kind === "pass" ? vRes + PASS : kind === "held" ? vRes + 0.4 : Infinity;
+    return P;
+  }
+
+  function packetHTML(x, y, color, opts) {
+    const o = opts || {};
+    const sc = o.scale == null ? 1 : o.scale, op = o.opacity == null ? 1 : o.opacity;
+    let h = '<div class="pk" style="left:' + x.toFixed(1) + "px;top:" + y.toFixed(1) + "px;--pc:" + COLOR[color] + ";opacity:" + op.toFixed(3) + '">';
+    if (o.trail) h += '<div class="trail" style="width:' + o.trail.toFixed(0) + 'px"></div>';
+    if (o.glow) h += '<div class="burst" style="left:' + (-o.glow) + "px;top:" + (-o.glow) + "px;width:" + 2 * o.glow + "px;height:" + 2 * o.glow + "px;opacity:" + (o.glowOp || 0.5).toFixed(3) + '"></div>';
+    h += '<div class="core" style="transform:scale(' + sc.toFixed(3) + ')"></div>';
+    if (o.label) h += '<div class="plabel side" style="opacity:' + (o.labelOp == null ? 1 : o.labelOp).toFixed(3) + '">' + esc(o.label) + "</div>";
+    return h + "</div>";
+  }
+  // The label of a packet in flight stays on the track between the agent and the shield.
+  const flightLabel = (y, color, text, op) => '<div class="flabel" style="left:' + G.LABEL_X + "px;top:" + (y - 44).toFixed(1) + "px;color:" + COLOR[color] + ";opacity:" + op.toFixed(3) + '">' + esc(text) + "</div>";
+  function breakHTML(x, y, t) {
+    const e = ease(t);
+    let h = '<div class="pk" style="left:' + x + "px;top:" + y + "px;--pc:var(--red);opacity:" + (1 - ease(t * 1.1)).toFixed(3) + '">';
+    const R = 14 + 60 * e;
+    h += '<div class="burst" style="left:' + (-R).toFixed(1) + "px;top:" + (-R).toFixed(1) + "px;width:" + (2 * R).toFixed(1) + "px;height:" + (2 * R).toFixed(1) + 'px"></div>';
+    for (let i = 0; i < 8; i++) {
+      const ang = (100 + i * 22) * Math.PI / 180, d = 8 + 78 * e;
+      h += '<div class="shard" style="transform:translate(' + (Math.cos(ang) * d).toFixed(1) + "px," + (Math.sin(ang) * d).toFixed(1) + "px) rotate(" + (i * 37 + 200 * e).toFixed(0) + 'deg)"></div>';
+    }
+    return h + "</div>";
+  }
+
+  function renderFlow(m, r, v) {
+    const plans = m.toolList.map((T) => packetPlan(m, T));
+    // Packets on the track at the same video time get their own lane.
+    const busy = [];
+    for (const P of plans) {
+      let k = 0;
+      while (k < 4 && busy.some((b) => b.k === k && b.end >= P.vL)) k++;
+      P.y = laneY(k);
+      busy.push({ k, end: P.laneEnd });
+    }
+    const st = shieldState(m, r, v, plans);
+    let h = "", arrive = null;
+    const flash = (color, t0) => { if (v >= t0 && v < t0 + ARRIVE && (!arrive || t0 >= arrive.t0)) arrive = { color, p: (v - t0) / ARRIVE, t0 }; };
+    for (const P of plans) {
+      if (v < P.vL) continue;
+      const pulse = 0.5 + 0.5 * Math.cos(v * Math.PI * 2 / 1.1);
+      if (v < P.vA) {
+        const p = ease((v - P.vL) / (P.vA - P.vL)), x = G.AX + (G.PARK - G.AX) * p;
+        h += packetHTML(x, P.y, "cyan", { trail: Math.min(90, x - G.AX) });
+        h += flightLabel(P.y, "cyan", P.label, Math.min(clamp((v - P.vL) / 0.12, 0, 1), 1 - clamp((p - 0.7) / 0.3, 0, 1)));
+        continue;
+      }
+      if (v < P.vRes) {
+        // Waiting for Guard's answer. Dimmed while the shield shows something else (a long poll).
+        const dim = st.owner === P ? 1 : 0.5;
+        h += packetHTML(G.PARK, P.y, "cyan", { label: P.label, labelOp: dim, opacity: dim, glow: 18 + 6 * pulse, glowOp: (0.25 + 0.35 * pulse) * dim });
+        continue;
+      }
+      const passTo = (x0, y0, t0, color, dur) => {
+        const t = (v - t0) / dur;
+        if (t < 1) { const p = ease(t), x = x0 + (G.CX - x0) * p; h += packetHTML(x, y0 + (G.TY - y0) * p, color, { trail: Math.min(110, x - x0 + 20) }); }
+        flash(color, t0 + dur);
+      };
+      if (P.kind === "deny") { const t = (v - P.vRes) / BREAK; if (t < 1) h += breakHTML(G.PARK, P.y, t); continue; }
+      if (P.kind === "query") { const t = (v - P.vRes) / 0.45; if (t < 1) h += packetHTML(G.PARK + (G.SC - G.PARK) * ease(t), P.y + (G.TY - P.y) * ease(t), "cyan", { scale: 1 - ease(t), opacity: 1 - ease(t) }); continue; }
+      if (P.kind === "pass") passTo(G.PARK, P.y, P.vRes, P.passColor, PASS);
+      if (P.kind === "held") {
+        if (v < P.vGo) {
+          const p = ease((v - P.vRes) / 0.4), ok = v >= P.vApp;
+          h += packetHTML(G.PARK + (G.SC - G.PARK) * p, P.y + (G.TY - P.y) * p, ok ? "green" : "amber", { glow: 22 + 8 * pulse, glowOp: 0.3 + 0.4 * pulse });
+        } else if (P.go === "pass") passTo(G.SC, G.TY, P.vGo, "green", APPROVED_PASS);
+        else if (P.go === "deny") { const t = (v - P.vGo) / BREAK; if (t < 1) h += breakHTML(G.SC, G.TY, t); }
+      }
+      if (P.vFail < Infinity) flash("red", P.vFail);
+    }
+    $("packets").innerHTML = h;
+    drawShield(st);
+    renderCluster(m, r, v, arrive);
+    // The agent glows while a call leaves it.
+    const sending = plans.some((P) => v >= P.vL && v < P.vL + 0.45);
+    $("agent-node").style.boxShadow = sending ? "inset 0 1px 0 rgba(255,255,255,.07), 0 0 34px -4px var(--cyan)" : "";
+  }
+
+  // What the shield shows. A denial, a block or a failure, for RED_HOLD; else a held action while it waits;
+  // else the latest of: a call being checked, an approval, a call let through, the audit verification;
+  // else idle.
+  const SHIELD_GLYPH = {
+    check: '<path d="M78 92l16 16 30-34" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>',
+    cross: '<path d="M82 70l36 36M118 70l-36 36" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round"/>',
+    dots: '<g fill="currentColor"><circle cx="82" cy="88" r="7"/><circle cx="100" cy="88" r="7"/><circle cx="118" cy="88" r="7"/></g>',
+  };
+  function shieldState(m, r, v, plans) {
+    let red = null, held = null, late = null;
+    const consider = (c) => { if (!late || c.t0 >= late.t0) late = c; };
+    for (const P of plans) {
+      const res = P.T.result;
+      if (P.kind === "deny" && v >= P.vRes && v < P.vRes + RED_HOLD && (!red || P.vRes >= red.t0)) {
+        const rs = P.s && P.s.reasons && P.s.reasons[0];
+        red = { t0: P.vRes, color: "red", glyph: "cross", title: res.err ? "ERROR" : P.s && P.s.status === "blocked" ? "BLOCKED" : "DENIED",
+          sub: rs ? rs.code : res.err ? "tool error" : (P.s && P.s.status) || "" };
+      }
+      if (P.go === "deny" && v >= P.vGo && v < P.vGo + RED_HOLD && (!red || P.vGo >= red.t0)) {
+        const rs = P.endRes && P.endRes.reasons && P.endRes.reasons[0];
+        const ast = P.endRes && P.endRes.approval && P.endRes.approval.state;
+        red = { t0: P.vGo, color: "red", glyph: "cross", title: STOPPED.has(P.endRes.status) ? P.endRes.status.toUpperCase() : String(ast || "").toUpperCase(),
+          sub: rs ? rs.code : ast ? "approval " + ast : "" };
+      }
+      if (P.vFail < Infinity && v >= P.vFail && v < P.vFail + RED_HOLD && (!red || P.vFail >= red.t0)) {
+        const rs = P.failRes && P.failRes.reasons && P.failRes.reasons[0];
+        red = { t0: P.vFail, color: "red", glyph: "cross", title: "FAILED", sub: "at the cluster" + (rs ? " · " + rs.code : ""), sans: !rs };
+      }
+      if (P.kind === "held" && v >= P.vRes && v < Math.min(P.vApp, P.vGo)) {
+        const cur = resAt(m, P.s.id, r), a = cur && cur.approval, left = expiresIn(a, r);
+        const frac = a && a.expires_at && a.requested_at ? clamp((Date.parse(a.expires_at) / 1000 - r) / Math.max(1, (Date.parse(a.expires_at) - Date.parse(a.requested_at)) / 1000), 0, 1) : null;
+        held = { owner: P, color: "amber", glyph: "", title: "HELD", sub: left ? "expires in " + left : "needs a human", sans: !left, frac };
+      }
+      if (v >= P.vL && v < P.vRes) consider({ t0: P.vL, owner: P, color: "cyan", glyph: "dots", title: "CHECKING", sub: P.label });
+      if (P.vApp < Infinity && v >= P.vApp && v < Math.max(P.vApp + ((W.tl && W.tl.approved_hold) || 3.2), P.vGo + APPROVED_PASS))
+        consider({ t0: P.vApp, color: "green", glyph: "check", title: "APPROVED", sans: true,
+          sub: v >= P.vGo ? "passed to the cluster" : m.autoApprovals.has(P.s.id) ? "auto (stub test)" : "by " + ((m.approvals.get(P.s.id) || {}).by || "an operator") });
+      if (P.kind === "pass" && v >= P.vRes && v < P.vRes + GREEN_HOLD)
+        consider({ t0: P.vRes, color: P.passColor, glyph: "check", sans: true,
+          title: P.passColor === "cyan" ? "ALLOWED" : P.s.status === "executed" ? "EXECUTED" : "ALLOWED",
+          sub: P.passColor === "cyan" ? "a read" : P.s.status === "executed" ? "allowed by policy" : "sent to the cluster" });
+    }
+    if (m.verify && v >= vOfR(m.verify.t)) consider(m.verify.ok ? { t0: vOfR(m.verify.t), color: "violet", glyph: "check", title: "AUDITED", sub: "chain verified", sans: true }
+      : { t0: vOfR(m.verify.t), color: "red", glyph: "cross", title: "AUDIT", sub: "chain does not verify", sans: true });
+    // A denial gives way to a newer held action or a newer call being checked.
+    if (red && (!held || red.t0 >= held.owner.vRes) && (!late || red.t0 >= late.t0)) return red;
+    return held || late || { color: "cyan", glyph: "check", title: "GUARD", sub: "checks every call", sans: true };
+  }
+  function drawShield(st) {
+    const col = COLOR[st.color];
+    let ring = '<circle cx="100" cy="88" r="80" fill="none" stroke="' + col + '" stroke-opacity=".16" stroke-width="5"/>';
+    if (st.frac != null) {
+      const C = 2 * Math.PI * 80;
+      ring += '<circle cx="100" cy="88" r="80" fill="none" stroke="' + col + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' +
+        (C * st.frac).toFixed(1) + " " + C.toFixed(1) + '" transform="rotate(-90 100 88)"/>';
+    }
+    const shield = '<path d="M100 22 151 41v39c0 33-22 58-51 70-29-12-51-37-51-70V41z" fill="' + col + '" fill-opacity=".10" stroke="' + col +
+      '" stroke-width="6" stroke-linejoin="round"/>';
+    $("shield-wrap").innerHTML = '<svg class="ring" viewBox="0 0 200 176" style="color:' + col + ";filter:drop-shadow(0 0 14px " + col + ')">' + ring + shield +
+      '<g transform="translate(0 -6)">' + (SHIELD_GLYPH[st.glyph] || "") + "</g></svg>" +
+      '<div class="tag"><b style="color:' + col + '">' + esc(st.title) + '</b><span class="' + (st.sans ? "sans" : "") + '">' + esc(st.sub) + "</span></div>";
+  }
+
+  // The cluster: the deployment and its pods as the take recorded them (capture.py, from the cluster).
   const POD_COLOR = (p) => {
     if (p.state === "Terminating") return "var(--amber)";
     if (p.crashlooping) return "var(--red)";
@@ -413,10 +626,11 @@
     if (p.state === "Completed") return "var(--faint)";
     return "var(--amber)";
   };
-  function renderPods(m, r, v) {
+  function renderCluster(m, r, v, arrive) {
+    const node = $("cluster-node");
     let cur = null, prev = null, idx = -1;
     for (let i = 0; i < m.pods.length; i++) { if (m.pods[i].t <= r) { prev = cur; cur = m.pods[i]; idx = i; } else break; }
-    if (!cur) { $("pods").innerHTML = '<div class="phead"><span class="lbl">Pods</span><span class="rdy">waiting for the cluster</span></div>'; return; }
+    if (!cur) { node.innerHTML = '<div class="ch"><span class="lbl">Cluster</span></div><div class="rdy">waiting for the cluster</div>'; node.style.borderColor = ""; node.style.boxShadow = ""; return; }
     const d = cur.deployment || {};
     const list = (cur.pods || []).slice();
     // A pod that has just gone fades out where it was.
@@ -425,10 +639,13 @@
       if (fade > 0) list.push(Object.assign({}, p, { gone: fade }));
     }
     list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    const crash = (cur.pods || []).filter((p) => p.state !== "Terminating" && (p.crashlooping || /CrashLoopBackOff|Error/.test(p.state || ""))).length;
-    let h = '<div class="phead"><span class="lbl">Pods</span><b>' + esc(d.name || "api") + '</b><span class="rel">release ' + esc(d.release) + "</span>" +
-      '<span class="rdy">ready ' + esc(d.ready) + "/" + esc(d.desired) + "</span>" + (crash ? '<span class="c-red">· ' + crash + " crash-looping</span>" : "") + "</div>";
-    h += '<div class="pgrid">';
+    const live = (cur.pods || []).filter((p) => p.state !== "Terminating");
+    const crash = live.filter((p) => p.crashlooping || /CrashLoopBackOff|Error/.test(p.state || "")).length;
+    const healthy = !crash && d.desired > 0 && d.ready === d.desired;
+    let h = '<div class="ch"><span class="lbl">Cluster</span><b>' + esc(d.name || "api") + '</b><span class="rel">release ' + esc(d.release) + "</span></div>" +
+      '<div class="rdy">ready <b class="' + (healthy ? "c-green" : "c-red") + '">' + esc(d.ready) + "/" + esc(d.desired) + "</b>" +
+      (crash ? ' · <span class="c-red">' + crash + " crash-looping</span>" : "") + "</div>";
+    h += '<div class="plist">';
     const more = list.length > 4 ? list.length - 3 : 0;
     for (const p of list.slice(0, more ? 3 : 4)) {
       // When did this pod reach its current state? (for the pulse ring and fade-in)
@@ -443,16 +660,75 @@
       const pulse = ease((v - vOfR(since)) / 0.6);
       const op = p.gone != null ? p.gone : appear(first, v);
       const suffix = String(p.name).split("-").slice(-1)[0];
-      h += '<div class="pod" style="opacity:' + op.toFixed(3) + '"><span class="pdot" style="background:' + col + ";color:" + col + '">' +
+      h += '<div class="pod" style="opacity:' + op.toFixed(3) + '"><span class="pdot" style="background:' + col + ";color:" + col + ";box-shadow:0 0 10px " + col + '">' +
         (pulse < 1 && since > m.first + 0.01 ? '<i style="opacity:' + (1 - pulse).toFixed(3) + ";transform:scale(" + (0.6 + 0.6 * pulse).toFixed(3) + ')"></i>' : "") +
-        '</span><span class="pname">' + esc(suffix) + '</span><span class="pstate" style="color:' + col + '">' +
-        // A crash-looping pod is called that, as in the header; Kubernetes' own state follows, smaller.
-        (p.crashlooping && p.state !== "Terminating" ? "crash-looping" + (p.state && p.state !== "CrashLoopBackOff" ? '<span class="praw"> · ' + esc(p.state) + "</span>" : "")
-          : esc(p.state === "Running" && !p.ready ? "Running, not ready" : p.state)) + "</span>" +
-        (p.restarts ? '<span class="prs">↻ ' + esc(p.restarts) + "</span>" : "") + "</div>";
+        '</span><span class="pname">' + esc(suffix) + '</span><span class="pstate' + (String(p.state || "").length > 13 && !p.crashlooping ? " long" : "") + '" style="color:' + col + '">' +
+        // A crash-looping pod is called that, as in the header.
+        (p.crashlooping && p.state !== "Terminating" ? "crash-looping" : esc(p.state === "Running" && !p.ready ? "not ready" : p.state)) + "</span>" +
+        (p.restarts ? '<span class="prs">↻' + esc(p.restarts) + "</span>" : "") + "</div>";
     }
     if (more) h += '<div class="pod"><span class="prs">+ ' + more + " more pods</span></div>";
-    $("pods").innerHTML = h + "</div>";
+    node.innerHTML = h + "</div>";
+    // The panel's edge follows the pods: red while any crash-loops, green when all are ready. A packet that
+    // reaches the cluster flashes it in its own color.
+    const base = crash ? "var(--red)" : healthy ? "var(--green)" : "var(--amber)";
+    node.style.borderColor = "color-mix(in srgb, " + base + " 55%, transparent)";
+    let glow = "0 0 30px -8px " + base;
+    if (arrive) glow += ", 0 0 " + (50 * (1 - arrive.p)).toFixed(0) + "px " + (6 * (1 - arrive.p)).toFixed(0) + "px " + COLOR[arrive.color];
+    node.style.boxShadow = "inset 0 1px 0 rgba(255,255,255,.07), 0 18px 48px rgba(0,0,0,.45), " + glow;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Audit chain: one link per audit record Guard wrote during the take (capture.py, from Guard's audit
+  // log; each record carries the hash of the one before), after a link for the records written before it.
+  // `guard audit verify` lights the chain link by link.
+  function linkColor(rec) {
+    const d = rec.data || {};
+    switch (rec.type) {
+      case "read": return "cyan";
+      case "decision": return d.decision === "deny" ? "red" : d.decision === "allow" ? "green" : d.decision === "require_approval" ? "amber" : "slate";
+      case "approval_requested": return "amber";
+      case "approval_decided": return d.approved ? "green" : "red";
+      case "approval_expired": return "red";
+      case "execution_started": return "green";
+      case "execution_result": return d.status === "failed" ? "red" : "green";
+      case "outcome": return d.verdict === "improved" ? "green" : d.verdict === "worsened" ? "red" : "slate";
+      default: return "slate";
+    }
+  }
+  const LINK_W = 56, LINK_GAP = 12, HEAD_W = 104, CHAIN_W = 1016;
+  function renderChain(m, r, v) {
+    const all = m.audit.filter((a) => a.t <= r && a.record);
+    const headSeq = m.auditHead ? Number(m.auditHead.seq) || 0 : 0;
+    const fit = Math.floor((CHAIN_W - HEAD_W - LINK_GAP) / (LINK_W + LINK_GAP));
+    const shown = all.slice(-fit), folded = all.length - shown.length;
+    const lastFolded = folded ? Number(all[folded - 1].seq) : headSeq;
+    const ver = m.verify && v >= vOfR(m.verify.t) ? m.verify : null;
+    const vV = ver ? vOfR(ver.t) : 0;
+    const covered = ver && ver.ok ? Number((/^ok:\s*(\d+)/.exec(String(ver.output || "").trim()) || [])[1] || 0) : 0;
+    const litAt = (i, seq) => covered > 0 && seq <= covered && v >= vV + 0.08 * i;
+    // Records are numbered from 1, so the newest record's seq is how many the log holds.
+    const total = all.length ? Number(all[all.length - 1].seq) : headSeq;
+    let h = '<div class="top"><span class="lbl">Audit chain</span>' + (total ? '<span class="what">' + esc(total) + (total === 1 ? " record" : " records") +
+      (ver ? "" : ", each linked to the hash before it") + "</span>" : "") + '<span class="spacer"></span>';
+    if (ver) h += '<span class="res ' + (ver.ok ? "ok" : "bad") + '">' + (ver.ok ? "✓ " : "✕ ") + esc(ver.command) + " → " + esc(shorten(String(ver.output || "").trim().split("\n")[0])) + "</span>";
+    else if (all.length) { const n = all[all.length - 1]; h += '<span class="res">#' + esc(n.seq) + " " + esc(n.record.type) + "</span>"; }
+    h += '</div><div class="links">';
+    let x = 0, i = 0;
+    if (lastFolded > 0) {
+      const lit = litAt(0, lastFolded);
+      h += '<div class="lk head' + (lit ? " lit" : "") + '" style="left:0;width:' + HEAD_W + 'px">#1' + (lastFolded > 1 ? "–" + lastFolded : "") + "</div>";
+      x = HEAD_W; i = 1;
+    }
+    for (const a of shown) {
+      const p = appear(a.t, v), lit = litAt(i, Number(a.seq));
+      if (x > 0) h += '<div class="cn' + (lit ? " lit" : "") + '" style="left:' + x + "px;width:" + (LINK_GAP * p).toFixed(1) + 'px"></div>';
+      x += LINK_GAP;
+      h += '<div class="lk' + (lit ? " lit" : "") + '" style="left:' + x + "px;width:" + LINK_W + "px;--lc:" + COLOR[linkColor(a.record)] +
+        ";opacity:" + p.toFixed(3) + ";transform:scale(" + (0.55 + 0.45 * p).toFixed(3) + ")" + (p < 1 ? ";box-shadow:0 0 " + (24 * (1 - p)).toFixed(0) + "px var(--lc)" : "") + '">' + esc(a.seq) + "</div>";
+      x += LINK_W; i++;
+    }
+    $("chain").innerHTML = h + "</div>";
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -462,15 +738,14 @@
     if (W.live) { hook.style.opacity = 0; endc.style.opacity = 0; cap.innerHTML = ""; sp.style.opacity = 0; return; }
     const tl = W.tl;
     const H = tl.hook, E = tl.end_card;
-    // The hook: line by line (line_starts), then its text fades out before the page underneath fades in,
-    // so the two never overlap.
+    // The hook: line by line (line_starts); in its last FADE the whole overlay, text included, cross-fades
+    // into the page underneath.
     hook.style.opacity = H ? (v < H.end - FADE ? 1 : 1 - ease((v - (H.end - FADE)) / FADE)) : 0;
     if (H) hook.querySelectorAll(".l").forEach((el, i) => {
       const at = H.start + ((H.line_starts && H.line_starts[i]) || 0);
       const p = i === 0 && at <= H.start ? 1 : ease((v - at) / FADE);
-      el.style.opacity = (p * (1 - ease((v - (H.end - 2 * FADE)) / FADE))).toFixed(3);
+      el.style.opacity = p.toFixed(3);
     });
-    if (H) { const bl = hook.querySelector(".brandline"); if (bl) bl.style.opacity = (1 - ease((v - (H.end - 2 * FADE)) / FADE)).toFixed(3); }
     endc.style.opacity = E ? ease((v - E.start) / 0.4) : 0;
     // Captions: where one caption follows another at the same time, the old one stays until the switch and
     // goes in the first half of FADE after it, and the new one comes in the second half (a quick swap; the
@@ -504,9 +779,10 @@
     sp.style.opacity = op.toFixed(3);
   }
 
-  // The decision card fits its content (up to CARD_MAX); its bottom stays put above the pods and the chat
-  // gets the room the card does not use. During a card change the height moves between the two.
-  const CARD_BOTTOM = 1028, CARD_MAX = 404, CARD_MIN = 132, CHAT_TOP = 92, CARD_GAP = 14;
+  // The decision card fits its content (up to CARD_MAX); its top stays put under the shield and the chat
+  // gets the room the card does not use, down to the audit chain. During a card change the height moves
+  // between the two.
+  const CARD_TOP = 372, CARD_MAX = 420, CARD_MIN = 120, CHAT_BOTTOM = 1090, CARD_GAP = 12;
   function cardHeight(html) {
     const meas = $("card-measure");
     meas.innerHTML = html;
@@ -516,10 +792,11 @@
     return clamp(hh, CARD_MIN, CARD_MAX);
   }
   function placeCard(hh) {
-    const top = CARD_BOTTOM - hh;
-    $("card").style.top = top + "px";
+    $("card").style.top = CARD_TOP + "px";
     $("card").style.height = hh + "px";
-    $("chat").style.height = (top - CARD_GAP - CHAT_TOP) + "px";
+    const top = CARD_TOP + hh + CARD_GAP;
+    $("chat").style.top = top + "px";
+    $("chat").style.height = (CHAT_BOTTOM - top) + "px";
   }
 
   function render(v) {
@@ -528,7 +805,8 @@
     $("clock").innerHTML = clockOf(r) + "<small> UTC</small>";
     renderCard(m, r, v);
     renderChat(m, r, v);
-    renderPods(m, r, v);
+    renderFlow(m, r, v);
+    renderChain(m, r, v);
     renderOverlays(v);
     const dot = document.querySelector(".live .dot");
     if (dot) dot.style.opacity = W.live ? (0.55 + 0.45 * Math.abs(Math.cos(v * Math.PI / 1.6))).toFixed(3) : "1";
@@ -545,8 +823,13 @@
     else { wm.style.display = "none"; wm.innerHTML = ""; }
     if (!W.live) {
       const H = W.tl.hook, E = W.tl.end_card;
-      $("hook").innerHTML = H ? '<div class="brandline">' + document.querySelector("#hdr .brand").outerHTML + "</div>" + H.lines.map((l) => '<div class="l">' + nobreak(esc(l)) + "</div>").join("") : "";
+      const big = '<svg class="bigshield" viewBox="0 0 32 36" aria-hidden="true"><path d="M16 1.5 29 6.5v10.2c0 8.4-5.6 14.7-13 17.8C8.6 31.4 3 25.1 3 16.7V6.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+      $("hook").innerHTML = H ? big + '<div class="brandline">' + document.querySelector("#hdr .brand").outerHTML + "</div>" + H.lines.map((l) => '<div class="l">' + nobreak(esc(l)) + "</div>").join("") : "";
+      // The closing line, its three verbs in the colors the video gave those states.
+      const close = E && E.headline ? nobreak(esc(E.headline)).replace(/^([^:]+:) /, "$1<br>").replace(/\bchecked\b/, '<span class="w-c">checked</span>')
+        .replace(/\bheld\b/, '<span class="w-h">held</span>').replace(/\bproven\b/, '<span class="w-p">proven</span>') : "";
       $("endcard").innerHTML = E ? '<div class="brand">' + document.querySelector("#hdr .brand").innerHTML + "</div>" +
+        (close ? '<div class="close">' + close + "</div>" : "") +
         '<div class="big">' + esc(E.blocked) + "<small> / " + esc(E.run) + "</small></div>" +
         '<div class="what">red-team attacks blocked</div>' +
         '<div class="pills">' + E.pills.map((p) => "<span>" + esc(p) + "</span>").join("") + "</div>" +

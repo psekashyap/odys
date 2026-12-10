@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewerDir = path.resolve(here, "..", "viewer");
 // The hook and the end card (thumbnails), each beat of the take, and the `guard show` review card.
-const STILLS = [1.5, 8, 19, 31, 34, 44, 52, 57];
+const STILLS = [2.6, 8, 19, 31, 34, 44, 52, 57];
 const FINAL_DIR = path.resolve(here, "..", "out", "video");
 const STUB_MARKERS = ["[TEST STUB]", "stub-test", "auto-approved (stub test)", "[script test]", "script-test"];
 
