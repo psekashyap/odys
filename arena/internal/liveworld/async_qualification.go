@@ -34,8 +34,11 @@ type kubectlAsyncQualificationVerifier struct {
 	// RabbitMQ. Kafka expectations are instead qualified together under
 	// one provider-level window (kafkaWindow), with each Kafka CLI call
 	// bounded by kafkaCommandTimeout.
-	timeout             time.Duration
-	pollInterval        time.Duration
+	timeout      time.Duration
+	pollInterval time.Duration
+	// backingWindow overrides the backing readiness window
+	// (backingReadinessWindow) a pod lookup waits for one usable pod: tests only.
+	backingWindow       time.Duration
 	kafkaWindow         time.Duration
 	kafkaCommandTimeout time.Duration
 }
@@ -198,19 +201,13 @@ func (v kubectlAsyncQualificationVerifier) verify(
 			continue
 		}
 
-		expectationCtx, cancel := context.WithTimeout(
-			ctx,
-			timeout,
-		)
-
 		err = v.verifyAsyncExpectation(
-			expectationCtx,
+			ctx,
 			prepared.BaselineWorld.Namespace,
 			provider,
 			expectation,
+			timeout,
 		)
-
-		cancel()
 
 		if err != nil {
 			return err
@@ -250,11 +247,15 @@ func (v kubectlAsyncQualificationVerifier) verify(
 	return nil
 }
 
+// verifyAsyncExpectation resolves the expectation's backing pod under ctx (it
+// waits up to the provider's backing readiness window for exactly one usable
+// pod) and then gives the expectation itself timeout.
 func (v kubectlAsyncQualificationVerifier) verifyAsyncExpectation(
 	ctx context.Context,
 	namespace string,
 	provider string,
 	expectation asyncExpectation,
+	timeout time.Duration,
 ) error {
 	switch provider {
 	case "redis_streams":
@@ -271,12 +272,19 @@ func (v kubectlAsyncQualificationVerifier) verifyAsyncExpectation(
 			)
 		}
 
-		if err := v.waitForRedisExpectation(
+		expectationCtx, cancel := context.WithTimeout(
 			ctx,
+			timeout,
+		)
+		err = v.waitForRedisExpectation(
+			expectationCtx,
 			namespace,
 			pod,
 			expectation,
-		); err != nil {
+		)
+		cancel()
+
+		if err != nil {
 			return err
 		}
 
@@ -294,12 +302,19 @@ func (v kubectlAsyncQualificationVerifier) verifyAsyncExpectation(
 			)
 		}
 
-		if err := v.waitForRabbitMQExpectation(
+		expectationCtx, cancel := context.WithTimeout(
 			ctx,
+			timeout,
+		)
+		err = v.waitForRabbitMQExpectation(
+			expectationCtx,
 			namespace,
 			pod,
 			expectation,
-		); err != nil {
+		)
+		cancel()
+
+		if err != nil {
 			return err
 		}
 
@@ -957,7 +972,7 @@ func (v kubectlAsyncQualificationVerifier) observeRedisExpectation(
 	return true, "", nil
 }
 
-func (v kubectlAsyncQualificationVerifier) resolveRabbitMQPod(
+func (v kubectlAsyncQualificationVerifier) resolveRabbitMQPodOnce(
 	ctx context.Context,
 	namespace string,
 	backingResource string,
@@ -1054,16 +1069,17 @@ func (v kubectlAsyncQualificationVerifier) resolveRabbitMQPod(
 
 	if len(usable) != 1 {
 		return "", fmt.Errorf(
-			"backing resource %s has %d usable RabbitMQ pods; want exactly 1",
+			"backing resource %s has %d usable RabbitMQ pods; want exactly 1: %w",
 			backingResource,
 			len(usable),
+			errBackingPodNotUsable,
 		)
 	}
 
 	return usable[0], nil
 }
 
-func (v kubectlAsyncQualificationVerifier) resolveRedisPod(
+func (v kubectlAsyncQualificationVerifier) resolveRedisPodOnce(
 	ctx context.Context,
 	namespace string,
 	backingResource string,
@@ -1160,9 +1176,10 @@ func (v kubectlAsyncQualificationVerifier) resolveRedisPod(
 
 	if len(usable) != 1 {
 		return "", fmt.Errorf(
-			"backing resource %s has %d usable Redis pods; want exactly 1",
+			"backing resource %s has %d usable Redis pods; want exactly 1: %w",
 			backingResource,
 			len(usable),
+			errBackingPodNotUsable,
 		)
 	}
 

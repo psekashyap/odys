@@ -223,9 +223,10 @@ func (
 
 	if len(usable) != 1 {
 		return "", fmt.Errorf(
-			"backing resource %s has %d usable Kafka pods; want exactly 1",
+			"backing resource %s has %d usable Kafka pods; want exactly 1: %w",
 			backingResource,
 			len(usable),
+			errBackingPodNotUsable,
 		)
 	}
 
@@ -294,6 +295,34 @@ func (
 			defaultKafkaQualificationPollInterval
 	}
 
+	// Every broker is resolved before the convergence window opens: the wait
+	// for a usable broker has its own window (backing_readiness.go, 150 s for
+	// the 90 s Kafka startup probe), which the 120 s window must not cut.
+	brokers := make(
+		map[string]string,
+	)
+
+	for _, expectation := range expectations {
+		if _, ok := brokers[expectation.BackingResource]; ok {
+			continue
+		}
+
+		pod, err := v.resolveKafkaPodBounded(
+			ctx,
+			namespace,
+			expectation.BackingResource,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"Kafka async qualification failed: resolve Kafka pod for queue %s: %w",
+				expectation.Queue,
+				err,
+			)
+		}
+
+		brokers[expectation.BackingResource] = pod
+	}
+
 	windowCtx, cancel := context.WithTimeout(
 		ctx,
 		window,
@@ -317,27 +346,7 @@ func (
 			podsByBacking[expectation.BackingResource]
 
 		if !resolved {
-			var err error
-
-			pod, err = v.resolveKafkaPodBounded(
-				windowCtx,
-				namespace,
-				expectation.BackingResource,
-			)
-			if err != nil {
-				return v.kafkaQualificationFailure(
-					ctx,
-					windowCtx,
-					window,
-					0,
-					states,
-					fmt.Errorf(
-						"resolve Kafka pod for queue %s: %w",
-						expectation.Queue,
-						err,
-					),
-				)
-			}
+			pod = brokers[expectation.BackingResource]
 
 			podsByBacking[expectation.BackingResource] = pod
 			pods = append(pods, pod)
@@ -603,16 +612,25 @@ func (
 	namespace string,
 	backingResource string,
 ) (string, error) {
-	commandCtx, cancel := context.WithTimeout(
+	// each lookup is one bounded kubectl call; the wait for a usable broker
+	// is bounded by the Kafka backing readiness window (backing_readiness.go)
+	return v.waitForUsableBackingPod(
 		ctx,
-		v.kafkaCommandTimeoutValue(),
-	)
-	defer cancel()
-
-	return v.resolveKafkaPod(
-		commandCtx,
-		namespace,
+		"kafka",
 		backingResource,
+		func(waitCtx context.Context) (string, error) {
+			commandCtx, cancel := context.WithTimeout(
+				waitCtx,
+				v.kafkaCommandTimeoutValue(),
+			)
+			defer cancel()
+
+			return v.resolveKafkaPod(
+				commandCtx,
+				namespace,
+				backingResource,
+			)
+		},
 	)
 }
 

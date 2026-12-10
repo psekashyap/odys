@@ -72,14 +72,16 @@ type cp9KafkaRunner struct {
 	// keyed by the exec target pod.
 	podWorld func(pod string, snapshot int) cp9KafkaWorld
 
-	errByKind  map[string]error
-	hangKind   string
-	delayKind  map[string]time.Duration
-	pods       map[string]string
-	counts     map[string]int
-	calls      [][]string
-	deadlines  []time.Time
-	noDeadline int
+	errByKind map[string]error
+	hangKind  string
+	delayKind map[string]time.Duration
+	pods      map[string]string
+	counts    map[string]int
+	calls     [][]string
+	deadlines []time.Time
+	// deadlineKinds[i] is the command kind of deadlines[i]
+	deadlineKinds []string
+	noDeadline    int
 }
 
 func (r *cp9KafkaRunner) Run(
@@ -99,6 +101,7 @@ func (r *cp9KafkaRunner) Run(
 
 	if deadline, ok := ctx.Deadline(); ok {
 		r.deadlines = append(r.deadlines, deadline)
+		r.deadlineKinds = append(r.deadlineKinds, kind)
 	} else {
 		r.noDeadline++
 	}
@@ -1079,8 +1082,20 @@ func TestCP9ProviderWindowBoundsTotalLatency(t *testing.T) {
 	}
 
 	limit := started.Add(window + 50*time.Millisecond)
+	// the broker pod lookup runs before the provider window opens, under the
+	// Kafka backing readiness window (backing_readiness.go): a broker that is
+	// not yet usable is waited for, never judged by the convergence window
+	lookupLimit := started.Add(backingReadinessWindow("kafka") + 50*time.Millisecond)
 
-	for _, deadline := range runner.deadlines {
+	for i, deadline := range runner.deadlines {
+		if runner.deadlineKinds[i] == "pods" {
+			if deadline.After(lookupLimit) {
+				t.Fatalf("broker lookup deadline %s exceeds the backing readiness window ending by %s", deadline, lookupLimit)
+			}
+
+			continue
+		}
+
 		if deadline.After(limit) {
 			t.Fatalf(
 				"command deadline %s exceeds provider window ending by %s",

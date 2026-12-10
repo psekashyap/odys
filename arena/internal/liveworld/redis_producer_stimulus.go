@@ -76,19 +76,13 @@ func (
 	}
 
 	for _, expectation := range expectations {
-		expectationCtx, cancel := context.WithTimeout(
-			ctx,
-			timeout,
-		)
-
 		err := v.verifyAsyncExpectation(
-			expectationCtx,
+			ctx,
 			namespace,
 			"redis_streams",
 			expectation,
+			timeout,
 		)
-
-		cancel()
 
 		if err != nil {
 			return err

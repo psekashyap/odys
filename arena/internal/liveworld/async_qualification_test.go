@@ -544,6 +544,8 @@ func TestDay4AAsyncQualificationRejectsInvalidRedisPodResolution(
 
 				err := (kubectlAsyncQualificationVerifier{
 					runner: runner,
+					// one lookup: the wait itself is backing_readiness_test.go
+					backingWindow: time.Millisecond,
 				}).Verify(
 					context.Background(),
 					prepared,
