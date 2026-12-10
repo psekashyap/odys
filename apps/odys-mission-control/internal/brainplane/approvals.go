@@ -183,7 +183,9 @@ type ApprovalDecision struct {
 	ApproverKind string `json:"approver_kind"`
 	// Source is where an approve_high auto came from (campaign_configuration
 	// only; "" for a local_user decision).
-	Source        string `json:"source"`
+	Source string `json:"source"`
+	// Channel is where a person decided: cli or mission-control ("" before the field existed).
+	Channel       string `json:"channel"`
 	DecidedAt     string `json:"decided_at"`
 	ExpiresAt     string `json:"expires_at"`
 	RequestSHA256 string `json:"request_sha256"`
@@ -463,7 +465,7 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
 		case l.bound(h, n, r, now):
 			d := r.decision
 			out.Decided = append(out.Decided, ApprovalDecision{DecisionHash: h, Round: n, Verdict: str(d, "verdict"), Approver: str(d, "approver"),
-				ApproverKind: str(d, "approver_kind"), Source: str(d, "source"), DecidedAt: str(d, "decided_at"), ExpiresAt: str(d, "expires_at"),
+				ApproverKind: str(d, "approver_kind"), Source: str(d, "source"), Channel: str(d, "channel"), DecidedAt: str(d, "decided_at"), ExpiresAt: str(d, "expires_at"),
 				RequestSHA256: r.requestSHA, Reason: str(d, "reason"), SHA256: r.decisionSHA, Summary: str(r.request, "summary")})
 		}
 	}

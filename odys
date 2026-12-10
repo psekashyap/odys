@@ -84,8 +84,8 @@
 #                                  after a restart: the postgres pod name changes. --policy: the remediation policy file
 #                                  (default factory/policy/remediation-policy.json)
 #   odys pending [--approvals DIR]
-#   odys approve <DECISION_HASH> [--reason TEXT] [--approvals DIR]
-#   odys deny <DECISION_HASH> [--reason TEXT] [--approvals DIR]
+#   odys approve <DECISION_HASH> [--reason TEXT] [--channel cli|mission-control] [--approvals DIR]
+#   odys deny <DECISION_HASH> [--reason TEXT] [--channel cli|mission-control] [--approvals DIR]
 #                                  a high-risk remediation decision waiting for a person (`odys run --approve-high auto`
 #                                  decides them itself): factory/governance.py
 #   odys approvals-root [--approvals DIR]
@@ -344,7 +344,7 @@ case "$cmd" in
       [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || die "$cmd: '$1' is not a decision hash"
       hash=("$1")
       shift
-      take "$cmd" --reason:val --approvals:out -- "$@"
+      take "$cmd" --reason:val --channel:val --approvals:out -- "$@"
     else
       take pending --approvals:out -- "$@"
     fi

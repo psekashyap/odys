@@ -1837,7 +1837,7 @@ def _approvals_cmd(a):
             return 0
         if not appr.HASH_RE.fullmatch(a.decision_hash):
             raise appr.ApprovalRefused('a decision hash is 64 lowercase hex characters')
-        rec = (box.approve if a.cmd == 'approve' else box.deny)(a.decision_hash, now, reason=a.reason)
+        rec = (box.approve if a.cmd == 'approve' else box.deny)(a.decision_hash, now, reason=a.reason, channel=a.channel)
     except appr.ApprovalRefused as e:
         print('REFUSED: %s' % e, file=sys.stderr)
         return 3
@@ -1886,6 +1886,8 @@ def main(argv=None):
         x = sub.add_parser(name, allow_abbrev=False, help='%s the HIGH action with this decision hash (approver: this OS user)' % name)
         x.add_argument('decision_hash')
         x.add_argument('--reason')
+        x.add_argument('--channel', choices=appr.CHANNELS, default='cli',
+                       help='where the person decides, recorded as the decision channel (Mission Control passes mission-control)')
     a = ap.parse_args(argv)
     if a.cmd in ('pending', 'approve', 'deny', 'approvals-root'):
         return _approvals_cmd(a)

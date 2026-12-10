@@ -158,6 +158,7 @@
    "commands": [
     {"unittest": "factory/tests/test_remediation_policy.py"},
     {"unittest": "factory/tests/test_governance.py"},
+    {"unittest": "factory/tests/test_approval_channel.py"},
     {"unittest": "factory/tests/test_governance_sequence.py"},
     {"unittest": "factory/tests/test_connector.py"},
     {"unittest": "factory/tests/test_executed_recovery.py"},

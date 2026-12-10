@@ -65,7 +65,8 @@ func (c *approvalsCommand) Write(ctx context.Context, verdict, hash, reason stri
 	if !brainplane.ValidApprovalReason(reason) {
 		return fmt.Errorf("%w: the reason is not printable text of at most 500 characters", brainplane.ErrApprovalRefused)
 	}
-	argv := []string{verdict, hash}
+	// channel mission-control: the decision record says the person decided here; everything else is the CLI's own path
+	argv := []string{verdict, hash, "--channel", "mission-control"}
 	if reason != "" {
 		argv = append(argv, "--reason", reason)
 	}

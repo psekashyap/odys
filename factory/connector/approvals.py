@@ -41,6 +41,7 @@ ROOT_ENV = 'ODYS_APPROVALS_DIR'
 HASH_RE = re.compile(r'[0-9a-f]{64}')
 VERDICTS = ('APPROVED', 'DENIED')
 KINDS = ('local_user', 'campaign_configuration')   # a person at this host (as themself), or approve_high auto
+CHANNELS = ('cli', 'mission-control')   # where a person decided (DECISION channel); Mission Control runs the same CLI
 CAMPAIGN = 'campaign configuration'
 CAMPAIGN_NOTE = 'auto-approved by campaign configuration'
 AUTO_SOURCES = (pol.SOURCE_FLAG,)   # where an approve_high auto came from: only the explicit `odys run --approve-high auto`
@@ -200,7 +201,7 @@ class Approvals:
         self._write(h, 'REQUEST-%04d.json' % (n + 1), rec)
         return dict(rec, new=True)
 
-    def decide(self, h, verdict, approver_kind, now, reason=None, source=None):
+    def decide(self, h, verdict, approver_kind, now, reason=None, source=None, channel=None):
         """Approve or deny the open request of `h` at `now`, as `approver_kind`: local_user is recorded under the name of the OS
         user running this process (no one else's), campaign_configuration as 'campaign configuration' with its source. Refused
         when nothing is pending for this hash, the round is already decided, or `now` is outside the request window
@@ -214,6 +215,8 @@ class Approvals:
         if (approver_kind == 'campaign_configuration') != (source is not None) or (source is not None and source not in AUTO_SOURCES):
             raise ApprovalRefused('a campaign_configuration approval records its source (one of %s), no other does'
                                   % list(AUTO_SOURCES))
+        if channel is not None and (channel not in CHANNELS or approver_kind != 'local_user'):
+            raise ApprovalRefused('a person decides through a channel, one of %s; the campaign configuration has none' % list(CHANNELS))
         if reason is not None and (not isinstance(reason, str) or len(reason) > REASON_MAX or any(ord(c) < 32 for c in reason)):
             raise ApprovalRefused('the reason must be printable text of at most %d characters' % REASON_MAX)
         n, cur = self._current(h)
@@ -233,15 +236,17 @@ class Approvals:
                ('%s (source: %s)' % (CAMPAIGN_NOTE, source) if source else None)}
         if source:
             rec['source'] = source
+        if channel:
+            rec['channel'] = channel   # where the person decided: the CLI or Mission Control (which runs the same CLI)
         self._write(h, 'DECISION-%04d.json' % n, rec)
         return rec
 
-    def approve(self, h, now, reason=None):
+    def approve(self, h, now, reason=None, channel='cli'):
         """`./odys approve <hash>`: approved by the OS user running this process."""
-        return self.decide(h, 'APPROVED', 'local_user', now, reason)
+        return self.decide(h, 'APPROVED', 'local_user', now, reason, channel=channel)
 
-    def deny(self, h, now, reason=None):
-        return self.decide(h, 'DENIED', 'local_user', now, reason)
+    def deny(self, h, now, reason=None, channel='cli'):
+        return self.decide(h, 'DENIED', 'local_user', now, reason, channel=channel)
 
     def auto_approve(self, h, now, source):
         """approve_high auto: recorded as 'auto-approved by campaign configuration' with the decision hash and where the setting

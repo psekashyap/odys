@@ -52,13 +52,13 @@ func TestTheApprovalsWriterRunsTheCLIWithAFixedArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(record)
-	if want := "approve\n" + writerHash + "\n--reason\n" + reason + "\nroot=" + root + "\n"; string(got) != want {
+	if want := "approve\n" + writerHash + "\n--channel\nmission-control\n--reason\n" + reason + "\nroot=" + root + "\n"; string(got) != want {
 		t.Fatalf("argv/env:\n%s\nwant:\n%s", got, want)
 	}
 	if err := c.Write(context.Background(), "deny", writerHash, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(record); string(got) != "deny\n"+writerHash+"\nroot="+root+"\n" {
+	if got, _ := os.ReadFile(record); string(got) != "deny\n"+writerHash+"\n--channel\nmission-control\nroot="+root+"\n" {
 		t.Fatalf("no reason: %s", got)
 	}
 
@@ -225,14 +225,94 @@ ap.Approvals(sys.argv[2]).request(sys.argv[3], {'decision_id': 'dec-0001', 'epis
 		Data  brainplane.ApprovalDecision `json:"data"`
 	}
 	if err := json.Unmarshal(body, &e); err != nil || e.State != "LIVE" || e.Data.Verdict != "APPROVED" || e.Data.ApproverKind != "local_user" ||
-		e.Data.Reason != "checked in the UI" {
+		e.Data.Reason != "checked in the UI" || e.Data.Channel != "mission-control" {
 		t.Fatalf("answer %s %v", body, err)
 	}
 	rec, err := os.ReadFile(filepath.Join(root, hash, "DECISION-0001.json"))
-	if err != nil || !bytes.Contains(rec, []byte(`"schema": "odys.remediation-approval.v1"`)) {
+	if err != nil || !bytes.Contains(rec, []byte(`"schema": "odys.remediation-approval.v1"`)) || !bytes.Contains(rec, []byte(`"channel": "mission-control"`)) {
 		t.Fatalf("the connector's record: %s %v", rec, err)
 	}
 	if code, body := post(token); code != http.StatusNotFound {
 		t.Fatalf("a second approval: %d %s", code, body)
+	}
+}
+
+// TestUIDenyExpiredAndUnknownHash: deny through the UI is written by the same CLI (channel mission-control); an expired
+// request and a well-formed hash with no request are refused and leave no decision.
+func TestUIDenyExpiredAndUnknownHash(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	_, file, _, _ := runtime.Caller(0)
+	repo, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	if _, err := os.Stat(filepath.Join(repo, "factory", "connector", "approvals.py")); err != nil {
+		t.Skip("the connector is not in this checkout")
+	}
+	t.Setenv("HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "approvals")
+	deny, expired, unknown := strings.Repeat("d4", 32), strings.Repeat("e5", 32), strings.Repeat("f6", 32)
+	script := `import sys, time
+sys.path.insert(0, sys.argv[1])
+from factory.connector import approvals as ap
+p = {'decision_id': 'dec-0002', 'episode': 'ep1', 'incident': 'inc-1', 'action': {'type': 'terminate_db_connections', 'params': {}},
+     'target': {'namespace': 'arena-ep1', 'dependency': 'postgres'}, 'tier': 'HIGH', 'evidence_ref': None, 'summary': 'terminate'}
+ap.Approvals(sys.argv[2]).request(sys.argv[3], p, 600, time.time() - 5)
+ap.Approvals(sys.argv[2]).request(sys.argv[4], p, 2, time.time() - 30)`
+	if out, err := exec.Command(py, "-I", "-B", "-c", script, repo, root, deny, expired).CombinedOutput(); err != nil {
+		t.Fatalf("the connector did not open the requests: %v %s", err, out)
+	}
+	store, err := brainplane.Open(testkit.Bundle(t, synth.Default), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lr, err := brainplane.NewLiveRemediation(brainplane.LiveRemediationConfig{ApprovalsDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetLiveRemediation(lr)
+	ln, err := httpx.Listen("127.0.0.1:0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "approval.token")
+	if err := enableDecisions(lr, decisionsConfig{writer: filepath.Join(repo, "odys"), tokenFile: tokenFile}, ln); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(tokenFile)
+	token := strings.TrimSpace(string(raw))
+	origin := httpx.ListenerOrigin(ln)
+	hosts, _ := httpx.NewHostPolicy(origin)
+	srv := httpx.Server(Handler(store, nil, httpx.DefaultLimits, hosts))
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	post := func(hash, verdict string) (int, []byte) {
+		req, _ := http.NewRequest("POST", origin+"/api/v1/brain/odys/approvals/"+hash+"/"+verdict, bytes.NewReader([]byte(`{"reason":"not now"}`)))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(brainplane.ApprovalTokenHeader, token)
+		res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var b bytes.Buffer
+		_, _ = b.ReadFrom(res.Body)
+		return res.StatusCode, b.Bytes()
+	}
+	for _, h := range []string{expired, unknown} {
+		if code, body := post(h, "approve"); code == http.StatusOK {
+			t.Fatalf("%s approved: %s", h[:8], body)
+		}
+		if _, err := os.Stat(filepath.Join(root, h, "DECISION-0001.json")); !os.IsNotExist(err) {
+			t.Fatalf("%s: a decision was written", h[:8])
+		}
+	}
+	code, body := post(deny, "deny")
+	var e struct {
+		Data brainplane.ApprovalDecision `json:"data"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &e) != nil || e.Data.Verdict != "DENIED" || e.Data.Channel != "mission-control" {
+		t.Fatalf("deny: %d %s", code, body)
 	}
 }
