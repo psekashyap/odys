@@ -1912,12 +1912,22 @@ Notes on these choices:
   static and to report its version, as `guard-<version>-linux-<arch>`, with `SHA256SUMS` over both; the
   image `ghcr.io/psekashyap/odys-guard:<version>` (linux/amd64 and linux/arm64) is built from those same
   binaries with `deploy/release/Dockerfile` (the runtime base, labels, user and entrypoint of the main
-  Dockerfile's final stage, no `RUN`; `crates/guard/tests/release_files.rs` checks it) and pushed with
-  `GITHUB_TOKEN`; the binaries and `SHA256SUMS` are attached to the GitHub release of the tag, created
-  with `RELEASE-NOTES.md` as its notes if it does not exist. Both architectures are required: cutting
-  arm64 (the Binary item above) means removing its matrix leg and platform from the workflow.
+  Dockerfile's final stage, no `RUN`, no `# syntax=` line, so the frontend is the one in the
+  digest-pinned BuildKit; `crates/guard/tests/release_files.rs` checks it) once, into an OCI layout that
+  `scripts/release-image-check.sh` checks (both platforms hold the `SHA256SUMS` binaries, mode 0555, user
+  65532:65532); that exact layout is pushed with `GITHUB_TOKEN` (`docker buildx imagetools create`, no
+  rebuild), and the pushed index digest and the pushed amd64 image's `--version` are checked; the
+  binaries and `SHA256SUMS` are attached to the GitHub release of the tag, created with
+  `RELEASE-NOTES.md` as its notes if it does not exist. Both architectures are required: cutting arm64
+  (the Binary item above) means removing its matrix leg and platform from the workflow.
   `workflow_dispatch` is a dry run of the same builds without login, push or release. Only the image job
-  may write packages and only the release job may write contents.
+  may write packages and only the release job may write contents. Outside the workflow, before the first
+  tag: `RELEASE-NOTES.md` must exist (the tag run fails before any push without it); the
+  `ubuntu-24.04-arm` runner is free only for public repositories; a GHCR package created by the first
+  push is private until its visibility is set to public, and the chart's default pull is anonymous; a
+  package of that name not linked to this repository refuses the `GITHUB_TOKEN` push. Re-pushing a tag
+  overwrites `:<version>` and the release assets (`--clobber`), so `v*` tags should be protected (a tag
+  ruleset) to limit who can publish.
 - **CI tool versions**, current at design time: runner `ubuntu-24.04`, named explicitly and not
   `ubuntu-latest`; `cargo-deny` through `EmbarkStudios/cargo-deny-action@v2`, with the action's
   `rust-version` input set to the project toolchain because its image carries an older one;
