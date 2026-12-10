@@ -60,6 +60,10 @@ only cluster setting: the demo scripts always use the context `kind-<name>`, wha
 kubectl's current context says. The two namespaces the demo creates carry the label
 `guard.odys.dev/demo=true`, and `demo/down.sh` deletes nothing else.
 
+`EXTRA_VALUES=<file>` layers one more Helm values file over `demo/values.yaml` (passed as a second `-f`).
+The product video uses [`demo/video/values.yaml`](../demo/video/values.yaml), which sets
+`actions.delete_pod.tier: deny`, so Guard answers a pod delete with `denied` (`action_not_permitted`).
+
 `demo/values.yaml` keeps the chart defaults (in-cluster audit anchor, `guard-stop`, NetworkPolicy, strict
 RBAC) and changes four things:
 
@@ -354,6 +358,66 @@ by asciinema's idle-time limit, and the screen says so; nothing is reordered or 
 asciinema 2.x (`ASCIINEMA`), agg (`AGG`), ffmpeg and a monospace font. `RENDER_ONLY=1` renders the last
 recording again; stills to check before posting are written to `demo/out/clip/frames/`. Like
 `demo/run.sh`, it needs a fresh install.
+
+## The product video (one command, on a VM)
+
+A real Claude agent, given only Guard's MCP tools and the prompt in
+[`demo/video/prompt.txt`](../demo/video/prompt.txt), works on the crash-looping `api` of a fresh kind
+cluster while everything is recorded; you approve the rollback Guard holds; the take is rendered as a
+60-second 1080x1350 video. On a Linux VM:
+
+```sh
+mkdir -p ~/.odys && (umask 077 && printf 'AGENT_MODEL=%s\n' '<model id>' > ~/.odys/guard-demo.env)
+"${EDITOR:-nano}" ~/.odys/guard-demo.env    # add a line ANTHROPIC_API_KEY=<key>, then save
+demo/agent-demo.sh
+```
+
+The key goes into the file through the editor, never on a command line, so it does not land in your shell
+history. The file is created mode 600 (`umask 077`).
+
+Prerequisites: Docker (daemon running), kind, kubectl, helm, ffmpeg and ffprobe, jq, curl, Python 3.10 or
+newer with venv, Node with Playwright and its Chromium (`npm install -g playwright && npx playwright
+install --with-deps chromium`), and the fonts the viewer is drawn in, Inter and JetBrains Mono
+(Debian/Ubuntu: `sudo apt install fonts-inter fonts-jetbrains-mono`). The script checks them first, then
+makes one request to ask the API whether it accepts the key and the model, before it touches a cluster.
+
+- The key is read only from the env file (`GUARD_DEMO_ENV`, default `~/.odys/guard-demo.env`), and only by
+  [`demo/video/agent.py`](../demo/video/agent.py), which passes it to the SDK client and scrubs it from
+  everything it writes. The file must be yours and mode 600 or 400; the scripts refuse it otherwise and
+  never source it. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` in the environment are ignored and
+  removed at the start of every script, so no program the demo runs sees them. `AGENT_MODEL` (the
+  environment or the file) is required: no model is named in this repository.
+- [`demo/agent-demo.sh`](../demo/agent-demo.sh) creates the Python venv `demo/out/video/venv`, then a fresh
+  kind cluster `guard-video` (`CLUSTER_NAME`; an existing cluster of that name is deleted first, and no
+  other), builds the Guard image once and runs takes until one qualifies: at most 6, each on a fresh
+  install with the policy overlay [`demo/video/values.yaml`](../demo/video/values.yaml) (`delete_pod`
+  switched off) and at most 20 model calls. Every take is kept in `demo/out/video/takes/take-N/`
+  (`transcript.jsonl`, `transcript.md`, `capture.jsonl`, `meta.json`). A take qualifies when Guard denied
+  a destructive call, then held the agent's rollback for approval, the rollback was approved (the hash
+  you approved is the held action's hash) and executed, Guard's final outcome verdict was `improved`, and
+  `guard audit verify` passed after the approval ([`demo/video/qualify.py`](../demo/video/qualify.py)).
+  A take that fails the same way every time (the API rejects the key, the model or the request; or the
+  take ends in an error before Guard answers any call) stops the run instead of trying the next take.
+- When Guard holds the rollback, the script prints a box with the action, its target and its action hash
+  (verbatim from `guard show`) and the exact `guard approve <id> --hash <hash>` command, with absolute
+  paths. Run it in another terminal: the approval is yours. The script never approves; it waits (up to
+  the approval's expiry) until Guard records your decision, and the video shows it from Guard's audit
+  record.
+- Output: `demo/out/video/guard-video.mp4`, `guard-video.srt`, `frames/` (8 stills, hook and end card
+  included, and 360-px copies) and the chosen take's `transcript.md` and `transcript.jsonl`.
+  [`demo/video/plan.py`](../demo/video/plan.py) and [`render.mjs`](../demo/video/render.mjs) produce
+  them only from a real-agent take (mode `model`, a served model on every call, no stub marker) that
+  qualifies (they check it again) and was recorded on a fresh install (`meta.json` `fresh_install`).
+  Time compression is labelled on screen; the frames say RECORDED, show the prompt as `agent.py` sent it
+  from `demo/video/prompt.txt`, and name the model that served each call (a call served by a fallback
+  model is labelled so). The cluster stays up: `kind delete cluster --name guard-video` removes it.
+
+`STUB=1 demo/agent-demo.sh` tests the whole pipeline without a model: a fixed tool-call script
+([`demo/video/stub-steps.json`](../demo/video/stub-steps.json)) stands in for the agent, every agent line
+starts with `[TEST STUB]`, the script approves by itself (recorded as `auto-approved (stub test)`), every
+frame carries the watermark "TEST — stub agent, not a real model", and the output goes only to
+`demo/out/video/test/` (`test-video.mp4`). The env file is still checked; its key is not used.
+`demo/viewer/serve.py --take <take dir>` shows a take live in a browser while it runs.
 
 ## Tear down
 
