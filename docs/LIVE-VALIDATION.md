@@ -572,3 +572,56 @@ derivation, it was judged under the whole rule, and it had never been consumed. 
   shows decisions as SHADOW. The verdict is shown in the terminal casts.
 - Row 33's first live recording did not centre the episode's own rows. `a-pod-crash-records.webm` shows them, recorded
   afterwards from the sealed live records.
+
+## Pre-release pre-flight B, 2026-12-10 (same host and cluster; build dacea235, HEAD 380f0c8d)
+
+Recorded live episodes, mode auto, no `--approve-high`. Footage and shot list: `~/odys-v1-out/demo/raw/` (`SHOTLIST.md`,
+Part B). The suite was not rerun or fixed.
+
+**F04 world.** The owner asked for F04 pinned to its validated world, f04.39 at the lifted tier. That world's seed
+(4240564539499639374) was consumed by row 17 of the 2026-12-08 rerun, so `--world` refuses it, and running it again would
+reuse a seed. The owner chose a fresh, unpinned world instead. The planner skipped f04.1 and f04.2 (f04.2: lifting it to
+HEALTHY_NORMAL put its projected spans over 50% of the guard ceiling) and took f04.3, which meets the floor at HEALTHY_LOW
+with no lift.
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 35 | service-errors (F03) | 2630204100267377723 (0 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 6 checks, 0 breaching; min MemAvailable 58.44 GiB; max ingress 0 rps | infrastructure (world deploy): async qualification 'inspect RabbitMQ consumers for queue queue-001: kubectl command canceled: context deadline exceeded'; re-run on a new seed |
+| 36 | service-errors (F03) | 898999169009737698 (0 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 6 checks, 0 breaching; min MemAvailable 58.51 GiB; max ingress 0 rps | infrastructure (world deploy): async qualification 'backing resource mq-rabbit-001 has 0 usable RabbitMQ pods; want exactly 1'; re-run on a new seed |
+| 37 | service-errors (F03) | 3531806775371266211 (0 refused) | VALID_EPISODE | yes (15 s) | CORRECT -> IN_TOPK | 41 decisions (NOT_GOVERNED 21, ALLOWED 16, REFUSED 4); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (5670 windows scored, 450 abstained) | LLM 2/6 accepted, 4 template | 99 checks, 0 breaching; min MemAvailable 56.23 GiB; max ingress 1.84 rps | none (re-run of rows 35-36 on a new seed) |
+| 38 | postgres-lock-contention (F04) | 3839875246604586265 (2 refused) | VALID_EPISODE | yes (23 s) | CORRECT -> CORRECT | 45 decisions (ALLOWED 30, PENDING_APPROVAL 10, REFUSED 5); executed: none (terminate_db_connections approved, BLOCKED by the connector: WORLD_POSTGRES_BOUND) | HIGH, APPROVED by the owner (local_user, 06:12:00Z) | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | PARTIAL / live NO_EXECUTION | PASS | 6/6 streams scored (6048 windows scored, 480 abstained) | LLM 4/10 accepted, 6 template | 100 checks, 0 breaching; min MemAvailable 47.15 GiB; max ingress 0.92 rps | scenario-specific (world): two PostgreSQL pods (ds-001, ds-004), so the world record binds none and the connector cannot exec terminate_db_connections; the planner admitted it anyway |
+
+**Row 37, F03 (the reel opener).**
+- Detected in 15 s, with the root cause on svc-000.
+- A LOW restart was executed automatically (AUTO_RECOVER).
+- Recovered in 30 s; the sealed evaluator CREDITED the Brain (`brain credited True`).
+
+**Row 38, F04: the HIGH action was approved by a person and still did not run.**
+- **Proposed:** the Brain proposed terminate_db_connections on dependency/postgres (HIGH), for root cause
+  DB_LOCK_CONTENTION on svc-004/datastore:d0:postgres.
+- **Approval request:** governance opened it at 06:09:17Z (hash `1dcde8cc…`, expiring 06:14:17Z).
+- **Approved:** the owner ran `./odys approve` in tmux window `demo:approve` (recorded) at 06:12:00Z. The record shows
+  approver_kind local_user, not campaign configuration.
+- **Allowed:** governance ALLOWED the action at 06:12:20Z ("authorized by … (local_user)", ledger 1613).
+- **Blocked:** the connector Engine BLOCKED it on WORLD_POSTGRES_BOUND. This world runs two PostgreSQL pods (ds-001 and
+  ds-004). `world_rbac(several_postgres='no_exec')` therefore binds none, and the world record has `"postgres": null`.
+  The Brain-safe target `dependency/postgres` cannot name one of them.
+- **Outcome:** the approval expired unused at 06:14:17Z. The fault's removal restored the service (EXPERIMENT_SAFETY_RESTORATION).
+- Per the owner's instruction, no other world was tried.
+- **Also:** I did not approve or deny anything. The read-only watcher (`approval-watch.sh`) only listed `odys pending`.
+
+### Open problems found in B (not fixed)
+
+- **F04 worlds with several PostgreSQL pods are admitted** although their HIGH action can never execute. A person is asked
+  to approve an action the Engine will block. The planner should require exactly one PostgreSQL for F04, or the world
+  record should bind the fault's own PostgreSQL. Either way, governance should not open an approval for an action the
+  Engine cannot bind.
+- **RabbitMQ deploy qualification is fragile under host CPU load** (rows 35 and 36). The pod's readiness probe
+  (`rabbitmq-diagnostics -q ping`, 2 s) timed out repeatedly during the deploy. This happened while Mission Control
+  staging (about 15,500 records) and a 1080p Chromium recording started on the same host. Async qualification then failed:
+  one kubectl exec timed out (10 s), and the other time 0 pods were Ready. Row 33's deploy showed the same probe timeouts
+  and passed. The demo recorder now starts at the first live view. Two options are open: run the probe with a longer
+  timeout, or make qualification wait for Ready.
+- **Mission Control still has no view of the evaluator's credit verdict.** Row 37's credit is shown in the terminal cast.
+- **The incident narrator's LLM text passed the grounding check on 2 of 6 decisions (row 37) and 4 of 10 (row 38)**;
+  the rest fell back to the template.
