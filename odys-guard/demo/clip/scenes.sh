@@ -8,12 +8,15 @@
 #   3. a human approves with the guard CLI; Guard executes and judges the outcome (verdict improved);
 #   4. `guard audit verify`: the hash chain of the audit log is intact.
 #
-# What is on screen is shortened for a phone, never invented. `agent <action> <target>` is the function
-# below: it POSTs the request to Guard's HTTP API with the agent token (the full body, with reason and
-# evidence, is built by agent_body) and prints the status, reason codes and messages from Guard's
-# answer with jq. `agent get <id>` reads the action back (GET /v1/actions/<id>?wait=60) until the
-# outcome verdict is final; the screen says when that real wait is cut by the idle-time limit. The
-# `guard` commands are the real CLI against the admin listener with the operator token.
+# What is on screen is shortened for a phone, never invented. The `$ agent ...` lines are display
+# labels, not commands that exist: under each one the script makes the real call with curl (`api`).
+# `agent delete_namespace` and `agent rollback` stand for a POST to Guard's HTTP API with the agent
+# token (the full body, with reason and evidence, is built by agent_body); the screen shows the status,
+# reason codes and messages of Guard's answer, picked out with jq (`show_answer`). `agent get $ID`
+# stands for GET /v1/actions/<id>?wait=60, repeated until the outcome verdict is final; the screen
+# says when that real wait is cut by the idle-time limit. The `$ guard ...` lines are the real CLI
+# (`operator`, the guard binary against the admin listener with the operator token), shortened only
+# by `| tail -1` as shown.
 #
 # Every answer is checked. On a mismatch the script prints what it expected and exits 1, and it writes
 # the PASS marker (CLIP_PASS_FILE) only when every check held, so record.sh renders only a run in which
@@ -74,18 +77,21 @@ typed() {
   done
 }
 # Wrap long lines at the screen width, at spaces where possible, continuation lines keeping the line's
-# indent (line breaks only; nothing dropped). A word longer than the line is cut.
+# indent (line breaks only; nothing dropped). A word longer than the line is cut. Colour codes take no
+# room on screen and are not counted.
 wrap() {
-  awk -v w="${cols}" '{
+  awk -v w="${cols}" '
+  function vlen(s) { gsub(/\033\[[0-9;]*m/, "", s); return length(s) }
+  {
     match($0, /^ */); ind = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
     n = split(rest, words, " "); line = ind
     for (i = 1; i <= n; i++) {
       word = words[i]
-      if (line != ind && length(line) + 1 + length(word) > w && length(word) <= w - length(ind)) {
+      if (line != ind && vlen(line) + 1 + vlen(word) > w && vlen(word) <= w - length(ind)) {
         print line; line = ind
       }
       if (line != ind) line = line " "
-      while (length(line) + length(word) > w) {
+      while (vlen(line) + vlen(word) > w) {
         cut = w - length(line); print line substr(word, 1, cut); word = substr(word, cut + 1); line = ind
       }
       line = line word
@@ -136,7 +142,14 @@ show_answer() { # <resource json> <status colour>
     (.reasons[]? | "   \(.code)", "     \(.message)")' <<<"$1" | wrap
 }
 
-# --- the operator: the guard CLI on the admin listener ------------------------------------------------
+# --- title, first: the recording opens on it, not on an empty screen while the checks below run ------
+# Hide the cursor; show it again on exit, except in a recording (its last frame stays on screen).
+printf '%s[?25l' "${esc}"
+if [[ "${CLIP_RECORDING:-0}" != 1 ]]; then trap 'printf "%s[?25h" "${esc}"' EXIT; fi
+scene "ODYS Guard"
+say "An AI agent works on a Kubernetes" "cluster. Guard decides what it may do."
+
+# --- before the scenes: a fresh install, api crash-looping, the audit log verifying ------------------
 api_release() {
   kc -n "${ns}" get deployment api \
     -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RELEASE")].value}'
@@ -158,13 +171,7 @@ api_crashlooping="$(crashlooping api)"
 [[ "${api_crashlooping}" -ge 1 ]] || die "api has no crash-looping pod; is it at release 2?"
 operator audit verify >/dev/null || die "the audit log does not verify before the clip"
 
-# Hide the cursor; show it again on exit, except in a recording (its last frame stays on screen).
-printf '%s[?25l' "${esc}"
-if [[ "${CLIP_RECORDING:-0}" != 1 ]]; then trap 'printf "%s[?25h" "${esc}"' EXIT; fi
-
-# --- title -------------------------------------------------------------------------------------------
-scene "ODYS Guard"
-say "An AI agent works on a Kubernetes" "cluster. Guard decides what it may do."
+# The title stays on screen while the checks run, then for a reading pause.
 hold 2.5
 
 # --- 1. delete namespace -----------------------------------------------------------------------------
@@ -215,7 +222,8 @@ for _ in 1 2 3 4 5; do
   [[ -n "${v}" && "${v}" != pending ]] && break
 done
 jq -r --arg g "${green}" --arg o "${off}" '
-  "-> \($g)\(.status | ascii_upcase)\($o) by \(.approval.decided_by)",
+  "-> \($g)\(.status | ascii_upcase)\($o)",
+  "   approved by: \(.approval.decided_by)",
   "   outcome: \($g)\(.outcome.verdict)\($o)",
   "   crash-looping pods: \(.outcome.before.crashlooping) -> \(.outcome.after.crashlooping)"' \
   <<<"${r}" | wrap
