@@ -1,0 +1,292 @@
+# ODYS Guard release (docs/DESIGN.md section 14, "Release").
+#
+# * On a tag `v*` (push): checks that the tag is `v` + the workspace version in Cargo.toml (and that the
+#   chart's appVersion agrees), builds the static musl `guard` natively for amd64 and arm64, writes
+#   SHA256SUMS over the two binaries, builds the multi-architecture image (linux/amd64, linux/arm64) FROM
+#   those same binaries with deploy/release/Dockerfile and pushes it as ghcr.io/psekashyap/odys-guard:<version>,
+#   then attaches the binaries and SHA256SUMS to the GitHub release of the tag (created with
+#   RELEASE-NOTES.md as its notes when it does not exist yet).
+#   The image is built once into an OCI layout, scripts/release-image-check.sh checks that layout (its two
+#   platforms hold the SHA256SUMS binaries), and that exact layout is pushed; the pushed index digest and the
+#   pushed amd64 image's `--version` are checked again.
+# * workflow_dispatch is a DRY RUN: the same builds, checks and checksums, and the image is built, checked
+#   (and the amd64 one run), but there is no registry login, no push and no release.
+#
+# What it may write, and why: the top level is `contents: read`. Only the `image` job has
+# `packages: write` (to push the image to GHCR with GITHUB_TOKEN; it logs in only on a tag), and only the
+# `release` job has `contents: write` (to create the release and upload its assets; it runs only on a
+# tag). No other secrets, no pull_request_target. Values from the event (the tag) reach scripts through
+# `env:`, never through `${{ }}` inside `run:`. Actions are pinned by commit SHA; the tag each SHA was
+# resolved from is in the comment beside it.
+name: ODYS Guard release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  IMAGE: ghcr.io/psekashyap/odys-guard
+  # moby/buildkit v0.35.1, pinned by the digest of its multi-architecture index.
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+  # "true" only for a pushed tag; workflow_dispatch is a dry run.
+  PUBLISH: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+
+jobs:
+  version:
+    name: version check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is v + the workspace version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            version="$(scripts/release-version.sh "$TAG")"
+            echo "Release of version ${version} (tag ${TAG})."
+          else
+            version="$(scripts/release-version.sh)"
+            echo "Dry run for version ${version}: no registry login, no push, no release."
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    name: guard (linux/${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: musl-tools (ring needs a C compiler for the musl target)
+        run: |
+          if command -v musl-gcc >/dev/null; then
+            echo "musl-tools is already installed: $(command -v musl-gcc)"
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends musl-tools
+          fi
+      - name: Toolchain (rust-toolchain.toml) and the musl target
+        run: |
+          command -v rustup >/dev/null || { echo "::error::the runner image has no rustup"; exit 1; }
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --locked --release -p guard --bin guard --target "$TARGET"
+      - name: Static, runs, and reports the version
+        run: |
+          bin="target/${TARGET}/release/guard"
+          file_out="$(file -L "$bin")"
+          echo "$file_out"
+          case "$file_out" in
+            *"statically linked"* | *"static-pie linked"*) ;;
+            *) echo "::error::guard is not statically linked"; exit 1 ;;
+          esac
+          if readelf -l "$bin" | grep -q 'Requesting program interpreter'; then
+            echo "::error::guard asks for a program interpreter"; exit 1
+          fi
+          if readelf -d "$bin" | grep -q '(NEEDED)'; then
+            echo "::error::guard needs shared libraries"; exit 1
+          fi
+          ldd "$bin" || true
+          out="$("$bin" --version)"
+          echo "$out"
+          [ "$out" = "guard ${VERSION}" ] || { echo "::error::expected 'guard ${VERSION}'"; exit 1; }
+          install -D -m 0755 "$bin" "dist/guard-${VERSION}-linux-${ARCH}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guard-linux-${{ matrix.arch }}
+          path: dist/guard-${{ env.VERSION }}-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+
+  dist:
+    name: SHA256SUMS
+    needs: [version, binaries]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: guard-linux-*
+          merge-multiple: true
+          path: dist
+      - name: SHA256SUMS over the two binaries
+        working-directory: dist
+        run: |
+          names=("guard-${VERSION}-linux-amd64" "guard-${VERSION}-linux-arm64")
+          [ "$(find . -mindepth 1 | wc -l)" -eq "${#names[@]}" ] || { ls -la; echo "::error::expected exactly ${names[*]}"; exit 1; }
+          sha256sum "${names[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+          { echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Release notes
+        run: |
+          if [ -s RELEASE-NOTES.md ]; then
+            echo "RELEASE-NOTES.md: $(wc -l < RELEASE-NOTES.md) lines"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::RELEASE-NOTES.md is missing or empty; nothing has been published"; exit 1
+          else
+            echo "::warning::RELEASE-NOTES.md is missing or empty; a tag would fail here"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: image (linux/amd64, linux/arm64)
+    needs: [version, dist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PLATFORMS: linux/amd64,linux/arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Build context, the binaries checked against SHA256SUMS
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          ctx="$RUNNER_TEMP/image-context"
+          rm -rf "$ctx"
+          mkdir -p "$ctx"
+          for arch in amd64 arm64; do
+            cp "dist/guard-${VERSION}-linux-${arch}" "$ctx/guard-linux-${arch}"
+          done
+          echo "CONTEXT=$ctx" >> "$GITHUB_ENV"
+      - name: buildx builder (docker-container driver, for a multi-platform build)
+        run: |
+          docker buildx rm guard-release >/dev/null 2>&1 || true
+          docker buildx create --name guard-release --driver docker-container \
+            --driver-opt "image=${BUILDKIT_IMAGE}" --bootstrap --use
+      - name: The amd64 image runs and reports the version
+        run: |
+          docker buildx build --builder guard-release --platform linux/amd64 \
+            -f deploy/release/Dockerfile --load -t odys-guard:release-check "$CONTEXT"
+          out="$(docker run --rm odys-guard:release-check --version)"
+          echo "$out"
+          [ "$out" = "guard ${VERSION}" ] || { echo "::error::expected 'guard ${VERSION}'"; exit 1; }
+      - name: Multi-architecture image as an OCI layout, checked against SHA256SUMS
+        run: |
+          layout="$RUNNER_TEMP/odys-guard-${VERSION}.oci"
+          rm -rf "$layout"
+          docker buildx build --builder guard-release --platform "$PLATFORMS" \
+            -f deploy/release/Dockerfile \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "${IMAGE}:${VERSION}" --output "type=oci,dest=${layout},tar=false" "$CONTEXT"
+          scripts/release-image-check.sh "$layout" dist "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "LAYOUT=$layout" >> "$GITHUB_ENV"
+          echo "INDEX_DIGEST=$(jq -r '.manifests[0].digest' "$layout/index.json")" >> "$GITHUB_ENV"
+      - name: Log in to ghcr.io (tag only)
+        if: env.PUBLISH == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+      - name: Push the checked layout (tag only), then check what the registry serves
+        run: |
+          if [ "$PUBLISH" != true ]; then
+            echo "Dry run: ${IMAGE}:${VERSION} (${INDEX_DIGEST}) built for ${PLATFORMS} and checked, not pushed."
+            exit 0
+          fi
+          # The exact index checked above, copied blob for blob; nothing is rebuilt.
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "oci-layout://${LAYOUT}@${INDEX_DIGEST}"
+          pushed="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "$pushed" = "$INDEX_DIGEST" ] || { echo "::error::${IMAGE}:${VERSION} is ${pushed}, expected ${INDEX_DIGEST}"; exit 1; }
+          out="$(docker run --rm --pull always --platform linux/amd64 "${IMAGE}@${INDEX_DIGEST}" --version)"
+          [ "$out" = "guard ${VERSION}" ] || { echo "::error::the pushed amd64 image says '${out}'"; exit 1; }
+          docker buildx imagetools inspect "${IMAGE}@${INDEX_DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Log out and remove the builder
+        if: always()
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          docker buildx rm guard-release >/dev/null 2>&1 || true
+
+  release:
+    name: GitHub release
+    needs: [version, dist, image]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Create the release, or update its assets
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          files=("dist/guard-${VERSION}-linux-amd64" "dist/guard-${VERSION}-linux-arm64" dist/SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            pre=()
+            case "$VERSION" in *-*) pre=(--prerelease) ;; esac
+            gh release create "$TAG" "${files[@]}" --verify-tag "${pre[@]}" \
+              --title "ODYS Guard ${TAG}" --notes-file RELEASE-NOTES.md
+          fi
+          gh release view "$TAG" --json url,assets --jq '.url, .assets[].name'
