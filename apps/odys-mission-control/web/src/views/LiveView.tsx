@@ -40,6 +40,19 @@ export default function LiveView() {
         <p className="note">No live episode is named: `odys ui up` prints the live URL while `odys run` runs.</p>
       </section>
     )
+  if (evaluator)
+    // the evaluator origin: the episode's post-seal verdict only (the live panels are the Brain-safe origin's)
+    return (
+      <section className="live-view" data-testid="live-view-evaluator">
+        <header className="live-head">
+          <h1>
+            Post-seal verdict <span className="mono">{ep}</span>
+          </h1>
+          <p className="dim">Evaluator origin: the scorecard of the sealed episode, scored against sealed truth after ODYS&apos;s decisions were sealed.</p>
+        </header>
+        <PostSealVerdict ep={ep} />
+      </section>
+    )
   return (
     <section className="live-view" data-testid="live-view">
       <header className="live-head">
@@ -52,7 +65,6 @@ export default function LiveView() {
         <LiveWorld scope={scope} ep={ep} />
         <LiveReasoning scope={scope} ep={ep} seq={pick} onLatest={() => setPick(null)} />
       </div>
-      {evaluator ? <PostSealVerdict ep={ep} /> : null}
       <Approvals scope={scope} episode={ep} />
       <LiveObservations scope={scope} episode={ep} latest={8} onPick={setPick} />
       <LiveOperations scope={scope} episode={ep} />

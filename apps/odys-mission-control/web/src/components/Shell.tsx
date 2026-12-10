@@ -102,7 +102,7 @@ export function ContextBar({ onSignOut }: { onSignOut: () => void }) {
           ) : null}
           {view === 'live' ? (
             <span className="ctx-chip live-chip" data-testid="live-chip" title="The live episode: Brain-safe live views and the live loop's own records, read while the episode runs; no fault or evaluator truth">
-              LIVE EPISODE · BRAIN-SAFE
+              {evaluator ? 'POST-SEAL · EVALUATOR' : 'LIVE EPISODE · BRAIN-SAFE'}
             </span>
           ) : origin === 'SYNTHETIC' && view !== 'replay' ? (
             <span className="ctx-chip synthetic prov-chip prov-synthetic" data-provenance="SYNTHETIC" data-testid="synthetic-chip" title="DEMO mode: labeled synthetic interaction fixture, not scientific evidence. Nothing here is live, replayed from a real episode or qualified">
