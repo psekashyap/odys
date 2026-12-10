@@ -549,6 +549,8 @@ case "$cmd" in
         local_home
         i=${cluster:-0}
         if [ "$i" -eq 0 ]; then chome=$ODYS_LOCAL_HOME; else chome="$ODYS_LOCAL_HOME/clusters/odys-local-$((i + 1))"; fi
+        # the executor's Brain-safe live views of cluster I (the live world of the episode on screen)
+        if [ -z "${ODYS_LIVE_LANE:-}" ] && [ -d "$chome/live-lane" ]; then export ODYS_LIVE_LANE="$chome/live-lane"; fi
         if [ -z "${ODYS_CONNECTOR_STATE:-}" ] && [ -d "$chome/connector/state" ]; then
           export ODYS_CONNECTOR_STATE="$chome/connector/state"
         fi

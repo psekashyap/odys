@@ -301,6 +301,8 @@ up() {
   for ix in ${ODYS_REPLAY_INDEX:-}; do odys+=(--replay-index "$ix"); done
   [[ -z "${ODYS_EVAL_RECORDS:-}" ]] || evalrec+=(--eval-records "$ODYS_EVAL_RECORDS")
   [[ -z "${ODYS_SCIENCE_RECORDS:-}" ]] || evalrec+=(--science-records "$ODYS_SCIENCE_RECORDS")
+  # evaluator scorecards (<run>/<episode>/SCORECARD.json, evaluator-only): the post-seal verdict, the live block included
+  [[ -z "${ODYS_SCORECARDS:-}" || -z "${ODYS_RECORDS:-}" ]] || evalrec+=(--scorecards "$ODYS_SCORECARDS")
   # the sealed C13 catalogue v0016 and its SHA256SUMS are private evaluator records, not in this repository: optional,
   # from the directory ODYS_C13_CATALOGUE_DIR names (as the evaluator tests); without it the catalogue route is refused
   local catalogue=()
@@ -311,6 +313,8 @@ up() {
   local live=()
   [[ -z "${ODYS_LIVE_OBSERVATIONS:-}" ]] || live+=(--live-observations "$ODYS_LIVE_OBSERVATIONS")
   [[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")
+  [[ -z "${ODYS_LIVE_LANE:-}" ]] || live+=(--live-lane "$ODYS_LIVE_LANE")
+  live+=(--remediation-policy "${ODYS_REMEDIATION_POLICY:-$repo/factory/policy/remediation-policy.json}")
   # the persistent live governance state of a cluster: its operations projected again (odys govern operations, as this
   # user, into $state/live-operations) while the route is asked
   [[ -z "${ODYS_LIVE_GOVERNANCE:-}" ]] ||

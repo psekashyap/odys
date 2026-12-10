@@ -208,11 +208,19 @@ up_with() {
   local token=""
   [[ ! -f "$ODYS_STATE/brain-approval.token" ]] || token="$(tr -dc '0-9a-f' <"$ODYS_STATE/brain-approval.token")"
   echo
+  # the live episode (the newest episode directory of the live root): Mission Control opens on it
+  local live_ep="" d
+  for d in "${ODYS_LIVE_OBSERVATIONS:-/nonexistent}"/ep-*; do
+    [[ -d "$d" && "$(basename "$d")" =~ ^ep-[0-9a-f]{20}$ ]] || continue
+    [[ -z "$live_ep" || "$d" -nt "${ODYS_LIVE_OBSERVATIONS}/$live_ep" ]] && live_ep="$(basename "$d")"
+  done
+  local view="view=replay"
+  [[ -z "$live_ep" ]] || view="view=live&ep=$live_ep"
   if [[ ${#token} -eq 64 ]]; then
-    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?view=replay&token=$token"
+    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?$view&token=$token"
     echo "     (Brain-safe: no evaluator data. The token lets this browser session approve or deny HIGH actions: keep the URL private)"
   else
-    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?view=replay   (Brain-safe: no evaluator data; approvals are decided with 'odys approve|deny')"
+    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?$view   (Brain-safe: no evaluator data; approvals are decided with 'odys approve|deny')"
   fi
   echo "     http://${ODYS_EVAL_ADDR:-127.0.0.2:8741}/?view=replay   (evaluator: run './odys ui token' and paste the token)"
   echo "Server logs and refusals: $ODYS_STATE/brain.log, $ODYS_STATE/eval.log ('clean' stops, copies them and removes the state)"
@@ -230,6 +238,7 @@ case "${1:-}" in
     stage "$run" "$out"
     reports="$run/reports"
     [[ "$(basename "$run")" != run ]] || reports="$(dirname "$run")/reports"
+    export ODYS_SCORECARDS="${ODYS_SCORECARDS:-$run}"
     up_with "$out/brain" "$out/governance" "$out/eval" "$out/science" "${ODYS_INCIDENT_REPORTS:-$reports}" "${ODYS_REPLAY_INDEX:-$HOME/odys-evidence/v1/brain/BRAIN-INDEX.json}" ;;
   synthetic)
     td="$here/internal/odysrec/testdata"

@@ -181,6 +181,8 @@ func (s *Store) Register(mux *http.ServeMux) {
 	}
 	s.registerODYS(mux)
 	mux.HandleFunc("GET /api/v1/brain/odys/live", s.serveLive)
+	mux.HandleFunc("GET /api/v1/brain/odys/live/world", s.serveLiveWorld)
+	mux.HandleFunc("GET /api/v1/brain/odys/live/decision", s.serveLiveDecision)
 	mux.HandleFunc("GET /api/v1/brain/odys/live-operations", s.serveLiveOperations)
 	mux.HandleFunc("GET /api/v1/brain/odys/approvals", s.serveApprovals)
 	mux.HandleFunc("POST /api/v1/brain/odys/approvals/{hash}/{verdict}", s.decideApproval)

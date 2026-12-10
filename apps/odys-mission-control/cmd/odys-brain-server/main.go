@@ -18,6 +18,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -69,6 +70,8 @@ func run(args []string, stderr io.Writer) error {
 	externalOrigin := fs.String("external-origin", "", "public origin (scheme://host[:port]) behind a reverse proxy: the only Host served; in release mode it must equal the deployment's Brain origin")
 	peerOrigin := fs.String("peer-origin", defaultPeerOrigin, "the evaluator server's origin: it must not share this server's credential host (cookies ignore ports); in release mode it must equal the deployment's evaluator origin")
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
+	remPolicy := fs.String("remediation-policy", os.Getenv("ODYS_REMEDIATION_POLICY"), "the remediation policy file (odys.remediation-policy.v1): the TTL and cooldown of the action a live decision selected, shown beside it (default $ODYS_REMEDIATION_POLICY)")
+	liveLane := fs.String("live-lane", os.Getenv("ODYS_LIVE_LANE"), "the executor's live lane root (<local home>/live-lane, one directory per episode): the newest Brain-safe live view of an episode is measured per service on /api/v1/brain/odys/live/world (default $ODYS_LIVE_LANE); refused in release mode")
 	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl) or the live root of a campaign (<post-seal dir>/live, one directory per episode written by the live loop; it may not exist yet when its parent does), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live and read again at most every 5 s while an episode runs; an executed decision is labelled LIVE only from the verified --connector-state journal")
 	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
 	liveOpsState := fs.String("live-operations-state", "", "absolute: a persistent governance state (<cluster home>/connector/governance); its odys.live-operation.v1 records are produced by `<--live-operations-producer> govern operations` into --live-operations-work at most every 15 s while the route is asked, verified like --live-operations and served LIVE_NOT_VERIFIED; refused in release mode and with --live-operations")
@@ -140,6 +143,18 @@ func run(args []string, stderr io.Writer) error {
 	}
 	if l != nil {
 		p.Store.SetLiveObservations(l)
+	}
+	if *liveLane != "" {
+		if p.Release {
+			return errors.New("--live-lane is refused in release mode")
+		}
+		if !filepath.IsAbs(*liveLane) {
+			return errors.New("--live-lane must be an absolute path")
+		}
+		p.Store.SetLiveLane(*liveLane)
+	}
+	if *remPolicy != "" && filepath.IsAbs(*remPolicy) {
+		p.Store.SetRemediationPolicy(*remPolicy)
 	}
 	ops, err := liveOperations(liveOpsConfig{static: *liveOps, state: *liveOpsState, producer: *liveOpsProducer, work: *liveOpsWork, release: p.Release})
 	if err != nil {
