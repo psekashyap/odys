@@ -6,7 +6,7 @@ records carry. Records are written by the tools; this page summarises them and n
 row's evidence lives. Approvals of HIGH actions come from the owner (remote session) and are run with
 `./odys approve|deny <hash>` exactly as instructed.
 
-## Tally across all rows (recomputed from the rows, 2026-12-10, through row 40)
+## Tally across all rows (recomputed from the rows, 2026-12-10, through row 41)
 
 **14 of 14 scenarios have at least one VALID live row.** Row numbers restart in the 2026-12-08 rerun; each row below is
 cited with its section.
@@ -683,6 +683,7 @@ limitation.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 39 | postgres-lock-contention (F04) | 540792653930927589 (21 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 4 checks, 0 breaching; min MemAvailable 59.31 GiB; max ingress 0 rps | infrastructure (world deploy): async qualification 'resolve RabbitMQ pod for queue queue-002: backing resource mq-rabbit-001 has 0 usable RabbitMQ pods; want exactly 1' (before ca316e1b); re-run on a new seed after the fix |
 | 40 | postgres-lock-contention (F04) | 4297656515639203213 (1 refused) | VALID_EPISODE | yes (22 s) | IN_TOPK -> IN_TOPK | 41 decisions (NOT_GOVERNED 20, ALLOWED 15, REFUSED 4, PENDING_APPROVAL 2); executed: terminate_db_connections SUCCEEDED | HIGH, APPROVED by the owner (local_user, 10:01:13Z) | RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (7560 windows scored, 600 abstained) | LLM 4/7 accepted, 3 template | 92 checks, 0 breaching; min MemAvailable 56.67 GiB; max ingress 1.739226666666667 rps |  |
+| 41 | postgres-lock-contention (F04) | 7179912033662406761 (4 refused) | INVALID_EPISODE | n/a | n/a | 0 decisions (); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 5 ticks, 0 breaching; min MemAvailable 59.07 GiB | infrastructure (world deploy): async qualification 'inspect RabbitMQ consumers for queue queue-001: kubectl command canceled: context deadline exceeded' |
 
 **Row 39, F04 f04.25, INVALID (infrastructure).** The same RabbitMQ deploy failure as rows 35 and 36. Neither Mission
 Control nor the recorder had started; they wait for the first live view. Kubelet: the pod started at 08:58:29. Every
@@ -701,6 +702,15 @@ wait; ca316e1b fixes that.
   marked the approval USED.
 - **Credited:** the sealed evaluation shows RECOVERED in 30 s and CREDITED, `brain credited True` (terminal cast 32:37.7).
 - **Not done by me:** I did not approve or deny anything; the watcher only read `odys pending`.
+
+**Row 41, F04 f04.30, INVALID (infrastructure), 13:56Z.** This was the recorded F04 for the Mission Control approval modal
+(raw label g-f04). The world deploy failed about 40 s in, before the first live view, so no HIGH request was opened and
+Mission Control never started. This time the RabbitMQ pod was usable (ca316e1b's wait worked). Queue-001 still had no
+consumer, and the qualification's fixed 10 s per-queue budget closed during `rabbitmqctl list_consumers`. A queue consumer
+has no in-process reconnect: one that starts before its broker is ready exits and comes back only on the kubelet's
+CrashLoopBackOff restart (10, 20, 40, 80 s), which a 10 s budget cannot cover. ca85ff0b gives a RabbitMQ or Redis Streams
+expectation the backing readiness window (120 s) to settle. It also reports the last observed reason when the window
+closes mid-command. The seed is consumed; a rerun uses a new seed.
 
 ### Open problems after C (not fixed)
 
