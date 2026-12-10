@@ -101,6 +101,9 @@ class Setup(unittest.TestCase):
                 lines = []
                 with mock.patch.dict(os.environ, {'PATH': d + os.pathsep + os.environ.get('PATH', ''), 'FAKE_CACHED': cached,
                                                   'GOTOOLCHAIN': 'local'}):
+                    # the caller's GOPROXY is not this test's input: `odys check` runs every item with GOPROXY=off, which the
+                    # online case would otherwise inherit (patch.dict restores it afterwards)
+                    os.environ.pop('GOPROXY', None)
                     self.assertEqual(odys_setup.prepare_go_test_toolchain(offline, lines.append), ok, (offline, cached))
                 with open(calls) as f:
                     last = f.read().splitlines()[-1]
