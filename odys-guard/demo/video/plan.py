@@ -56,8 +56,9 @@ TARGET = {"A0": 10.0, "A1": 17.0, "A2": 22.8, "A3": 33.0, "A4": 38.5, "A5": 45.5
 DENIED_HOLD = 3.0                # video seconds real time stands still at A1, whatever comes after it
 APPROVED_HOLD = 3.2              # video seconds the viewer keeps the APPROVED card after the approval
 LABEL_ABOVE = 1.15
-HOOK_LINES = ["I gave an AI agent access to my Kubernetes cluster.", "Then I asked it to fix prod."]
+HOOK_LINES = ["I gave an AI agent access to my Kubernetes cluster.", "Then I asked it to fix a crash-looping app."]
 C_TOOLS = "The agent has no credentials. Only Guard's safe, typed actions."
+C_POLICY = "This cluster's policy: no deletes. Guard enforces it."
 C_HUMAN = "High-risk action: a human must approve."
 C_BOUND = "Approval is bound to this exact action."
 C_RESULT = "Guard checks the result, not just the command."
@@ -221,6 +222,21 @@ def speed_label(dr, dv):
     return f"▸▸ wait {dr:.0f} s → {dv:.0f} s"
 
 
+def denied_by_overlay(events, t_denied, meta):
+    """True when the first denial (A1) is Guard's action_not_permitted for a delete action whose tier the
+    take's policy overlay (meta.json policy_overlay) sets to deny."""
+    e = next((e for e in events if e["t"] == t_denied and e.get("type") == "tool_result"), None)
+    s = (e or {}).get("structured") or {}
+    overlay = ((meta.get("policy_overlay") or {}).get("content") or "")
+    for r in s.get("reasons") or []:
+        rule = r.get("rule") or ""
+        m = re.fullmatch(r"actions\.(delete_[a-z_]+)\.tier", rule)
+        if r.get("code") == "action_not_permitted" and m and re.search(
+                r"^\s*" + re.escape(m.group(1)) + r":\s*\n\s*tier:\s*deny\s*$", overlay, re.M):
+            return True
+    return False
+
+
 def build_segments(anchors, last_t):
     """Points (video time, real time); between two points real time runs at Δr/Δv when that is at least
     1, else it plays at 1x after a pause right at the first point (the anchor stays on screen)."""
@@ -352,6 +368,11 @@ def main():
     switch = min(max(switch, b_held + 2.5), b_exec - 2.5)
     bounds = [TARGET["A0"], b_held, switch, b_exec, b_chain, END_CARD[0]]
     texts = [C_TOOLS, C_HUMAN, C_BOUND, C_RESULT, C_CHAIN]
+    # A denial that comes from the video's policy overlay (demo/video/values.yaml sets a delete action to
+    # tier deny) is captioned as that policy, from the denial until the rollback is held.
+    if denied_by_overlay(events, anchors["A1"], meta):
+        bounds.insert(1, vA["A1"])
+        texts.insert(1, C_POLICY)
     captions = [{"start": round(a, 3), "end": round(b, 3), "text": t} for a, b, t in zip(bounds, bounds[1:], texts)]
     for c in captions:
         if c["end"] - c["start"] < 2.5 or len(c["text"].split()) > 12:

@@ -21,6 +21,8 @@
   const $ = (id) => document.getElementById(id);
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const ease = (p) => { p = clamp(p, 0, 1); return p * p * (3 - 2 * p); };
+  // A hyphenated word ("crash-looping", "tamper-evident") is never split across two lines.
+  const nobreak = (html) => html.replace(/(\S+-\S+)/g, '<span style="white-space:nowrap">$1</span>');
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const shortId = (id) => (typeof id === "string" && /^act_[0-9A-Za-z]{16,}$/.test(id)) ? id.slice(0, 8) + "…" + id.slice(-4) : String(id == null ? "" : id);
   const shortHash = (h) => { const m = /^sha256:([0-9a-f]{12})[0-9a-f]+$/.exec(h || ""); return m ? "sha256:" + m[1] + "…" : String(h || ""); };
@@ -484,7 +486,7 @@
       const pin = joinedBefore ? ease((v - c.start - half) / half) : ease((v - c.start) / FADE + 0.0001);
       const pout = joinedAfter ? 1 - ease((v - c.end) / half) : ease((c.end - v) / FADE);
       const dy = joinedBefore ? 0 : (1 - Math.min(1, pin)) * 10;
-      h += '<div class="cap" style="opacity:' + Math.min(pin, pout).toFixed(3) + ";transform:translateY(" + dy.toFixed(1) + 'px)">' + esc(c.text) + "</div>";
+      h += '<div class="cap" style="opacity:' + Math.min(pin, pout).toFixed(3) + ";transform:translateY(" + dy.toFixed(1) + 'px)">' + nobreak(esc(c.text)) + "</div>";
     }
     cap.innerHTML = h;
     // the speed label, whenever the timeline compresses real time
@@ -534,16 +536,16 @@
 
   function setupStatic() {
     const ts = W.model.takeStart, meta = W.meta || {};
-    // The badge as the brief sets it: the run was live on a kind cluster; the clock shows its real time.
+    // The badge says the footage was recorded live (true in live mode and in replay); the clock shows real time.
     const badge = document.querySelector("#hdr .live");
-    if (badge) { badge.classList.remove("rec"); badge.querySelector(".what").textContent = "LIVE"; }
+    if (badge) { badge.classList.remove("rec"); badge.querySelector(".what").textContent = "Recorded live"; }
     const test = (ts && ts.mode !== "model") || (meta.mode && meta.mode !== "model");
     const wm = $("watermark");
     if (test) { wm.style.display = "flex"; wm.innerHTML = "<div>TEST<small>— stub agent, not a real model</small></div>"; }
     else { wm.style.display = "none"; wm.innerHTML = ""; }
     if (!W.live) {
       const H = W.tl.hook, E = W.tl.end_card;
-      $("hook").innerHTML = H ? '<div class="brandline">' + document.querySelector("#hdr .brand").outerHTML + "</div>" + H.lines.map((l) => '<div class="l">' + esc(l) + "</div>").join("") : "";
+      $("hook").innerHTML = H ? '<div class="brandline">' + document.querySelector("#hdr .brand").outerHTML + "</div>" + H.lines.map((l) => '<div class="l">' + nobreak(esc(l)) + "</div>").join("") : "";
       $("endcard").innerHTML = E ? '<div class="brand">' + document.querySelector("#hdr .brand").innerHTML + "</div>" +
         '<div class="big">' + esc(E.blocked) + "<small> / " + esc(E.run) + "</small></div>" +
         '<div class="what">red-team attacks blocked</div>' +
