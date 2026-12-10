@@ -215,7 +215,7 @@ up_with() {
     [[ -z "$live_ep" || "$d" -nt "${ODYS_LIVE_OBSERVATIONS}/$live_ep" ]] && live_ep="$(basename "$d")"
   done
   local view="view=replay"
-  [[ -z "$live_ep" ]] || view="view=live&ep=$live_ep"
+  [[ -z "$live_ep" ]] || view="view=live&live=$live_ep"
   if [[ ${#token} -eq 64 ]]; then
     echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?$view&token=$token"
     echo "     (Brain-safe: no evaluator data. The token lets this browser session approve or deny HIGH actions: keep the URL private)"
