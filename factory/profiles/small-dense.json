@@ -33,37 +33,37 @@
   "requests": {
    "cpu_cores": {
     "max": 6,
-    "median": 4.05,
+    "median": 3.8,
     "min": 2.8,
-    "p95": 5.56
+    "p95": 5.6225
    },
-   "infeasible_seeds": 31,
+   "infeasible_seeds": 44,
    "memory_bytes": {
-    "max": 11341398016,
-    "median": 8657043456,
-    "min": 4898947072,
-    "p95": 10791105331.2
+    "max": 12012486656,
+    "median": 8858370048,
+    "min": 5100273664,
+    "p95": 10881702297.6
    },
    "method": "materialize.Materialize requested cpu_milli / memory_mib / pods per world (arena-node, traffic, datastores, brokers, OTel collector and trace sink), default deployment profile of arena/internal/liveworld/deploy_cli.go",
-   "n": 65,
+   "n": 52,
    "pods": {
     "max": 66,
-    "median": 49,
+    "median": 47,
     "min": 38,
-    "p95": 64.8
+    "p95": 64.45
    },
    "services": {
     "max": 46,
-    "median": 34,
+    "median": 33,
     "min": 26,
-    "p95": 44.8
+    "p95": 44
    },
    "status": "DERIVED_OFFLINE",
    "unit": "distinct generated worlds (generation config v4, seeds 1-96)"
   },
   "sample_count": {
    "fault_episodes_v1": 0,
-   "requests_worlds": 65,
+   "requests_worlds": 52,
    "usage_cases_v1": 0,
    "usage_episodes_v1": 0
   },
@@ -87,14 +87,14 @@
  },
  "resource_envelope": {
   "cpu_cores": 6,
-  "envelope_source": "requests: the largest of 65 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
+  "envelope_source": "requests: the largest of 52 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
   "fault_amplification": 1.5,
-  "memory_bytes": 11341398016,
+  "memory_bytes": 12012486656,
   "pods": 66,
   "prior": {
    "cpu_cores": 6,
    "fault_amplification": 1.0,
-   "memory_bytes": 11341398016,
+   "memory_bytes": 12012486656,
    "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
   },
   "safety_margin": 0.25,

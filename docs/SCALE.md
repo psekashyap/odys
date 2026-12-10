@@ -59,12 +59,19 @@ The largest large_dense world has 201 services (the front door counts as one).
 | regime | worlds | services | requests at the largest world (cores / GiB / pods), 100m / 128Mi before | after (50m / 64Mi) |
 |---|---|---|---|---|
 | small_sparse | 96 | 16-26 | 4.55 / 9.1 / 38 | 3.20 / 7.5 / 38 |
-| small_dense | 65 (31 infeasible seeds) | 26-46 | 8.35 / 13.4 / 66 | 6.00 / 10.6 / 66 |
-| medium_mixed | 76 (20 infeasible seeds) | 46-81 | 13.00 / 18.8 / 111 | 9.20 / 14.0 / 111 |
+| small_dense | 52 (44 infeasible seeds) | 26-46 | 8.35 / 13.4 / 66 | 6.00 / 11.2 / 66 |
+| medium_mixed | 74 (22 infeasible seeds) | 46-81 | 13.00 / 18.8 / 111 | 9.20 / 14.6 / 111 |
 | large_dense | 96 | 121-201 | 33.60 / 45.2 / 283 | 23.50 / 32.6 / 283 |
 
 Requests include the traffic generator, datastores, brokers, the OTel collector and the trace sink (about 4 GiB in the
 larger worlds). The datastores and brokers keep their requests.
+
+Since the trace sink retains the whole 17 min capture window (77f75d30) the small_dense and medium_mixed rows were
+derived again (2026-12-10): the larger sink raised their largest memory request above the old envelopes (small_dense
+seeds 1 and 57, medium_mixed seeds 61 and 74), and the trace-retention bound makes more seeds infeasible. Their profiles'
+`resource_envelope.memory_bytes` and its `prior` floor (the request model, amplification 1.0) are the new maximum
+(12,012,486,656 and 15,636,365,312 bytes); CPU and pods are unchanged. Admission needs do not move: for both profiles the
+calibrated usage times the fault amplification, not the requests or the floor, sets the memory need.
 
 ## Admission per profile: modelled usage
 
