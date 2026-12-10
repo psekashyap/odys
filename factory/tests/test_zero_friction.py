@@ -797,6 +797,23 @@ class FullSpectrumRules(Base):
                 self.assertIn(rx, ' '.join(f4.derive(r2['target_facts'][0], r2, 1.0, 2.5)[1]))
         self.assertFalse(hasattr(f4, 'adoption'), 'F04 takes no lift or adoption record')
 
+    def test_f04_world_needs_exactly_one_postgres_the_connector_can_bind(self):
+        # live 2026-12-10 ep-0290455574d5708c11b4 (f04.3): ds-001 and ds-004 were both PostgreSQL; the owner approved the
+        # Brain's terminate_db_connections and the Engine BLOCKED it on WORLD_POSTGRES_BOUND (local_env binds no PostgreSQL in
+        # a world with several), so the planner admits only worlds whose one PostgreSQL the connector binds
+        one = world(4, facts=[fact('svc-006', 'DB_LOCK_CONTENTION', 'd0', expected_rps=0.5, timeout=1500)])
+        one['amplification']['datastores'] = [{'name': 'ds-004', 'kind': 'postgres', 'services': ['svc-006']},
+                                              {'name': 'rd-1', 'kind': 'redis', 'services': ['svc-006']}]
+        ok, why, _ = self.judge('F04', one)
+        self.assertTrue(ok, why)
+        two = json.loads(json.dumps(one))
+        two['amplification']['datastores'].insert(0, {'name': 'ds-001', 'kind': 'postgres', 'services': ['svc-002']})
+        ok, why, choice = self.judge('F04', two)
+        self.assertEqual((ok, choice), (False, None))
+        self.assertIn('2 PostgreSQL datastores (ds-001, ds-004)', why)
+        self.assertIn('WORLD_POSTGRES_BOUND', why)
+        self.assertEqual(pl.reason_category(why), 'postgres_binding')
+
     def test_f04_selection_regenerates_the_world_with_its_lock_timeouts(self):
         seen = []
 

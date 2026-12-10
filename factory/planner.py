@@ -453,7 +453,8 @@ REASON_CATEGORIES = (
     ('executor would refuse', 'static_admission'), ('it has no ', 'no_target'), ('front-door rate is unknown', 'front_door_unknown'),
     ('its front door would carry', 'front_door_ceiling'), ('request amplification is unknown', 'amplification_unknown'),
     ('its projected', 'traffic_projection_ceiling'), ('does not fit this host', 'host_capacity'), ('no planner output', 'no_output'),
-    ('lock_timeout override', 'f04_regeneration'), ('target passes the family rule', 'family_rule'),
+    ('lock_timeout override', 'f04_regeneration'), ('PostgreSQL the connector can bind', 'postgres_binding'),
+    ('target passes the family rule', 'family_rule'),
     ('the compound world projects', 'compound_traffic'), ('no two services', 'no_independent_pair'),
     ('member pair satisfies', 'relation_contract'), ('seed already consumed', 'consumed'), ('already consumed experiment', 'duplicate'),
     ('reserved by a live plan', 'duplicate'))
@@ -1436,6 +1437,20 @@ def _fact_problem(family, f, rec, rps, scale, lim):
     return None
 
 
+def f04_postgres_binding_problem(rec):
+    """None when the world has exactly one PostgreSQL datastore, else why F04 is refused. The connector's
+    terminate_db_connections (HIGH) runs only on the world's one PostgreSQL: local_env.world_rbac binds none when the world
+    runs several PostgreSQL pods (several_postgres='no_exec') and the Engine then BLOCKs WORLD_POSTGRES_BOUND
+    (connector/engine.py _assess_postgres). worldgen renders one pod per postgres datastore (replicas: 1), so the
+    record's datastores are the pods the connector would see. Live 2026-12-10 ep-0290455574d5708c11b4: two of them, an
+    owner-approved HIGH action blocked."""
+    pg = sorted(d.get('name') or '?' for d in (rec.get('amplification') or {}).get('datastores') or [] if d.get('kind') == 'postgres')
+    if len(pg) == 1:
+        return None
+    return ('it has %d PostgreSQL datastores (%s), not exactly one PostgreSQL the connector can bind: its '
+            'terminate_db_connections would be blocked (WORLD_POSTGRES_BOUND)' % (len(pg), ', '.join(pg) or 'none'))
+
+
 def traffic_share(family):
     """Projected-load budget share: 2/3 for live-verified families, UNVERIFIED_TRAFFIC_SHARE for the rest (uncertainty)."""
     return TRAFFIC_SHARE if family in LIVE_VERIFIED_FAMILIES else UNVERIFIED_TRAFFIC_SHARE
@@ -1463,6 +1478,10 @@ def judge_candidate(family, rec, policy, store_root, host, f02_route=None, deplo
     facts =[f for f in rec.get('target_facts') or [] if f.get('fault_family') == spec['fact']]
     if not facts:
         return False, 'it has no %s target for %s' % (spec['fact'].lower().replace('_', ' '), family), None
+    if family == 'F04':
+        why = f04_postgres_binding_problem(rec)
+        if why:
+            return False, why, None
     ceiling = float(lim.get('guard.ceilings.ingress', 3.0))
     rps, why = front_door_rps(rec, scenario, load_profile=drives_load_profile(family, scenario))
     if rps is None:
