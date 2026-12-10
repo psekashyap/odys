@@ -92,7 +92,8 @@ injection that changes nothing. `demo/down.sh` removes the demo and keeps the cl
 - **A hash-chained audit log anchored in the cluster.** Each record carries the hash of the one before
   it. A record that grants something (an approval, the start of a change, clearing STOP) counts only
   once its position is written to a ConfigMap in the cluster (the chart default; the local shape has no
-  anchor). A log that was rolled back or edited puts Guard in recovery mode at start, and a record
+  anchor). A log that does not verify, or no longer holds the anchored record, puts Guard in recovery
+  mode at start (a rollback to a point after the last anchored record is not detected), and a record
   forged into it while Guard was down grants nothing and starts nothing. The chain has no key: this is
   tamper-evident within the limits of [docs/SECURITY.md](docs/SECURITY.md) section 5.6, not tamper-proof.
 - **Admission policies that close the side door.** The chart installs ValidatingAdmissionPolicies. Once

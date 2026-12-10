@@ -7,8 +7,8 @@ section 8 item 14 says what they do and do not show. This
 document states what Guard defends, against whom, how, and where the defence ends. The last part
 matters as much as the rest: section 8 lists what Guard does not protect against.
 
-To report a vulnerability, see the repository's top-level SECURITY.md (private disclosure address, added
-at release).
+To report a vulnerability, see the repository's top-level [SECURITY.md](../SECURITY.md): privately,
+through GitHub's private vulnerability reporting.
 
 Contents
 

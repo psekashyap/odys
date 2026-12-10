@@ -258,6 +258,6 @@ changes will be listed in the release notes of that release, under "API" (docs/A
 
 ## Reporting security issues
 
-docs/SECURITY.md refers to a top-level SECURITY.md with a private disclosure address. That file is not
-in this release, so no private channel is documented yet. Please do not post exploit details in a public
-issue; open an issue asking for a private contact instead.
+Report vulnerabilities privately, as SECURITY.md says: through GitHub's private vulnerability reporting
+on this repository (the Security tab, "Report a vulnerability"). Please do not post exploit details in a
+public issue.
