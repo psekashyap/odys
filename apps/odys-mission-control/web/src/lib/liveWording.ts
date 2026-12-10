@@ -49,3 +49,23 @@ export function plainRefusal(r: { rule?: string; detail?: string }): string {
   const d = (r.detail ?? '').replace(/: the connector .*$/, '').trim()
   return d || (r.rule ?? '').replace(/_/g, ' ').toLowerCase()
 }
+
+// While a HIGH action waits for a person, governance records the window as REFUSED with rule APPROVAL_REQUIRED (and the
+// open request). That is a wait for a human, not a refusal: the live view says so.
+export const HIGH_ROLES_SENTENCE = 'The Brain recommends; HIGH actions wait for a human; the connector executes.'
+
+type GovApproval = Gov & { approval_request?: { status?: string; expires_at?: string; decision_hash?: string } | null }
+
+export function awaitingApproval(g: GovApproval | null | undefined): { expires_at: string | null } | null {
+  const rs = g?.refusals ?? []
+  const pending = g?.approval_request?.status === 'PENDING_APPROVAL'
+  const onlyApproval = rs.length > 0 && rs.every((r) => r.rule === 'APPROVAL_REQUIRED')
+  if (g?.result !== 'REFUSED' || !(pending || onlyApproval)) return null
+  return { expires_at: g?.approval_request?.expires_at ?? null }
+}
+
+// The Brain's summary where a HIGH request of its action is open: the HIGH division of roles.
+export function brainSummaryAwaiting(summary: string): string {
+  if (!SHADOW_TAIL.test(summary)) return summary
+  return `${summary.replace(SHADOW_TAIL, '')} ${HIGH_ROLES_SENTENCE}`
+}

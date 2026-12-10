@@ -142,6 +142,36 @@ describe('pending approvals', () => {
     expect(onlyGets(f)).toBe(true)
   })
 
+  it('unlocks decisions in this tab with a pasted session token (an SSH tunnel), refusing a malformed one', async () => {
+    const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: true }) } })
+    wrap(<Approvals scope="brain" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock decisions' }))
+    expect(screen.getByRole('dialog').textContent).toContain('./odys ui token')
+    fireEvent.change(screen.getByTestId('unlock-token'), { target: { value: 'not-a-token' } })
+    fireEvent.click(screen.getByTestId('unlock-submit'))
+    expect(screen.getByRole('alert').textContent).toContain('64 hexadecimal')
+    expect(window.sessionStorage.getItem('odys.approval-token')).toBeNull()
+    fireEvent.change(screen.getByTestId('unlock-token'), { target: { value: ` ${TOKEN} ` } })
+    fireEvent.click(screen.getByTestId('unlock-submit'))
+    expect(await screen.findByRole('button', { name: 'Review and decide…' })).not.toBeNull()
+    expect(window.sessionStorage.getItem('odys.approval-token')).toBe(TOKEN)
+    expect(screen.queryByRole('button', { name: 'Unlock decisions' })).toBeNull()
+    expect(onlyGets(f)).toBe(true) // unlocking posts nothing: the server checks the token on each decision
+  })
+
+  it('locks the tab again when the server refuses its token', async () => {
+    window.sessionStorage.setItem('odys.approval-token', TOKEN)
+    withRoutes({
+      '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: true }) },
+      [`/api/v1/brain/odys/approvals/${H}/approve`]: { status: 403, body: { api_version: 'odys.api.v1', error: 'forbidden_token' } },
+    })
+    wrap(<Approvals scope="brain" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review and decide…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+    expect(await screen.findByRole('button', { name: 'Unlock decisions' })).not.toBeNull()
+    expect(window.sessionStorage.getItem('odys.approval-token')).toBeNull()
+  })
+
   it('shows who decided, how and from which source', async () => {
     const decided = {
       decision_hash: H,

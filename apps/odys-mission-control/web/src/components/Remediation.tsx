@@ -20,16 +20,18 @@ import {
   APPROVALS_ROUTE,
   captureApprovalToken,
   decideApproval,
+  forgetApprovalToken,
   LIVE_DECISION_ROUTE,
   LIVE_EPISODE_ROUTE,
   SCORECARDS_ROUTE,
+  setApprovalToken,
   type Envelope,
   type Schemas,
 } from '../api/client'
 import { useApprovals, useLiveEpisode, useLiveRecords, useODYS } from '../api/hooks'
 import { Failure, Loading, Panel } from './DataState'
 import { ProvChip, provenanceOf } from './Provenance'
-import { brainSummary } from '../lib/liveWording'
+import { brainSummaryAwaiting } from '../lib/liveWording'
 import { scenarioAlias, scenarioName } from '../lib/scenarios'
 
 // the URL `./odys ui` printed carries the session token: taken into this tab's
@@ -81,7 +83,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 }
 
 function ApprovalList({ set, scope, episode }: { set: Schemas['ODYSApprovalSet']; scope: string; episode: string | null }) {
-  const token = approvalToken()
+  const [token, setToken] = useState<string | null>(() => approvalToken())
   const canDecide = set.decisions_enabled && token !== null
   return (
     <div>
@@ -92,6 +94,7 @@ function ApprovalList({ set, scope, episode }: { set: Schemas['ODYSApprovalSet']
             ? 'Approve/deny is enabled for the session ./odys ui started: open the URL it printed (it carries the session token), or decide on the host with the command next to each request.'
             : 'Mission Control only shows approvals here. Approve or deny on the host, as yourself, with the command next to each request.'}
       </p>
+      {set.decisions_enabled && token === null ? <UnlockDecisions onUnlocked={() => setToken(approvalToken())} /> : null}
       {set.pending.length === 0 ? (
         <p className="note dim" data-testid="no-pending">
           {set.no_requests_yet ? 'No requests yet: nothing has asked for an approval on this host.' : 'No approval is pending.'}
@@ -111,7 +114,17 @@ function ApprovalList({ set, scope, episode }: { set: Schemas['ODYSApprovalSet']
             </thead>
             <tbody>
               {set.pending.map((p) => (
-                <PendingRow key={`${p.decision_hash}-${p.round}`} p={p} canDecide={canDecide} scope={scope} episode={episode} />
+                <PendingRow
+                  key={`${p.decision_hash}-${p.round}`}
+                  p={p}
+                  canDecide={canDecide}
+                  scope={scope}
+                  episode={episode}
+                  onTokenRefused={() => {
+                    forgetApprovalToken()
+                    setToken(null)
+                  }}
+                />
               ))}
             </tbody>
           </table>
@@ -156,7 +169,19 @@ function ApprovalList({ set, scope, episode }: { set: Schemas['ODYSApprovalSet']
   )
 }
 
-function PendingRow({ p, canDecide, scope, episode }: { p: Schemas['ODYSApprovalRequest']; canDecide: boolean; scope: string; episode: string | null }) {
+function PendingRow({
+  p,
+  canDecide,
+  scope,
+  episode,
+  onTokenRefused,
+}: {
+  p: Schemas['ODYSApprovalRequest']
+  canDecide: boolean
+  scope: string
+  episode: string | null
+  onTokenRefused?: () => void
+}) {
   const qc = useQueryClient()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -171,6 +196,7 @@ function PendingRow({ p, canDecide, scope, episode }: { p: Schemas['ODYSApproval
     } catch (e) {
       const code = e instanceof ApiError ? e.code : 'error'
       setError(REFUSAL_TEXT[code] ?? `Refused: ${code}`)
+      if (code === 'forbidden_token' || code === 'no_session_token') onTokenRefused?.()
       return false
     } finally {
       setBusy(false)
@@ -578,7 +604,7 @@ function ApprovalModal({
         <h3>The Brain&apos;s reasoning</h3>
         {d ? (
           <>
-            <p className="modal-summary">{brainSummary(d.record.explanation.summary, true)}</p>
+            <p className="modal-summary">{brainSummaryAwaiting(d.record.explanation.summary)}</p>
             <ul className="modal-claims">
               {d.record.explanation.claims.slice(0, 5).map((c, i) => (
                 <li key={i}>{c.claim}</li>
@@ -613,6 +639,75 @@ function ApprovalModal({
         </div>
         <p className="dim">Recorded by the server with ./odys approve|deny (channel mission-control), as the OS user running Mission Control.</p>
       </div>
+    </div>
+  )
+}
+
+/** Unlock decisions for this tab (an SSH tunnel to the server's own origin, or a URL opened without its token): the
+ * owner pastes the session token from `./odys ui token`; it is kept for this tab only. An in-page dialog, never a
+ * browser prompt. The server checks the token, the origin and a loopback connection on every decision as before. */
+export function UnlockDecisions({ onUnlocked }: { onUnlocked: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [tok, setTok] = useState('')
+  const [bad, setBad] = useState(false)
+  const submit = () => {
+    if (setApprovalToken(tok)) {
+      setTok('')
+      setOpen(false)
+      onUnlocked()
+    } else setBad(true)
+  }
+  return (
+    <div className="unlock" data-testid="unlock-decisions">
+      <button type="button" className="btn primary" onClick={() => setOpen(true)} data-testid="unlock-open">
+        Unlock decisions
+      </button>
+      <span className="dim"> This tab has no session token: unlock to approve or deny here.</span>
+      {open ? (
+        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+          <div className="modal unlock-modal" role="dialog" aria-modal="true" aria-labelledby="unlock-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+            <h2 id="unlock-title">Unlock decisions in this tab</h2>
+            <p>
+              Paste the session token that <code>./odys ui token</code> prints on the host. It is kept for this browser tab only (closing the tab forgets it) and is
+              checked by the server on every decision.
+            </p>
+            <p className="dim">
+              Over an SSH tunnel, forward the same port to the same address (<code>ssh -L 8740:127.0.0.1:8740 …</code>) and open <code>http://127.0.0.1:8740</code>: the
+              server accepts decisions only from its own origin on a loopback connection.
+            </p>
+            <label className="modal-reason">
+              <span>Session token</span>
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={tok}
+                autoFocus
+                onChange={(e) => {
+                  setTok(e.target.value)
+                  setBad(false)
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && submit()}
+                data-testid="unlock-token"
+                aria-invalid={bad}
+              />
+            </label>
+            {bad ? (
+              <p className="approval-error" role="alert">
+                That is not a session token (64 hexadecimal characters).
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button type="button" className="btn primary big" onClick={submit} data-testid="unlock-submit">
+                Unlock
+              </button>
+              <button type="button" className="btn" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

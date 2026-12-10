@@ -4,8 +4,9 @@
 // the evaluator's scorecard, shown only on the evaluator origin once the episode is sealed.
 import { useMemo, useState } from 'react'
 import { LIVE_DECISION_ROUTE, LIVE_ROUTE, LIVE_WORLD_ROUTE, SCORECARDS_ROUTE, type Schemas } from '../api/client'
-import { brainSummary } from '../lib/liveWording'
-import { useLiveRecords, useODYS } from '../api/hooks'
+import { awaitingApproval, brainSummary, brainSummaryAwaiting } from '../lib/liveWording'
+import { BrainThoughts, DecisionTimeline, LiveSparklines, LiveTimeline, useLiveSeries, type LiveSeries } from '../components/LivePanels'
+import { useApprovals, useLiveRecords, useODYS } from '../api/hooks'
 import { useApp } from '../app/context'
 import { Loading, Panel } from '../components/DataState'
 import { LiveObservations, LiveOperations } from '../components/Odys'
@@ -66,7 +67,11 @@ export default function LiveView() {
         <LiveWorld scope={scope} ep={ep} />
         <LiveReasoning scope={scope} ep={ep} seq={pick} onLatest={() => setPick(null)} />
       </div>
+      <DecisionTimeline scope={scope} ep={ep} />
       <Approvals scope={scope} episode={ep} />
+      <LiveTimeline scope={scope} ep={ep} />
+      <LiveSparklines scope={scope} ep={ep} />
+      <BrainThoughts scope={scope} ep={ep} onPick={setPick} />
       <LiveObservations scope={scope} episode={ep} latest={8} onPick={setPick} />
       <LiveOperations scope={scope} episode={ep} />
     </section>
@@ -88,6 +93,7 @@ function LiveWorld({ scope, ep }: { scope: string; ep: string }) {
   const dq = useLiveRecords<LiveDecision>(scope, `${LIVE_DECISION_ROUTE}?episode=${encodeURIComponent(ep)}`)
   const w = data(q.data as { data?: Schemas['ODYSReplayWorld'] })
   const suspects = useMemo(() => suspectsOf(data(dq.data as { data?: LiveDecision })), [dq.data])
+  const series = data(useLiveSeries(scope, ep).data as { data?: LiveSeries })
   const [sel, setSel] = useState<string | null>(null)
   const failing = w?.services.filter((s) => s.errors > 0 || s.symptoms.includes('PODS_NOT_READY')).map((s) => s.service) ?? []
   return (
@@ -103,6 +109,11 @@ function LiveWorld({ scope, ep }: { scope: string; ep: string }) {
             {failing.length ? `Failing now: ${failing.join(', ')}` : 'No service is failing in the last 60 s'}
           </p>
           <Graph w={w} suspects={suspects} sel={sel} onSel={setSel} route={route} live />
+          <p className="note dim" data-testid="live-topology-note">
+            No calls are drawn: live views carry no traces (traces {series?.traces_status ?? 'MISSING'}), so during the episode neither the Brain nor this view knows
+            which service calls which. The Brain&apos;s call-edge set is empty while live, so its &quot;leaf dependency (nothing below it)&quot; wording means it saw no callees.
+            Each service&apos;s own datastores and queues are listed under Service metrics.
+          </p>
         </>
       ) : (
         <Loading label="Waiting for the first live view" />
@@ -122,6 +133,7 @@ function LiveReasoning({ scope, ep, seq, onLatest }: { scope: string; ep: string
   // did governance let the connector execute this decision's action (at this window or a later one of the episode)?
   const lq = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
   const obs = data(lq.data as { data?: Schemas['ODYSLiveSet'] })?.observations
+  const decided = data(useApprovals(scope).data as { data?: Schemas['ODYSApprovalSet'] })?.decided
   const executed = !!(
     d &&
     sel &&
@@ -130,6 +142,15 @@ function LiveReasoning({ scope, ep, seq, onLatest }: { scope: string; ep: string
       return o.episode_ref === ep && o.seq >= d.seq && g.executed === true && g.action?.action_id === sel.action_id
     })
   )
+  // a HIGH request of this decision's action is open: not executed, requested, and no person has answered it yet
+  const awaiting =
+    !executed &&
+    !!sel &&
+    !!obs?.some((o) => {
+      const g = (o.governance ?? {}) as Parameters<typeof awaitingApproval>[0] & { action?: { action_id?: string } | null; decision_hash?: string | null }
+      return o.episode_ref === ep && g?.action?.action_id === sel.action_id && awaitingApproval(g) !== null && !decided?.some((x) => x.decision_hash === g?.decision_hash)
+    })
+
   return (
     <Panel
       title="Brain reasoning"
@@ -163,7 +184,7 @@ function LiveReasoning({ scope, ep, seq, onLatest }: { scope: string; ep: string
             Confidence {r.confidence.value.toFixed(2)} · evidence {r.confidence.evidence_grade}
             {models ? <span className="dim"> · model scores are advisory (ADVISE)</span> : null}
           </p>
-          <p className="reason-summary">{brainSummary(r.explanation.summary, executed)}</p>
+          <p className="reason-summary">{awaiting ? brainSummaryAwaiting(r.explanation.summary) : brainSummary(r.explanation.summary, executed)}</p>
           <ul className="reason-claims">
             {r.explanation.claims.slice(0, 4).map((c, i) => (
               <li key={i}>{c.claim}</li>

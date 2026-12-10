@@ -52,6 +52,9 @@ export const SELF_TELEMETRY_ROUTE = '/api/v1/brain/odys/self-telemetry'
 // the live episode panels (Brain-safe, LIVE_NOT_VERIFIED): the newest live view's world and the live sealed decision
 export const LIVE_WORLD_ROUTE = '/api/v1/brain/odys/live/world'
 export const LIVE_DECISION_ROUTE = '/api/v1/brain/odys/live/decision'
+// the episode's series so far and the Brain's sealed live decisions window by window (Brain-safe, LIVE_NOT_VERIFIED)
+export const LIVE_SERIES_ROUTE = '/api/v1/brain/odys/live/series'
+export const LIVE_THOUGHTS_ROUTE = '/api/v1/brain/odys/live/thoughts'
 const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = {
   [LIVE_ROUTE]: LIVE_OBSERVED,
   [LIVE_OPS_ROUTE]: LIVE_OPERATED,
@@ -59,6 +62,8 @@ const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED
   [SELF_TELEMETRY_ROUTE]: LIVE_OBSERVED,
   [LIVE_WORLD_ROUTE]: LIVE_OBSERVED,
   [LIVE_DECISION_ROUTE]: LIVE_OBSERVED,
+  [LIVE_SERIES_ROUTE]: LIVE_OBSERVED,
+  [LIVE_THOUGHTS_ROUTE]: LIVE_OBSERVED,
 }
 
 const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', STATE_LIVE, 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
@@ -147,6 +152,29 @@ export function approvalToken(): string | null {
     tok = tokenInMemory
   }
   return tok && APPROVAL_TOKEN.test(tok) ? tok : null
+}
+
+/** Unlock decisions in this tab: keeps a pasted session token (from `./odys ui token`) in this tab's session only, as
+ * the printed URL would. False when it is not a well-formed token. The server still checks it on every decision. */
+export function setApprovalToken(tok: string): boolean {
+  const t = tok.trim()
+  if (!APPROVAL_TOKEN.test(t)) return false
+  try {
+    window.sessionStorage.setItem(APPROVAL_TOKEN_KEY, t)
+  } catch {
+    tokenInMemory = t
+  }
+  return true
+}
+
+/** Forgets this tab's token (the server refused it). */
+export function forgetApprovalToken(): void {
+  try {
+    window.sessionStorage.removeItem(APPROVAL_TOKEN_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+  tokenInMemory = null
 }
 
 /** Approve or deny the open approval request of one decision hash with this

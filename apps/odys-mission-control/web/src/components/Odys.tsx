@@ -12,7 +12,7 @@ import { shortSha, streamKind } from '../lib/format'
 import { scenarioAlias, scenarioName } from '../lib/scenarios'
 import { ProvChip } from './Provenance'
 import { DecisionExplanation } from './DecisionExplanation'
-import { collapseHeld, heldText, heldWaitS, plainRefusal } from '../lib/liveWording'
+import { awaitingApproval, collapseHeld, heldText, heldWaitS, plainRefusal } from '../lib/liveWording'
 import { OdysIncidentReport } from './IncidentReport'
 
 type View = Schemas['ODYSDecisionView']
@@ -996,6 +996,7 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                 const h = (o.handoff ?? null) as LiveHandoff | null
                 const m = (o.models ?? {}) as LiveModels
                 const held = episode ? heldWaitS(g) : null
+                const awaiting = episode ? awaitingApproval(g as never) : null
                 const heldN = (o as { held?: { n: number; from: number; to: number } }).held
                 const scored = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.SCORED ?? 0), 0)
                 const ns = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.NOT_SCOREABLE ?? 0), 0)
@@ -1042,8 +1043,24 @@ export function LiveObservations({ scope, episode, latest, onPick }: { scope: st
                         </span>
                       )}
                     </td>
-                    <td data-held={held !== null ? String(heldN?.n ?? 1) : undefined}>
-                      {held !== null ? (
+                    <td data-held={held !== null ? String(heldN?.n ?? 1) : undefined} data-awaiting={awaiting ? 'true' : undefined}>
+                      {awaiting ? (
+                        <>
+                          <b className="awaiting">Awaiting human approval</b>
+                          {awaiting.expires_at ? <span className="dim"> · until {awaiting.expires_at.slice(11, 19)}Z</span> : null}
+                          {g.action ? (
+                            <div>
+                              <b>{g.action.kind}</b> <code>{g.action.target}</code>
+                              {g.tier ? <span className="dim"> · {g.tier}</span> : null}
+                            </div>
+                          ) : null}
+                          {g.decision_hash ? (
+                            <div className="dim" data-approval-request={g.decision_hash} title={`odys approve ${g.decision_hash}`}>
+                              request {g.decision_hash.slice(0, 12)}…
+                            </div>
+                          ) : null}
+                        </>
+                      ) : held !== null ? (
                         <>
                           <b className="held">{heldText(held)}</b>
                           {heldN && heldN.n > 1 ? <span className="dim"> · held ×{heldN.n}</span> : null}
