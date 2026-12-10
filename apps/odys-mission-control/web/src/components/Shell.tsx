@@ -142,7 +142,9 @@ export function ContextBar({ onSignOut }: { onSignOut: () => void }) {
         </div>
       </div>
       <div className="ctx-row ctx-sub">
-        {view === 'catalog' ? (
+        {view === 'live' ? (
+          <span className="ctx-note">The live episode: only its own live views and records (no synthetic bundle, no projection)</span>
+        ) : view === 'catalog' ? (
           <span className="ctx-note">Release-level product facts: not tied to the loaded episode, identical on the Brain-safe and the evaluator origin.</span>
         ) : view === 'replay' ? (
           <>

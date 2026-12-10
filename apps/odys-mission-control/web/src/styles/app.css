@@ -1027,3 +1027,5 @@ tr.cat-excluded td.cat-fault { opacity: 1; }
 .modal-reason input { font-size: 15px; padding: 6px 8px; }
 .modal-buttons { display: flex; gap: 10px; }
 .btn.big { font-size: 17px; padding: 10px 22px; }
+.live-view .world-graph svg { width: 100%; height: auto; max-height: 520px; overflow: visible; }
+.live-view .rw-suspect { font-size: 12px; font-weight: 700; fill: var(--brain); }
