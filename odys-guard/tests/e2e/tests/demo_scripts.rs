@@ -5,7 +5,14 @@
 use guard_e2e::workspace_dir;
 use std::process::Command;
 
-const SCRIPTS: [&str; 4] = ["lib.sh", "up.sh", "run.sh", "down.sh"];
+const SCRIPTS: [&str; 6] = [
+    "lib.sh",
+    "up.sh",
+    "run.sh",
+    "down.sh",
+    "clip/scenes.sh",
+    "clip/record.sh",
+];
 
 #[test]
 fn demo_scripts_parse() {
@@ -32,7 +39,13 @@ fn demo_md_and_readme_name_the_scripts() {
         std::fs::read_to_string(workspace_dir().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
     };
     let demo = read("docs/DEMO.md");
-    for s in ["up.sh", "run.sh", "down.sh"] {
+    for s in [
+        "up.sh",
+        "run.sh",
+        "down.sh",
+        "clip/record.sh",
+        "clip/scenes.sh",
+    ] {
         assert!(
             demo.contains(&format!("demo/{s}")),
             "DEMO.md does not name demo/{s}"
@@ -58,4 +71,42 @@ fn demo_md_and_readme_name_the_scripts() {
             "{link} does not exist"
         );
     }
+}
+
+/// demo/clip/record.sh renders only a recording that scenes.sh passed: RENDER_ONLY=1 with a cast but
+/// no PASS marker (a failed run) is refused before agg or ffmpeg run, and no clip is written.
+#[test]
+fn clip_render_only_refuses_a_recording_without_pass_marker() {
+    let have = |tool: &str| {
+        Command::new("bash")
+            .args(["-c", &format!("command -v {tool}")])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    };
+    if !["ffmpeg", "ffprobe", "jq", "awk"].iter().all(|t| have(t)) {
+        eprintln!("skipped: record.sh needs ffmpeg, ffprobe, jq and awk");
+        return;
+    }
+    let out = std::env::temp_dir().join(format!("guard-clip-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(out.join("clip")).unwrap();
+    std::fs::write(
+        out.join("clip/guard-demo.cast"),
+        "{\"version\": 2, \"width\": 44, \"height\": 15}\n[0.1, \"o\", \"CHECK FAILED\\r\\n\"]\n",
+    )
+    .unwrap();
+    let run = Command::new("bash")
+        .arg(workspace_dir().join("demo/clip/record.sh"))
+        .env("RENDER_ONLY", "1")
+        .env("AGG", "true")
+        .env("E2E_OUT", &out)
+        .output()
+        .expect("bash runs");
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    let wrote_clip = out.join("guard-demo.mp4").exists();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(!run.status.success(), "record.sh rendered a failed run");
+    assert!(stderr.contains("no PASS marker"), "record.sh: {stderr}");
+    assert!(!wrote_clip, "record.sh wrote a clip from a failed run");
 }

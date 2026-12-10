@@ -329,6 +329,28 @@ The last lines of a passing run:
    PASS: every answer was the expected one
 ```
 
+## A short clip
+
+```sh
+demo/down.sh && SKIP_BUILD=1 demo/up.sh
+demo/clip/record.sh
+```
+
+[`demo/clip/record.sh`](../demo/clip/record.sh) records [`demo/clip/scenes.sh`](../demo/clip/scenes.sh)
+live with asciinema and renders `demo/out/guard-demo.mp4`: H.264, 1080x1350 (4:5), 20 to 30 seconds, 44
+columns of large text for a phone. The scenes: the agent asks to delete the namespace `guard-demo`
+(denied, with the reason codes), asks for a rollback of `api` (pending approval), the operator approves
+with `guard approve` (executed, outcome `improved`), and `guard audit verify` checks the hash chain. The
+agent's requests go to the HTTP API with the agent token; the screen shows them shortened (`agent
+<action> <target>`, a label for the curl call, not a command) and shows only status, reasons and outcome
+from Guard's answers. Every answer is checked, and the clip is rendered only from a run in which all
+checks held (a failed run is kept as `demo/out/clip/guard-demo.failed.cast` and never rendered, not even
+by `RENDER_ONLY=1`). Guard's real waits (the rollout and the outcome window) are cut to under a second
+by asciinema's idle-time limit, and the screen says so; nothing is reordered or removed. It needs
+asciinema 2.x (`ASCIINEMA`), agg (`AGG`), ffmpeg and a monospace font. `RENDER_ONLY=1` renders the last
+recording again; stills to check before posting are written to `demo/out/clip/frames/`. Like
+`demo/run.sh`, it needs a fresh install.
+
 ## Tear down
 
 ```sh
@@ -338,8 +360,8 @@ claude mcp remove odys-guard
 
 [`demo/down.sh`](../demo/down.sh) stops the port-forwards, uninstalls the release (and with it the
 admission policies), deletes the namespaces `guard-demo` and `odys-guard` (with the audit volume and the
-anchor ConfigMap) and the files under `demo/out/`. The kind cluster stays; `DELETE_CLUSTER=1
-demo/down.sh` deletes it too.
+anchor ConfigMap) and the files under `demo/out/` that `demo/up.sh` and `demo/run.sh` wrote (the clip
+and its recording stay). The kind cluster stays; `DELETE_CLUSTER=1 demo/down.sh` deletes it too.
 
 ## When something does not match
 
