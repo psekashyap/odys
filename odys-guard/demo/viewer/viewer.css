@@ -1,0 +1,230 @@
+/* ODYS Guard take viewer. Designed at 1080x1350 (portrait video); scaled to fit any window. */
+:root {
+  --bg: #090c12;
+  --panel: #10151f;
+  --panel-2: #151b27;
+  --line: #222a39;
+  --text: #e8ebf2;
+  --muted: #8d96ab;
+  --faint: #5d6679;
+  --red: #ff6363;
+  --red-bg: rgba(255, 99, 99, 0.12);
+  --amber: #ffb547;
+  --amber-bg: rgba(255, 181, 71, 0.12);
+  --green: #3fdc8a;
+  --green-bg: rgba(63, 220, 138, 0.12);
+  --blue: #74a7ff;
+  --blue-bg: rgba(116, 167, 255, 0.12);
+  --slate: #a7b1c6;
+  --slate-bg: rgba(167, 177, 198, 0.10);
+  --accent: #8fa8ff;
+  --sans: "Inter", "DejaVu Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #05070a; height: 100%; overflow: hidden; }
+body { display: flex; align-items: center; justify-content: center; }
+#stage {
+  position: relative; width: 1080px; height: 1350px; flex: none; overflow: hidden;
+  background: radial-gradient(1200px 700px at 50% -10%, #121a2b 0%, var(--bg) 60%);
+  color: var(--text); font-family: var(--sans); font-size: 31px; line-height: 1.36;
+  /* No "tnum" here: in Inter it also widens the hyphen ("High - risk"). Figures that must line up use
+     tabular-nums where they are (the clock, the before/after numbers, ready counts). */
+  font-feature-settings: "cv11", "ss01";
+  transform-origin: center center;
+}
+.mono, code { font-family: var(--mono); font-feature-settings: normal; }
+
+/* --- header ------------------------------------------------------------------------------------- */
+#hdr {
+  position: absolute; left: 0; right: 0; top: 0; height: 92px; padding: 0 44px;
+  display: flex; align-items: center; gap: 22px; border-bottom: 1px solid var(--line);
+  background: rgba(9, 12, 18, 0.7);
+}
+.brand { display: flex; align-items: center; gap: 14px; color: var(--text); }
+.shield { width: 34px; height: 38px; color: var(--accent); }
+.word { font-size: 36px; letter-spacing: 0.2px; font-weight: 400; }
+.word b { font-weight: 800; letter-spacing: 1.5px; }
+.live {
+  display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 600; letter-spacing: .5px;
+  color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 6px 15px 6px 13px;
+}
+.live .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--red); }
+.live .sep { color: var(--faint); }
+.spacer { flex: 1; }
+/* The on-screen disclosure that real time is compressed: its own chip under the header, top right. */
+#speed {
+  position: absolute; top: 102px; right: 32px; z-index: 5; font-size: 33px; font-weight: 800; color: var(--amber);
+  background: #1d1608; border: 2px solid rgba(255, 181, 71, 0.75); border-radius: 999px; padding: 6px 22px 8px;
+  white-space: nowrap; opacity: 0; line-height: 1.2;
+}
+#clock { font-family: var(--mono); font-size: 32px; font-weight: 500; color: var(--text); white-space: nowrap;
+         font-variant-numeric: tabular-nums; }
+#clock small { font-size: 24px; color: var(--muted); font-family: var(--sans); font-weight: 600; }
+
+/* --- chat --------------------------------------------------------------------------------------- */
+#chat { position: absolute; left: 0; right: 0; top: 92px; height: 520px; }
+#chat-head {
+  position: absolute; left: 44px; right: 44px; top: 14px; height: 34px; font-size: 24px; font-weight: 600;
+  color: var(--muted); display: flex; align-items: baseline; gap: 12px; white-space: nowrap; overflow: hidden;
+}
+#chat-head b { color: var(--muted); font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
+/* The model id exactly as the API reported it: no case change. */
+#chat-head .who-model { color: #c5cbd9; font-size: 24px; text-transform: none; }
+#chat-head .who-note { font-size: 22px; }
+/* The top fades over more than a line, so a line scrolling out fades away instead of being cut. */
+#chat-box {
+  position: absolute; left: 0; right: 0; top: 52px; bottom: 0; overflow: hidden;
+  --fade: 96px; /* set by viewer.js: 0 while nothing has scrolled out, so the first line is not faded */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent calc(var(--fade) / 9), #000 var(--fade), #000 calc(100% - 26px), transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, transparent calc(var(--fade) / 9), #000 var(--fade), #000 calc(100% - 26px), transparent 100%);
+}
+#chat-inner, #measure { padding: 22px 44px 34px; }
+#chat-inner { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+#measure { position: absolute; left: 0; top: 0; width: 1080px; visibility: hidden; pointer-events: none; }
+.item { margin-bottom: 20px; }
+.who { font-size: 24px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.prompt { display: flex; flex-direction: column; align-items: flex-end; }
+.prompt .bubble {
+  max-width: 850px; background: #1c2741; border: 1px solid #2b3a5e; border-radius: 26px 26px 8px 26px;
+  padding: 16px 24px; font-size: 33px; font-weight: 500; color: #f2f5ff;
+}
+.prompt .who { color: #8fa0cf; }
+.prompt .bubble.queued { border-style: dashed; background: #172036; }
+.prompt .state { font-size: 24px; color: var(--muted); margin-top: 6px; font-weight: 600; }
+.say { font-size: 33px; color: var(--text); max-width: 980px; }
+.note { font-size: 30px; color: var(--muted); font-style: italic; border-left: 3px solid #2a3346;
+        padding-left: 18px; }
+.note .who { font-style: normal; color: var(--muted); }
+.tool { display: flex; flex-direction: column; gap: 10px; }
+.chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 14px; background: var(--panel-2);
+  border: 1px solid #2a3448; border-radius: 14px; padding: 9px 18px; font-family: var(--mono); font-size: 30px;
+  color: #cdd6ee; white-space: nowrap; max-width: 100%; overflow: hidden;
+}
+.chip .arrow { color: var(--accent); font-family: var(--sans); font-weight: 700; font-size: 26px; }
+.chip .args { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.answer { display: flex; align-items: baseline; gap: 12px; padding-left: 22px; font-size: 30px; flex-wrap: wrap;
+          row-gap: 2px; }
+.answer .from { font-size: 24px; font-weight: 700; color: var(--muted); }
+.answer .st { font-weight: 800; letter-spacing: .5px; }
+.answer .code { font-family: var(--mono); font-size: 30px; }
+.answer .msg { color: #c5cbd9; }
+.answer .id { color: var(--muted); font-family: var(--mono); font-size: 24px; }
+.answer .facts { flex-basis: 100%; color: var(--muted); font-size: 30px; padding-left: 0; }
+.c-red { color: var(--red); } .c-amber { color: var(--amber); } .c-green { color: var(--green); }
+.c-blue { color: var(--blue); } .c-slate { color: var(--slate); }
+
+/* --- decision card ------------------------------------------------------------------------------ */
+/* Top and height are set by viewer.js to fit the card's content (bottom fixed at 1028 px). */
+#card { position: absolute; left: 32px; right: 32px; top: 624px; height: 404px; }
+#card-measure { position: absolute; left: 32px; top: 0; width: 1016px; visibility: hidden; pointer-events: none; }
+#card-measure .cardlayer { position: relative; inset: auto; height: auto; }
+.cardlayer {
+  position: absolute; inset: 0; border-radius: 28px; background: var(--panel); border: 1.5px solid var(--line);
+  padding: 26px 34px 24px; overflow: hidden;
+}
+.cardlayer::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8px; background: var(--k); }
+.cardlayer { --k: var(--slate); --kb: var(--slate-bg); }
+.k-red { --k: var(--red); --kb: var(--red-bg); }
+.k-amber { --k: var(--amber); --kb: var(--amber-bg); }
+.k-green { --k: var(--green); --kb: var(--green-bg); }
+.k-blue { --k: var(--blue); --kb: var(--blue-bg); }
+.k-red, .k-amber, .k-green, .k-blue { border-color: color-mix(in srgb, var(--k) 38%, var(--line)); }
+.ctop { display: flex; align-items: center; gap: 20px; margin-bottom: 16px; }
+.badge {
+  font-size: 46px; font-weight: 850; letter-spacing: 2px; color: var(--k); background: var(--kb);
+  border-radius: 14px; padding: 2px 20px 4px; line-height: 1.25;
+}
+.ctitle { font-size: 31px; font-weight: 600; color: var(--text); line-height: 1.2; min-width: 0; }
+.ctitle .sub { display: block; font-size: 29px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.ctitle code { font-size: 29px; color: #d5dcf0; }
+.crow { font-size: 31px; color: #cfd5e3; margin-top: 10px; }
+.crow .lbl { font-size: 25px; font-weight: 700; color: var(--muted); margin-right: 12px; }
+.reason { display: flex; flex-direction: column; gap: 4px; background: var(--kb); border-radius: 16px;
+          padding: 14px 20px; }
+.reason .code { font-family: var(--mono); font-size: 31px; color: var(--k); font-weight: 600; }
+.reason .msg { font-size: 32px; color: var(--text); }
+.reason .rule { font-size: 24px; color: var(--muted); font-family: var(--mono); }
+.term { font-family: var(--mono); font-size: 28px; line-height: 1.42; color: #c9d1e6; background: #0a0e16;
+        border: 1px solid #1d2433; border-radius: 14px; padding: 12px 18px; white-space: pre; overflow: hidden; }
+.term .p { color: var(--green); }
+.term .dim { color: var(--muted); }
+.term.big { font-size: 31px; }
+.term .hl { color: var(--amber); }
+.term .ok { color: var(--green); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.cols .sec { font-family: var(--sans); font-size: 25px; font-weight: 700; color: var(--muted); display: block;
+             line-height: 1.5; }
+.hashline { margin-top: 12px; display: flex; align-items: center; gap: 14px; font-size: 28px; }
+.hashline code { color: var(--amber); font-size: 29px; }
+.check { color: var(--green); font-weight: 800; }
+.bar { height: 12px; background: #1b2232; border-radius: 99px; overflow: hidden; margin: 6px 0 4px; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, #2fb878, var(--green)); border-radius: 99px; }
+.ba { display: grid; grid-template-columns: auto auto auto auto; gap: 6px 26px; align-items: baseline;
+      justify-content: start; font-size: 31px; margin-top: 8px; }
+.ba .h { font-size: 25px; font-weight: 700; color: var(--muted); }
+.ba .k { color: var(--muted); }
+.ba .v { font-family: var(--mono); font-size: 36px; font-variant-numeric: tabular-nums; }
+.ba .to { color: var(--muted); }
+.chain { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.chain span { font-family: var(--sans); font-size: 27px; color: #c2cce4; background: #121a29; border: 1px solid #243048;
+              border-radius: 10px; padding: 4px 13px; }
+.chain span b { color: var(--blue); font-weight: 600; font-family: var(--mono); }
+
+/* --- pods --------------------------------------------------------------------------------------- */
+#pods { position: absolute; left: 32px; right: 32px; top: 1042px; height: 140px; padding: 0 12px; }
+.phead { display: flex; align-items: baseline; gap: 16px; font-size: 30px; white-space: nowrap; }
+.phead b { font-weight: 800; font-size: 32px; }
+.phead .rel { font-size: 24px; font-weight: 700; color: #c8d2f0; border: 1px solid #33405e; border-radius: 10px;
+              padding: 1px 12px; }
+.phead .rdy { color: var(--muted); font-variant-numeric: tabular-nums; }
+.phead .lbl { font-size: 25px; font-weight: 700; color: var(--muted); }
+.pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin-top: 12px; }
+.pod { display: flex; align-items: center; gap: 14px; font-size: 30px; white-space: nowrap; height: 44px; }
+.pdot { width: 22px; height: 22px; border-radius: 50%; flex: none; position: relative; }
+.pdot i { position: absolute; inset: -9px; border-radius: 50%; border: 3px solid currentColor; }
+.pname { font-family: var(--mono); font-size: 30px; color: #b7c0d6; }
+.pstate { font-weight: 650; }
+.prs { color: var(--muted); font-size: 27px; }
+.praw { font-size: 24px; font-weight: 500; opacity: .8; }
+
+/* --- caption ------------------------------------------------------------------------------------ */
+#caption { position: absolute; left: 0; right: 0; bottom: 0; height: 152px; display: flex; align-items: center;
+           justify-content: center; padding: 0 56px;
+           background: linear-gradient(to bottom, rgba(5, 7, 10, 0), rgba(5, 7, 10, 0.92) 30%); }
+#caption .cap { position: absolute; left: 56px; right: 56px; text-align: center; font-size: 46px; font-weight: 700;
+                line-height: 1.22; color: #fff; letter-spacing: -0.2px; text-wrap: balance; }
+
+/* --- overlays ----------------------------------------------------------------------------------- */
+.overlay { position: absolute; inset: 0; opacity: 0; pointer-events: none; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; text-align: center;
+           background: radial-gradient(900px 600px at 50% 40%, #111a2c 0%, #06080c 70%); }
+#hook .l { font-size: 66px; font-weight: 750; line-height: 1.18; letter-spacing: -0.8px; max-width: 920px; }
+#hook .l + .l { margin-top: 44px; color: var(--accent); }
+#hook .brandline { position: absolute; top: 70px; left: 0; right: 0; display: flex; justify-content: center;
+                   gap: 14px; align-items: center; color: var(--muted); }
+#endcard .brand { margin-bottom: 70px; }
+#endcard .shield { width: 64px; height: 72px; }
+#endcard .word { font-size: 72px; }
+#endcard .big { font-size: 150px; font-weight: 850; letter-spacing: -3px; line-height: 1; }
+#endcard .big small { font-size: 90px; color: var(--muted); font-weight: 700; }
+#endcard .what { font-size: 44px; color: var(--text); margin-top: 16px; font-weight: 600; }
+#endcard .pills { display: flex; gap: 22px; margin-top: 60px; }
+#endcard .pills span { font-size: 38px; font-weight: 700; border: 2px solid #2e3a55; border-radius: 999px;
+                       padding: 12px 32px; color: #dfe6ff; }
+#endcard .repo { margin-top: 90px; font-family: var(--mono); font-size: 50px; font-weight: 600; color: var(--accent); }
+
+#watermark { position: absolute; inset: 0; pointer-events: none; display: none; align-items: center;
+             justify-content: center; z-index: 50; }
+#watermark div { transform: rotate(-38deg); font-size: 112px; font-weight: 900; letter-spacing: 3px; white-space: nowrap;
+                 color: rgba(255, 92, 92, 0.26); text-align: center; line-height: 1.05;
+                 border-top: 5px solid rgba(255, 92, 92, 0.22); border-bottom: 5px solid rgba(255, 92, 92, 0.22);
+                 padding: 18px 10px 22px; }
+#watermark div small { display: block; font-size: 50px; font-weight: 800; letter-spacing: 1px; margin-top: 8px; }
+.hashline .lbl { font-size: 25px; font-weight: 700; color: var(--muted); }
+.dimtxt { color: var(--muted); font-size: 27px; }
+.cols .sec + br { display: none; }
+.term.wrap { white-space: pre-wrap; }
+.cardlayer > * { opacity: var(--co, 1); transform: translateY(var(--dy, 0)); }
+.caret { color: var(--fg, #e6edf3); opacity: 0.85; margin-left: 1px; }
