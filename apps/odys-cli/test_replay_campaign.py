@@ -131,15 +131,51 @@ class Replay(trq.Fixture):
         sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
         from factory import local_env
         theirs = dict(local_env.post_seal_steps('STORE', 'CAMPAIGN', 'EP', 'OUT', py='python3'))
-        mine = dict(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'))
+        # the live root of `odys run` is its post-seal directory's live/ (OUT/live); a replay reads the live records of that
+        # same directory, the one --recorded names (live_root_of): here the recorded post-seal directory is 'OUT' too
+        live = rc.live_root_of('OUT')
+        self.assertEqual(live, os.path.join('OUT', 'live'))
+        mine = dict(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3', live_root=live))
         self.assertEqual(list(mine), ['evidence-pack', 'run-seq'])
         self.assertEqual(list(theirs), ['evidence', 'run'])
-        for (_, ours), (_, odys_run) in zip(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'), theirs.items()):
+        for (_, ours), (_, odys_run) in zip(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3', live_root=live), theirs.items()):
             self.assertEqual(os.path.basename(ours[3]), os.path.basename(odys_run[3]))
             per_episode = {'--episode', '--only', '--append', 'EP', '--approve-high', 'auto', 'BLIND_CANDIDATE', 'NON_BLIND'}
             self.assertEqual([x for x in ours[4:] if x not in per_episode], [x for x in odys_run[4:] if x not in per_episode])
-        self.assertEqual((mine['run-seq'][-1], theirs['run'][-1]), ('NON_BLIND', 'BLIND_CANDIDATE'),
+        blinding = lambda argv: argv[argv.index('--blinding') + 1]  # noqa: E731  (--live-root now follows it in both)
+        self.assertEqual((blinding(mine['run-seq']), blinding(theirs['run'])), ('NON_BLIND', 'BLIND_CANDIDATE'),
                          'a replay by a later commit never asks to be a blind candidate')
+
+    def test_the_live_records_are_the_recorded_ones_and_an_input(self):
+        """With --recorded, run-seq is handed <recorded>/live (the live loop's records cannot be re-created by a replay); a
+        live record that changes during the run voids the replay. Without --recorded there is no live root."""
+        self.assertEqual(self.tool(), 0, self.said)
+        self.assertNotIn('--live-root', dict(self.calls)['run-seq'])
+        self.assertIsNone(self.record()['live_root'])
+        os.makedirs(os.path.join(self.recorded, 'live', trc.EP))
+        with open(os.path.join(self.recorded, 'live', trc.EP, 'LIVE-LOOP.json'), 'w') as f:
+            f.write('{"fixture": "SYNTHETIC"}')
+        self.recorded_tree()
+        self.calls = []
+        self.root = os.path.join(self.d, 'replay-2')
+        self.out = os.path.join(self.root, 'c-synthetic', SHA[:12])
+        self.assertEqual(self.tool(recorded=self.recorded), 0, self.said)
+        argv = dict(self.calls)['run-seq']
+        self.assertEqual(argv[argv.index('--live-root') + 1], os.path.join(self.recorded, 'live'))
+        r = self.record()
+        self.assertEqual(r['live_root'], os.path.join(self.recorded, 'live'))
+        self.assertIn('live:%s/LIVE-LOOP.json' % trc.EP, r['sealed_inputs'])
+
+        def live_record_changes():
+            with open(os.path.join(self.recorded, 'live', trc.EP, 'LIVE-LOOP.json'), 'a') as f:
+                f.write(' ')
+        self.root = os.path.join(self.d, 'replay-3')
+        self.out = os.path.join(self.root, 'c-synthetic', SHA[:12])
+        self.assertEqual(self.tool(recorded=self.recorded, step=self.stub(between=live_record_changes)), 1)
+        r = self.record()
+        self.assertEqual((r['status'], r['inputs_stable']), ('INPUTS_NOT_STABLE', False))
+        self.assertIn('live:%s/LIVE-LOOP.json' % trc.EP, r['instability'][0])
+        self.settle()
 
     def test_refusals_write_nothing(self):
         other = os.path.join(self.d, 'OTHER.json')

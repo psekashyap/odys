@@ -5,6 +5,10 @@ The steps are the post-seal pipeline of `odys run` (local_env.post_seal_steps), 
 the whole recorded campaign at once:
   evidence pack -> pipeline.py run-seq (model scores, Brain sequence, governance, and the evaluator: one SCORECARD.json
                    per episode and the run's CAMPAIGN-SCORECARD.json)
+The live loop's records are the evaluator's separate input (`odys run` hands run-seq --live-root <post-seal dir>/live).
+A replay cannot re-create them, so with --recorded it hands run-seq the recorded ones, <recorded>/live, read only and
+hashed before and after the run like every other input; without --recorded it has none and its scorecards carry no live
+block. REPLAY.json names the live root it used.
 `odys run` adds each sealed episode to its campaign's outputs as it ends. This tool differs from it in four ways:
   - any CLEAN checkout may run it (no tracked change, no untracked file). The records it writes name THIS commit as their
     source; the recorded ones keep theirs;
@@ -97,13 +101,38 @@ def m5_gate_state(run_dir):
     return (states.pop() if len(states) == 1 and None not in states else None), just
 
 
-def steps(store, campaign, out, py=None):
+def steps(store, campaign, out, py=None, live_root=None):
     """[(name, argv)]: the post-seal steps of local_env.post_seal_steps over a whole campaign (test_replay_campaign.py holds the
-    two together)."""
+    two together). live_root: the live loop's records of the campaign, which `odys run` hands run-seq as --live-root
+    <post-seal dir>/live (evaluator only). The live loop ran during the campaign and a replay cannot re-create its records,
+    so a replay reads the recorded ones, <recorded>/live (live_root_of); None without a recorded directory."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = (os.path.join(out, x) for x in ('evidence', 'run'))
     return [('evidence-pack', py + ['apps/odys-cli/evidence_pack.py', 'build', '--store', store, '--campaign', campaign, '--out', ev]),
-            ('run-seq', py + ['apps/odys-cli/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING])]
+            ('run-seq', py + ['apps/odys-cli/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING]
+             + (['--live-root', live_root] if live_root else []))]
+
+
+def live_root_of(recorded):
+    """The live root a replay hands run-seq: <recorded>/live, the directory `odys run` handed it (<post-seal dir>/live, as
+    replay_regression.py reads it), whether or not it exists (an episode without a record is NO_LIVE_RECORD in its scorecard,
+    as in the recorded run). None without --recorded: the replay does not know where the live records are, and its
+    scorecards then carry no live block."""
+    return os.path.join(recorded, 'live') if recorded else None
+
+
+def live_identity(live_root):
+    """{name: sha256} of the live records under live_root, a replay input like the recorded post-seal records: taken before
+    the run and again after it."""
+    out = {}
+    if not live_root:
+        return out
+    for d, dirs, files in os.walk(live_root):
+        dirs.sort()
+        for f in sorted(files):
+            p = os.path.join(d, f)
+            out['live:' + os.path.relpath(p, live_root)] = rq._identity(p)
+    return out
 
 
 def run_step(name, argv, log, timeout_s):
@@ -212,7 +241,8 @@ def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processe
     if why:
         return refuse(why)
     recorded_or_none = recorded or os.path.join(out, 'no-recorded-directory')      # a path that never exists
-    inputs = rq.input_identity(c, campaign, recorded_or_none, store)      # the last read before anything is created
+    live_root = live_root_of(recorded)
+    inputs = dict(rq.input_identity(c, campaign, recorded_or_none, store), **live_identity(live_root))   # the last read before anything is created
     os.makedirs(os.path.join(out, 'logs'), mode=0o700)
 
     rec = {'schema': SCHEMA, 'plane': 'EVALUATOR', 'campaign_id': c['campaign_id'], 'campaign': campaign, 'source_git_sha': head,
@@ -220,13 +250,13 @@ def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processe
            'note': 'An ADDITIONAL derivation by another commit. The recorded post-seal outputs are kept unchanged and are not '
                    'superseded. Its seals differ from the recorded ones by construction: every record embeds its producing '
                    'commit and time. REPLAY-COMPARISON.json says whether the content is the same.',
-           'steps': [], 'status': 'OK', 'started_at': rq._now()}
+           'live_root': live_root, 'steps': [], 'status': 'OK', 'started_at': rq._now()}
     saved = os.environ.get(M5_GATE_ENV)
     os.environ.pop(M5_GATE_ENV, None)             # only an explicit --m5-gate recorded closes the class
     if gate_env:
         os.environ[M5_GATE_ENV] = gate_env
     try:
-        for name, args in steps(store, campaign, out):
+        for name, args in steps(store, campaign, out, live_root=live_root):
             t0 = time.time()
             rc, last = step(name, args, os.path.join(out, 'logs', name + '.log'), a.timeout_s)
             rec['steps'].append({'step': name, 'rc': rc, 'wall_s': round(time.time() - t0, 1), 'last_line': last})
@@ -250,7 +280,7 @@ def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processe
     again = rq.seal_problems(c)
     if again:
         unstable.append('a sealed stage no longer verifies: %s' % '; '.join(again[:3]))
-    after = rq.input_identity(c, campaign, recorded_or_none, store)
+    after = dict(rq.input_identity(c, campaign, recorded_or_none, store), **live_identity(live_root))
     changed = sorted(k for k in set(inputs) | set(after) if inputs.get(k) != after.get(k))
     if changed:
         unstable.append('an input changed during the run: %s' % ', '.join(changed[:6]))
