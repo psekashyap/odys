@@ -221,13 +221,20 @@ class Metrics(Runs):
         self.assertIn('odys_decisions_total{mode="OBSERVE",tier="HIGH"}', self.text)
         verdicts = {(v['verdict'], v['reason']): v['count'] for v in r['governance']['verdicts']}
         # 21 since d86b2061: the synthetic db pattern carries the lock-contention signature, so its decisions select the HIGH
-        # terminate_db_connections (approval required) instead of an escalation
-        self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 21)
-        # the rollback and (since d86b2061) terminate_db_connections requests: with the 300 s HIGH request TTL (owner decision
-        # 2026-12-07) both have expired at the run's end instead of pending
-        self.assertEqual(r['governance']['approvals']['pending'], 0)
+        # terminate_db_connections (approval required) instead of an escalation. 22 since d8ccc029 (Brain evidence quality):
+        # the signature is read from the op-labelled datastore_ops_total counters, which every view carries from its first
+        # bucket, so the db episode's first decision (d000, 00:05:17) selects terminate_db_connections too, where it escalated
+        # (ALLOWED) before: d000-d010 of both episodes need approval (11 terminate_db_connections, 11 rollback), and the last
+        # two decisions of each episode (d011, d012) carry no action and are ALLOWED.
+        self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 22)
+        self.assertEqual(verdicts.get(('ALLOWED', 'NONE')), 4)
+        # with the 300 s HIGH request TTL (owner decision 2026-12-07) the rollback request and the first
+        # terminate_db_connections request (00:05:18, a decision earlier since d8ccc029) have expired at the run's end; the
+        # db episode's next decision at its expiry (00:10:18) asks again, and that request (expires 00:15:18) is still pending
+        # at the run's end (view time 00:11:17, deterministic: no wall clock is involved)
+        self.assertEqual(r['governance']['approvals']['pending'], 1)
         self.assertEqual({o['outcome']: o['count'] for o in r['governance']['approvals']['outcomes']}, {'EXPIRED': 2})
-        self.assertIn('odys_approvals_pending 0', self.text)
+        self.assertIn('odys_approvals_pending 1', self.text)
         self.assertTrue(r['governance']['token_buckets'])
         self.assertTrue({b['action'] for b in r['governance']['token_buckets']} <= set(sm.ACTIONS) | {'global'})
         stages = {s['stage']: s['count'] for s in r['stages']}
