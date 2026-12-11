@@ -582,6 +582,8 @@ class TestLiveExecutor(Env):
         self.assertTrue(any('persistent volumes' in r for r in rec['reasons']))
 
     def test_lock_held_refuses_before_anything(self):
+        import signal
+        handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
         fd = os.open(f.V2_LOCK, os.O_RDWR | os.O_CREAT)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
@@ -592,6 +594,7 @@ class TestLiveExecutor(Env):
             os.close(fd)
         self.assertFalse(os.path.exists(os.path.join(self.plan['episode']['smoke_dir'], 'SMOKE-LEDGER.jsonl')))
         self.assertEqual(self.procs, [])
+        self.assertEqual({s: signal.getsignal(s) for s in handlers}, handlers, 'the refusal leaves no signal handler of the driver')
 
     def test_never_retried(self):
         self.overrides['gate-a.runner'] = lambda proc: setattr(proc, 'rc', 1)

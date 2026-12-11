@@ -1697,7 +1697,18 @@ class LiveRun:
                 prev[sig] = _signal.signal(sig, lambda s, f: self._write_v2_stop('driver received signal %d' % s))
             except (ValueError, OSError):
                 pass
-        self.lock()
+
+        def restore():
+            for sig, h in prev.items():
+                try:
+                    _signal.signal(sig, h)
+                except (ValueError, OSError):
+                    pass
+        try:
+            self.lock()
+        except BaseException:   # a refusal at the lock leaves no handler of ours behind
+            restore()
+            raise
         try:
             for p in (os.path.join(self.sdir, 'SMOKE-RESULT.json'),):
                 if os.path.lexists(p):
@@ -1743,11 +1754,7 @@ class LiveRun:
             return rec
         finally:
             self.unlock()
-            for sig, h in prev.items():
-                try:
-                    _signal.signal(sig, h)
-                except (ValueError, OSError):
-                    pass
+            restore()
 
 
 PRE_INJECTION_STEPS = ('lock', 'ledger', 'tools', 'preflight-1', 'gate-a.go')
