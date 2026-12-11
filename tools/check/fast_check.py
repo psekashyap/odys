@@ -547,7 +547,7 @@ def store_marks():
 
 
 def busy():
-    out = subprocess.run(['ps', '-eo', 'args='], capture_output=True, text=True, timeout=20, check=True).stdout.splitlines()
+    out = subprocess.run(['ps', '-e', '-ww', '-o', 'args='], capture_output=True, text=True, timeout=20, check=True).stdout.splitlines()
     return [line[:120] for line in out if BUSY.search(line)]
 
 

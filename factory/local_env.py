@@ -1763,13 +1763,16 @@ def hold_files(store):
 # Heavy work that must not share the host with an episode: the guard's memory floors and the host gate assume a quiet host
 # (the first live F01 episode lost 23 GiB of MemAvailable to a concurrent build). The same list `odys status` shows.
 HEAVY_WORK = ('go test', 'go build', 'go vet', 'npm ', 'vitest', 'playwright')
+# -ww: the full command line whatever COLUMNS says. Without it ps cuts each line at the terminal width when COLUMNS is in
+# the environment (pytest sets it; some shells export it), and a process whose marker lies past the cut goes unseen.
+PS_ARGS = ('ps', '-e', '-ww', '-o', 'pid=,args=')
 
 
 def heavy_processes(ps=None):
     """[args] of the heavy work running on this host (HEAVY_WORK), other than this process. A scan that cannot run is itself
     reported, so the check fails closed."""
     try:
-        out = ps() if ps else subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=10, check=True).stdout
+        out = ps() if ps else subprocess.run(list(PS_ARGS), capture_output=True, text=True, timeout=10, check=True).stdout
     except (OSError, subprocess.SubprocessError) as e:
         return ['(the process scan failed: %s)' % e]
     busy = []

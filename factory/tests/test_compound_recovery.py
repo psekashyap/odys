@@ -166,6 +166,8 @@ class Contract(unittest.TestCase):
             self.assertEqual((c['id'], c['scenario'], c['relationship']), (sid, sc['token'], sc['relationship']))
             self.assertEqual([pl.FAMILIES[m]['actuator'] for m in c['members']], sc['actuators'])
 
+    @unittest.skipUnless(os.path.isfile(DOC), 'docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md is private (a project-plan digest '
+                         'line and a real episode id) and not in this tree')
     def test_docs_record_the_current_shas(self):
         with open(DOC) as f:
             doc = f.read()

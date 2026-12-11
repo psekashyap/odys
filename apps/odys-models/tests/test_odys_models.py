@@ -26,6 +26,13 @@ FIXTURES = sorted(glob.glob(os.path.join(REPO, 'factory', 'tests', 'fixtures', '
 BRAIN_INDEX = os.path.expanduser('~/odys-evidence/v1/brain/BRAIN-INDEX.json')
 
 
+
+try:
+    import numpy  # noqa: F401
+    NUMPY = True
+except ImportError:
+    NUMPY = False
+
 class FakeScorer:
     contribution_method = 'FORMULA_TERMS'
 
@@ -537,6 +544,11 @@ class TestGatesAndRecords(unittest.TestCase):
             structural = {'RUNTIME_PIN_MISMATCH', 'FEATURE_CADENCE_MISMATCH', 'INSUFFICIENT_HISTORY'}
             for sid in ('M1', 'M2', 'M3', 'M4', 'M5-D01', 'M5-D02'):
                 allowed = structural if ctx.parity[sid][0] else structural | {'GOLDEN_VECTOR_PARITY_UNVERIFIED'}
+                if sid.startswith('M5') and not NUMPY:
+                    # the M5 spec is stdlib-only (no runtime pins) but its inference imports NumPy: an interpreter without
+                    # NumPy (plain pytest outside the model runtime) refuses with INFERENCE_ERROR, still fail closed
+                    # (docs/LIVE-VALIDATION.md post-release list)
+                    allowed = allowed | {'INFERENCE_ERROR'}
                 self.assertTrue(set(obs['streams'][sid]['reasons']) <= allowed, obs['streams'][sid]['reasons'])
             for r in read_dir(os.path.join(out, 'scores')):
                 self.assertEqual(common.check(r), [])

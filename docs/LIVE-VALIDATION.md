@@ -760,3 +760,11 @@ perspective.**
   the kubelet's CrashLoopBackOff restart. The deploy qualification waits that out (row 41 failed before the window was
   widened). With an in-process reconnect and backoff, the consumer registers seconds after the broker is ready, and the
   window could shrink back.
+- **M5 declares its NumPy need.** The M5 formula streams are declared stdlib-only, so the runtime-pin gate skips them,
+  but their inference imports NumPy. On an interpreter without NumPy they refuse every window with INFERENCE_ERROR
+  (fail closed, never a score) instead of the gate's RUNTIME_PIN_MISMATCH. test_odys_models accepts exactly that case
+  outside the model runtime.
+- **Tests that read lab-only or private data.** test_acceptance (r4 replay), test_compound_recovery (the private
+  evaluator doc), test_formula_shadow_gate/scoring and the parity agreement check (model artifacts), and test_fo_case
+  (the lab release) skip with the reason when that data is absent. Moving their inputs into fixtures would let them run
+  everywhere.

@@ -79,7 +79,7 @@ def left(t, now):
 
 def heavy_processes():
     try:
-        out = subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=10).stdout.splitlines()
+        out = subprocess.run(['ps', '-e', '-ww', '-o', 'pid=,args='], capture_output=True, text=True, timeout=10).stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
         return None
     mine = str(os.getpid())

@@ -904,6 +904,8 @@ class TestGateAndCli(FamEnv):
         self.assertTrue(res['PLAN TOOL factory-target (plan == release == file)'])
         self.assertEqual(FC.dry_run_cmd(['docker', 'exec', 'x'])[0], 1)
 
+    @unittest.skipUnless(os.path.isfile(os.path.join(f.RELEASE_ROOT, f.DEFAULT_RELEASE, 'RELEASE-MANIFEST.json')),
+                         'the default lab release (day9-ops factory-v2 release) is not on this host')
     def test_cli_refusals(self):
         out = io.StringIO()
         self.assertEqual(FC.main(['plan', '--family', 'F03'], out), 3)

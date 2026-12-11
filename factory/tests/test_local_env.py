@@ -2699,6 +2699,21 @@ class LocalFactory(LocalFactoryBase):
             self.execute(['F01'], runner=runner, busy=lambda: 'heavy work is running: go build ./cmd/arena-gate')
         self.assertEqual(len(launched), 1)
 
+    def test_the_busy_host_scan_sees_a_long_command_line_whatever_columns_says(self):
+        """ps cuts each line at the terminal width when COLUMNS is in the environment (pytest sets it); the scan asks for the
+        whole line (-ww), so heavy work named past column 80 is still seen."""
+        pad = '/' + 'x' * 120
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', pad, 'go vet ./...'])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        with mock.patch.dict(os.environ, {'COLUMNS': '20'}):
+            for _ in range(50):
+                busy = le.heavy_processes()
+                if any(pad in b or 'go vet' in b for b in busy):
+                    break
+                time.sleep(0.1)
+        self.assertTrue(any('python' in b and 'time.sleep(30)' in b for b in busy), busy)
+
     def test_the_busy_host_scan_names_heavy_work_and_fails_closed(self):
         table = '  1 /sbin/init\n 77 go test -timeout 30m ./...\n 78 node npm run build\n%d python3 x.py go build\n' % os.getpid()
         self.assertEqual(le.heavy_processes(lambda: table), ['go test -timeout 30m ./...', 'node npm run build'],

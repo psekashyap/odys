@@ -100,7 +100,7 @@ def lock_held(path):
 def busy_processes():
     """Command lines of running campaign, launch or post-seal processes ([] = none); None when the process table cannot be read."""
     try:
-        out = subprocess.run(['ps', '-eo', 'args='], capture_output=True, text=True, timeout=10, check=True).stdout.splitlines()
+        out = subprocess.run(['ps', '-e', '-ww', '-o', 'args='], capture_output=True, text=True, timeout=10, check=True).stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
         return None
     return [line[:120] for line in out if any(b in line for b in BUSY) and 'requalify_campaign' not in line]
