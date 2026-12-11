@@ -1,44 +1,51 @@
 # Demo videos
 
-Two videos made from the live recordings of the pre-release pre-flight (2026-12-10, [LIVE-VALIDATION.md](LIVE-VALIDATION.md)
-rows 37, 38 and 40). The videos are not in the repository. They and their sources live outside it, in `~/odys-v1-out/demo/`:
-`final/` holds the videos, `raw/` the footage and its shot list `SHOTLIST.md`.
+Two videos made from live recordings ([LIVE-VALIDATION.md](LIVE-VALIDATION.md) rows 42, 43, 45 and 46). They are not in
+the repository: they, their stills and the raw footage live in `~/odys-v1-out/demo/` (`final-v2/` the videos, `raw/`
+the recordings, `tools/` the recorders and the renderer).
 
 | File | Format | Content |
 |---|---|---|
-| `final/odys-reel.mp4` | 1080x1350, 48 s, no audio | service-errors: detected, LOW restart executed by itself; postgres-lock-contention: HIGH action approved by a person, executed, recovered and credited; numbers; end card |
-| `final/odys-walkthrough.mp4` | 1920x1080, 3:00, no audio | problem, architecture, LOW auto-fix, HIGH fix with human approval, honest evaluation, safety (the blocked earlier attempt, formal verification), scale, close |
-| `final/*.srt`, `final/thumbnail.png` (1280x720), `final/frames/` | | captions, thumbnail, 6 frames per video |
+| `final-v2/odys-reel.mp4` | 1080x1350, 48 s, no audio | service-errors (2026-12-11): detected, LOW restart by itself, credited; postgres-lock-contention (2026-12-10): HIGH request, approved by the owner, executed, credited; two safety beats (2026-12-11); numbers; end card |
+| `final-v2/odys-walkthrough.mp4` | 1920x1080, 3:24, no audio | problem; architecture (five parts); LOW fix live; HIGH fix live with approval; evaluation (sealed scorecard, the PARTIAL grade, an incident report excerpt); safety (expired request, refusal on stale telemetry, formal verification); scale (84 services); numbers |
+| `final-v2/*.srt`, `final-v2/thumbnail.png` (1280x720), `final-v2/frames/` | | captions; thumbnail; 6 frames per video and 4 per video at 360 px wide |
+| `final-v2/NUMBERS.md` | | every number on screen with its source |
 
-Only live footage is used: Mission Control recordings cropped to their real-data panels, terminal recordings and sealed
-records. The architecture image is the README diagram, rendered to [images/odys-architecture.png](images/odys-architecture.png).
-The Mission Control screenshots in `docs/images` show synthetic data and are not used. On screen, the operator's
-username is shown as "owner", the run command without its logging wrapper, and only rows of the episode on screen.
-The recordings and sealed records are unchanged.
+## Which episode each beat shows
+
+Each beat's label names its own episode date and scenario; no beat implies it came from another run.
+
+| Beat | Episode | Row |
+|---|---|---|
+| LOW fix: failing service, detection, hypotheses, decision timeline, error band, Replay topology, verdict | service-errors, 2026-12-11, ep-b21c7c04ff93e126263f | 43 |
+| HIGH fix: pending request, modal, owner's approval, execution, recovery, verdict, scorecard, incident report | postgres-lock-contention, 2026-12-10, ep-b6e400f4de12718ca725 (that day's UI, before the live panels) | 42 |
+| "Nobody approved: it expired, nothing ran" | postgres-lock-contention, 2026-12-11, ep-a20341db9df3d030824d | 45 |
+| "Right diagnosis; stale telemetry: refused" | postgres-lock-contention, 2026-12-11, ep-450da0357eb2a86ed84f | 46 |
+
+## How it was recorded
+
+`odys ui up` while `odys run` ran, recorded full screen at 1920x1080 by a recorder that follows the action from the page
+itself (world, sparklines and timeline while the fault develops; Brain thoughts when the incident opens; the decision
+timeline as governance acts; the pending request and its modal, opened for display only and closed without a decision).
+After the seal: Replay > World and symptoms (topology with call edges), the completed Live view, and the evaluator's
+verdict. The owner approves or denies from their own browser; nothing in the recording path decides a request.
+
+## On-screen clean-up
+
+Readable at 360 px: each key beat zooms to the active panel and states its recorded values in large type. The username
+is shown as "owner"; the run command as `./odys run <scenario>` (the logging wrapper and the cluster-capacity line are
+not shown); decision, request and incident hashes are faded. The recordings and sealed records are unchanged.
 
 ## Numbers on screen
 
-Every number in a caption, card or title comes from these docs. Numbers inside the footage are the recorded records,
-shown as they were.
-
-| On screen | Video, where | Source |
-|---|---|---|
-| detected in 15 s; root cause svc-000 | reel 3-7 s; walkthrough "Low-risk fix" | docs/LIVE-VALIDATION.md, row 37 (Detection "yes (15 s)") and its note ("Detected in 15 s, with the root cause on svc-000") |
-| recovered in 30 s, credited (service-errors) | walkthrough "Low-risk fix" | docs/LIVE-VALIDATION.md, row 37 ("RECOVERED in 30.0s after restart (CREDITED, credited True)") |
-| detected in 22 s | walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 (Detection "yes (22 s)") |
-| approved 10:01:13Z, request expiring 10:05:53Z (approval window) | reel 19-25 s; walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 note (approval request "expiring 10:05:53Z", owner approval "at 10:01:13Z") |
-| recovered in 30 s, credited (postgres-lock-contention) | reel 30-36 s; walkthrough "High-risk fix" | docs/LIVE-VALIDATION.md, row 40 ("RECOVERED in 30.0s after terminate_db_connections (CREDITED, credited True)") |
-| 10 of 14 scenarios validated live in one cycle (as rendered; the tally across all rows is now 14 of 14, to be shown at the next render) | reel numbers card | docs/LIVE-VALIDATION.md, Cycle summary ("VALID at least once: ... (10 of 14)") |
-| 84 services, the largest live world, fault fixed and credited | reel numbers card; walkthrough "Scale" | docs/SCALE.md, "The largest fault episode" (f03.6, 84 services; the LOW restart SUCCEEDED, recovery 30 s, credited) |
-| detected in 27 s, recovered in 30 s (84 services) | walkthrough "Scale" | docs/SCALE.md, "The largest fault episode" ("Detection in 27 s"; "Recovery took 30 s and was credited") |
-| 2 race conditions found with TLA+ and fixed / closed | reel numbers card; walkthrough "Safety" | docs/FORMAL-VERIFICATION.md, "What the check found about the code" (the STOP/action race and the Factory writer-lock gap, both closed) |
-| 26,913,550 distinct states, no violation | walkthrough "Safety" | docs/FORMAL-VERIFICATION.md, results table, medium (`OdysSafetyMedium.cfg`): 165,349,192 / 26,913,550, "no violation" |
-| 20 mutants TLC must refute | walkthrough "Safety" | docs/FORMAL-VERIFICATION.md ("the three models and all 20 mutants"; mutants.json "the mutants TLC must refute") |
-| two databases (the earlier F04 attempt) | walkthrough "Safety" | docs/LIVE-VALIDATION.md, row 38 note ("This world runs two PostgreSQL pods (ds-001 and ds-004)") |
-| 4 of 7 LLM texts passed grounding; 3 template | walkthrough "Honest evaluation" | docs/LIVE-VALIDATION.md, pre-flight C open problems ("4 of 7 decisions; the other 3 fell back to the template") and row 40 |
-| 92 guard checks, 0 breaching (sealed scorecard) | walkthrough "Honest evaluation" | docs/LIVE-VALIDATION.md, row 40 (Guard events "92 checks, 0 breaching") |
-| section numbers 1-8 | walkthrough title cards | ordinals, not measurements |
-
-The reel's evaluator caption reads "decisions are sealed before it reads the answer", which is what
-[EVALUATION.md](EVALUATION.md) states: the truth is sealed before the fault, and the evaluator reads it only after the
-Brain's decisions are sealed.
+| On screen | Source |
+|---|---|
+| detected in 28 s; LOW restart executed 03:58:16Z; recovered in 30 s, credited (service-errors) | row 43; the episode's SCORECARD.json |
+| HIGH request, blast radius 1 pod, expires in 4:39; approved 15:35:02Z, 80 s after the request; executed (connector journal #220); recovered in 30 s, credited | row 42 and its note; the approvals record |
+| sealed scorecard: valid episode, recovery verified, cleanup clean, 97 guard checks, 0 breaching | row 42 (Guard column); the episode's SCORECARD.md |
+| PARTIAL: cause and action right, not every evidence claim verified | the episode's SEQUENCE-EVALUATION.json (EVIDENCE_FIDELITY_UNVERIFIED) |
+| request expired 04:54:10Z, nothing ran | row 45 |
+| pre-check refused on stale telemetry | row 46 |
+| 14 of 14 scenarios with a valid live run | LIVE-VALIDATION.md tally |
+| 84 services; detected in 27 s, recovered in 30 s, credited | [SCALE.md](SCALE.md), "The largest fault episode" |
+| 26,913,550 distinct states, no violation; 2 race conditions; 20 mutants | [FORMAL-VERIFICATION.md](FORMAL-VERIFICATION.md) |

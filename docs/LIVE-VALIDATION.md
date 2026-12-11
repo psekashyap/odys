@@ -6,7 +6,7 @@ records carry. Records are written by the tools; this page summarises them and n
 row's evidence lives. Approvals of HIGH actions come from the owner (remote session) and are run with
 `./odys approve|deny <hash>` exactly as instructed.
 
-## Tally across all rows (recomputed from the rows, 2026-12-10, through row 42)
+## Tally across all rows (recomputed from the rows, 2026-12-11, through row 46)
 
 **14 of 14 scenarios have at least one VALID live row.** Row numbers restart in the 2026-12-08 rerun; each row below is
 cited with its section.
@@ -14,8 +14,9 @@ cited with its section.
 - **Families (9 of 9):**
   - pod-crash (F01): rerun row 3, pre-flight A row 33.
   - service-latency (F02): cycle row 3, rerun row 4.
-  - service-errors (F03): cycle row 1, rerun row 1, pre-flight B row 37.
-  - postgres-lock-contention (F04): cycle row 18, rerun row 17, pre-flight B row 38, pre-flight C rows 40 and 42.
+  - service-errors (F03): cycle row 1, rerun row 1, pre-flight B row 37, final session row 43.
+  - postgres-lock-contention (F04): cycle row 18, rerun row 17, pre-flight B row 38, pre-flight C rows 40 and 42,
+    final session rows 45 and 46.
   - redis-latency (F05): cycle row 9, rerun row 5.
   - bad-deploy (F06): cycle rows 14, 16, 20, 22; rerun rows 16, 32.
   - kafka-consumer-lag (F07): cycle row 6, rerun row 6.
@@ -753,6 +754,35 @@ perspective.**
 - **Mission Control still shows no credit verdict.** The live operation row stays "pending measurement".
 - **The narrator's LLM text passed the grounding check on 4 of 7 decisions**; the other 3 fell back to the template.
 
+## Final recording session, 2026-12-11 (same host; build a9ac44bd; cluster recreated, same limits)
+
+`./odys setup` on HEAD, then `./odys down` and `./odys up --cpus 12 --memory-gib 40 --max-pods 250`. F03 once, then F04
+unpinned until the owner could approve; every attempt used a new seed. The old `odys-factory` kind cluster was already
+stopped (its containers exited the day before) and was not touched.
+
+| # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 43 | service-errors (F03) | 4652224273050731717 (0 refused) | VALID_EPISODE | yes (28 s) | CORRECT -> IN_TOPK | 31 decisions (ALLOWED 16, NOT_GOVERNED 14, REFUSED 1); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (CREDITED, credited True) | PARTIAL / live CREDITED | PASS | 6/6 streams scored (8664 windows scored, 720 abstained) | LLM 1/7 accepted, 6 template | 93 checks, 0 breaching; min MemAvailable 23.3 GiB; max ingress 0.8 rps |  |
+| 44 | postgres-lock-contention (F04) | 8494591568873928391 (15 refused) | INVALID_EPISODE | n/a | n/a | 9 decisions (ALLOWED 9); executed: none | -, none | n/a | n/a / live n/a | n/a | n/a | none | 36 checks, 2 breaching; min MemAvailable 13.92 GiB; max ingress 1.24 rps | infrastructure (host disk): the guard stopped the episode at 525 s, disk free 11.98 GiB under its 12 GiB floor |
+| 45 | postgres-lock-contention (F04) | 8107940666473375280 (10 refused) | VALID_EPISODE | yes (21 s) | CORRECT -> CORRECT | 32 decisions (ALLOWED 22, PENDING_APPROVAL 8, REFUSED 2); executed: none | HIGH, EXPIRED (REQUEST_TTL) | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | PARTIAL / live NO_EXECUTION | PASS | 6/6 streams scored (7560 windows scored, 600 abstained) | template (2 failure(s) of the strict grounding check: the whole text i) | 100 checks, 0 breaching; min MemAvailable 12.95 GiB; max ingress 0.84 rps |  |
+| 46 | postgres-lock-contention (F04) | 3226869911632813242 (143 refused) | VALID_EPISODE | yes (14 s) | CORRECT -> IN_TOPK | 43 decisions (ALLOWED 43); executed: none | -, none | RECOVERED (by EXPERIMENT_SAFETY_RESTORATION) | PARTIAL / live NO_EXECUTION | PASS | 6/6 streams scored (6048 windows scored, 480 abstained) | LLM 9/11 accepted, 2 template | 103 checks, 0 breaching; min MemAvailable 55.76 GiB; max ingress 1.16 rps |  |
+
+- **Row 43, F03 f03.1 (24 services), VALID.** Detected in 28 s; the LOW restart of svc-000 ran by policy at 03:58:16Z
+  and was credited (recovered in 30 s).
+- **Row 44, F04 f04.16, INVALID (infrastructure: host disk).** The guard stopped the episode 525 s in: free disk was
+  11.98 GiB against its 12 GiB floor (two samples). F03's outputs had used the margin. The Docker build cache (7.7 GB)
+  was cleared before the rerun.
+- **Row 45, F04 f04.27 (22 services), VALID; the HIGH request expired.** Governance opened the request for
+  terminate_db_connections at 04:49:10Z, expiring 04:54:10Z. Nobody decided it; nothing was executed, and the
+  experiment's own restoration ended the fault. The notification of the request reached the owner after it expired.
+- **Row 46, F04 f04.171 (18 services), VALID; no request.** The Brain led with DB_LOCK_CONTENTION at
+  svc-013/datastore:d0:postgres, but its local pre-check refused terminate_db_connections in 13 windows: "the
+  telemetry-health gate failed: DEGRADED: 1 cited metric sample(s) carry a STALE or UNKNOWN scrape freshness". No
+  approval was requested and nothing ran.
+
+The final videos use row 43 for the LOW fix and row 42 (2026-12-10) for the full HIGH chain, each beat labelled with its
+own episode and date; rows 45 and 46 appear as two short safety beats.
+
 ### Post-release list
 
 - **Queue consumers reconnect with backoff.** This is the real fix behind the 120 s settle window (ca85ff0b). Today a
@@ -764,6 +794,12 @@ perspective.**
   but their inference imports NumPy. On an interpreter without NumPy they refuse every window with INFERENCE_ERROR
   (fail closed, never a score) instead of the gate's RUNTIME_PIN_MISMATCH. test_odys_models accepts exactly that case
   outside the model runtime.
+- **`/?view=live` with no episode id opens the running episode** (owner, 2026-12-11). Today it says no live episode is
+  named, so a browser kept on that address cannot follow a new run.
+- **The decision timeline after a request expires** still reads "Approved: not yet, waiting for a person" (row 45). It
+  should say the request expired and nothing ran.
+- **"Verified" shows the end of the live window** in which 5xx stopped; it can read a few seconds before "Executed"
+  (row 43: 03:58:14Z vs 03:58:16Z). Show the execution-relative time instead.
 - **Tests that read lab-only or private data.** test_acceptance (r4 replay), test_compound_recovery (the private
   evaluator doc), test_formula_shadow_gate/scoring and the parity agreement check (model artifacts), and test_fo_case
   (the lab release) skip with the reason when that data is absent. Moving their inputs into fixtures would let them run
