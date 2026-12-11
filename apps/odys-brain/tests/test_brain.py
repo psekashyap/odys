@@ -496,6 +496,7 @@ class TestBlinding(unittest.TestCase):
                 opened.append(os.path.realpath(file))
             return real_open(file, mode, *a, **k)
         import brain as cli
+        first = len(guard.OPENED)       # guard.OPENED is process-wide: judge only what this decide run opened
         with tempfile.TemporaryDirectory() as tmp:
             builtins.open = io.open = spy
             try:
@@ -527,10 +528,10 @@ class TestBlinding(unittest.TestCase):
             self.assertNotIn('EPISODE.json', p)
             self.assertNotIn(os.sep + 'journal' + os.sep, p)
             self.assertNotIn(os.sep + 'evaluator' + os.sep, p)
-        self.assertLessEqual({k for _, k in guard.OPENED}, {'brainview', 'index', 'score', 'authority'})
+        self.assertLessEqual({k for _, k in guard.OPENED[first:]}, {'brainview', 'index', 'score', 'authority'})
         # the one authority read is the projected levels file (committed default here), never evaluator output
         from odys_brain import authority
-        self.assertLessEqual({p for p, k in guard.OPENED if k == 'authority'}, {os.path.realpath(authority.DEFAULT_PATH)})
+        self.assertLessEqual({p for p, k in guard.OPENED[first:] if k == 'authority'}, {os.path.realpath(authority.DEFAULT_PATH)})
 
 
 if __name__ == '__main__':
