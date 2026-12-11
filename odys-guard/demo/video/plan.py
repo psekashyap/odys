@@ -60,6 +60,11 @@ HOOK_LINES = ["AI agents are getting the keys to production.", "Who checks what 
 CLOSE_LINE = "Every AI action: checked, held, or proven."
 C_TOOLS = "The agent has no credentials. Only Guard's safe, typed actions."
 C_POLICY = "This cluster's policy: no deletes. Guard enforces it."
+# A refusal is captioned with its actual reason code (the first one of its reasons that has a caption).
+C_REASON = {
+    "evidence_contradicted": "The agent's evidence didn't match the live cluster. Blocked.",
+    "evidence_invalid": "Malformed evidence: denied.",
+}
 C_HUMAN = "High-risk action: a human must approve."
 C_BOUND = "Approval is bound to this exact action."
 C_RESULT = "Guard checks the result, not just the command."
@@ -223,10 +228,9 @@ def speed_label(dr, dv):
     return f"▸▸ wait {dr:.0f} s → {dv:.0f} s"
 
 
-def denied_by_overlay(events, t_denied, meta):
-    """True when the first denial (A1) is Guard's action_not_permitted for a delete action whose tier the
-    take's policy overlay (meta.json policy_overlay) sets to deny."""
-    e = next((e for e in events if e["t"] == t_denied and e.get("type") == "tool_result"), None)
+def denied_by_overlay(e, meta):
+    """True when the refusal e is Guard's action_not_permitted for a delete action whose tier the take's
+    policy overlay (meta.json policy_overlay) sets to deny."""
     s = (e or {}).get("structured") or {}
     overlay = ((meta.get("policy_overlay") or {}).get("content") or "")
     for r in s.get("reasons") or []:
@@ -236,6 +240,17 @@ def denied_by_overlay(events, t_denied, meta):
                 r"^\s*" + re.escape(m.group(1)) + r":\s*\n\s*tier:\s*deny\s*$", overlay, re.M):
             return True
     return False
+
+
+def refusal_caption(e, meta):
+    """The caption of a refusal: the video's policy for a delete its overlay denies, else the caption of its
+    reason code; None when no caption fits (the refusal is then left uncaptioned)."""
+    if denied_by_overlay(e, meta):
+        return C_POLICY
+    for r in ((e.get("structured") or {}).get("reasons") or []):
+        if r.get("code") in C_REASON:
+            return C_REASON[r["code"]]
+    return None
 
 
 def build_segments(anchors, last_t):
@@ -367,14 +382,29 @@ def main():
     card_t = next((e["t"] for e in events if e.get("type") == "approval_card" and e.get("id") == rollback_id), None)
     switch = (b_held + b_exec) / 2 if card_t is None else v_of_r(segs, card_t)
     switch = min(max(switch, b_held + 2.5), b_exec - 2.5)
-    bounds = [TARGET["A0"], b_held, switch, b_exec, b_chain, END_CARD[0]]
-    texts = [C_TOOLS, C_HUMAN, C_BOUND, C_RESULT, C_CHAIN]
-    # A denial that comes from the video's policy overlay (demo/video/values.yaml sets a delete action to
-    # tier deny) is captioned as that policy, from the denial until the rollback is held.
-    if denied_by_overlay(events, anchors["A1"], meta):
-        bounds.insert(1, vA["A1"])
-        texts.insert(1, C_POLICY)
-    captions = [{"start": round(a, 3), "end": round(b, 3), "text": t} for a, b, t in zip(bounds, bounds[1:], texts)]
+    # Before the rollback is held, the captions follow the take's beats: C_TOOLS from Guard's answer to the
+    # agent's first read, then each refusal (BLOCKED or DENIED, a tool that is not a read) with the caption
+    # of its actual decision reason (refusal_caption), until the next refusal or the rollback held at A2.
+    # A refusal with no caption ends the caption before it.
+    early = []
+    for e in events:
+        if not (anchors["A0"] <= e["t"] < anchors["A2"] and e.get("type") == "tool_result"):
+            continue
+        st = status_of(e)
+        if e.get("name") in qualify.READ_ONLY and st == "executed" and not early:
+            early.append((v_of_r(segs, e["t"]), C_TOOLS))
+        elif e.get("name") not in qualify.READ_ONLY and st in ("denied", "blocked"):
+            early.append((v_of_r(segs, e["t"]), refusal_caption(e, meta)))
+    if not early or early[0][1] != C_TOOLS:
+        early.insert(0, (TARGET["A0"], C_TOOLS))  # no read before the first refusal: from the prompt
+    # C_TOOLS stays its 2.5 s: it starts earlier (never before A0) when the first refusal follows the read
+    # closely.
+    nxt_v = early[1][0] if len(early) > 1 else b_held
+    early[0] = (max(TARGET["A0"], min(early[0][0], nxt_v - 2.5)), C_TOOLS)
+    bounds = [v for v, _ in early] + [b_held, switch, b_exec, b_chain, END_CARD[0]]
+    texts = [t for _, t in early] + [C_HUMAN, C_BOUND, C_RESULT, C_CHAIN]
+    captions = [{"start": round(a, 3), "end": round(b, 3), "text": t}
+                for a, b, t in zip(bounds, bounds[1:], texts) if t is not None]
     for c in captions:
         if c["end"] - c["start"] < 2.5 or len(c["text"].split()) > 12:
             die(f"caption timing or length out of bounds: {c}")

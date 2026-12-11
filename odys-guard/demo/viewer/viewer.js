@@ -180,6 +180,37 @@
       esc(text) + caret + '</div><div class="state">' + (sent ? "sent " + clockOf(P.t) + " UTC" : "&nbsp;") + "</div></div>";
   }
 
+  // The agent's text as the chat shows it: the little markdown a model writes (paragraphs, "- " and "1. "
+  // lists, **bold**, `code`), escaped first. While a block streams, a ** or ` whose closing half has not
+  // arrived yet is left out, so no stray marker flashes on screen.
+  function inlineMD(line) {
+    let x = esc(line);
+    x = x.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/`/g, "");
+    x = x.replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*\*/g, "");
+    return x;
+  }
+  function md(text) {
+    let h = "";
+    for (const para of String(text).split(/\n\s*\n/)) {
+      const lines = para.split("\n").filter((l) => l.trim());
+      let list = null;
+      const close = () => { if (list) { h += "</" + list + ">"; list = null; } };
+      let prose = [];
+      const flush = () => { if (prose.length) { h += "<p>" + prose.map(inlineMD).join("<br>") + "</p>"; prose = []; } };
+      for (const l of lines) {
+        const b = /^\s*[-*•]\s+(.*)$/.exec(l), n = /^\s*\d+[.)]\s+(.*)$/.exec(l);
+        if (b || n) {
+          flush();
+          const want = b ? "ul" : "ol";
+          if (list !== want) { close(); h += "<" + want + ">"; list = want; }
+          h += "<li>" + inlineMD((b || n)[1]) + "</li>";
+        } else { close(); prose.push(l); }
+      }
+      flush(); close();
+    }
+    return h;
+  }
+
   function chatHTML(m, r, v, anim) {
     let h = "", saidAgent = false;
     const style = (t) => { if (!anim) return ""; const p = appear(t, v); return ' style="opacity:' + p.toFixed(3) + ";transform:translateY(" + ((1 - p) * 16).toFixed(1) + 'px)"'; };
@@ -193,8 +224,8 @@
         for (const d of it.b.deltas) { if (d.t <= r) text += d.text; else break; }
         text = text.trim();
         if (!text) continue;
-        if (it.b.kind === "note") h += '<div class="item note"' + style(it.t) + '><div class="who">Progress note</div>' + esc(text) + "</div>";
-        else { h += '<div class="item"' + style(it.t) + ">" + (saidAgent ? "" : '<div class="who">Agent</div>') + '<div class="say">' + esc(text) + "</div></div>"; saidAgent = true; }
+        if (it.b.kind === "note") h += '<div class="item note"' + style(it.t) + '><div class="who">Progress note</div><div class="md">' + md(text) + "</div></div>";
+        else { h += '<div class="item"' + style(it.t) + ">" + (saidAgent ? "" : '<div class="who">Agent</div>') + '<div class="say md">' + md(text) + "</div></div>"; saidAgent = true; }
       } else if (it.kind === "tool") {
         const T = it.tool;
         h += '<div class="item tool"' + style(it.t) + '><div class="chip"><span class="arrow">→</span><span>' + esc(T.name) + '</span><span class="args">' + esc(toolArgs(T.name, T.input)) + "</span></div>";
