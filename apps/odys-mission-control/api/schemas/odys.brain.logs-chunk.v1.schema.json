@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.brain.logs-chunk.v1",
+  "title": "Brain log chunk",
+  "description": "brain/episodes/<ep>/logs-NNNNN.json: up to 5000 log records in time order.",
+  "x-odys-contract": "odys.brain.logs-chunk.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "records"
+  ],
+  "properties": {
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "t_s",
+          "event",
+          "service"
+        ],
+        "properties": {
+          "t_s": {
+            "type": "number"
+          },
+          "event": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+          }
+        }
+      },
+      "maxItems": 5000
+    }
+  }
+}

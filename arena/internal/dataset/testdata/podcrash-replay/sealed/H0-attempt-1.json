@@ -1,0 +1,78 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "d8lv3-77a8dc26b5a3",
+  "catalogue_id": "S-HEALTHY",
+  "catalogue_version": 2,
+  "scenario_shape": "E1",
+  "scenario_version": 4,
+  "scenario_digest": "sha256:d3967be65e83b11f463d2c049fcf4d570f73b1185ae2931b1fc0f67399b63d83",
+  "episode_seed": 91000001,
+  "window_start": "2026-10-13T08:05:32.130528792Z",
+  "window_end": "2026-10-13T08:17:32.130528792Z",
+  "provenance": {
+    "source_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "source_modified": false,
+    "gate_sha256": "7fa79e2b9df5e00f6cd64adeb6ce0aa98c83982d9938f5ea839f649dba1ef5cf",
+    "go_version": "go1.22.12",
+    "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+    "runtime_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "world_seed": 91000001,
+    "world_profile": "kind-local",
+    "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "config_sha256": "868a7c90a78b369c40c54d46e14f792e704ee0c30841f190ee57c8fc660c2dd4"
+  },
+  "brainview_sha256": "8b9b4d4b7eb9d89324e997b7bc282afa74103a06490028d59ad415c696d6ebb7",
+  "truth_seal": "sha256:aa81a0ab21b8b3f7d88914c7d7e46eeaec2305351149d356f8da5bbd41eb8ace",
+  "archive_sha256": "b3ce3ec27338a9fe28144dd2b274135f443121d461fbc297b115ef560bbccd0c",
+  "archive_complete": true,
+  "episode_state": "ARCHIVED",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-10-13T08:02:55.353657909Z",
+    "episode_end": "2026-10-13T08:07:32.130528792Z",
+    "episode_duration_ns": 276776870883,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-10-13T08:02:55.353657909Z",
+      "end": "2026-10-13T08:04:55.353835958Z",
+      "duration_ns": 120000178049,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-10-13T08:05:32.130528792Z",
+      "end": "2026-10-13T08:07:32.130528792Z",
+      "duration_ns": 120000000000,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "MINIMUM_EVIDENCE_AND_STABLE",
+      "samples": 0,
+      "consecutive": 0
+    }
+  },
+  "decision": {
+    "disposition": "TRAINABLE",
+    "reasons": [],
+    "recovery_class": "NONE"
+  },
+  "diagnostics": [
+    "traffic_throttled\tplanned_rps=10\teffective_rps=1\tlimited_by=queue-004\treason=episode traffic bounded by serialized async consumer continuation capacity"
+  ]
+}

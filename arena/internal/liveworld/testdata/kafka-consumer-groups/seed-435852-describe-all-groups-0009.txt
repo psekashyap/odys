@@ -1,0 +1,66 @@
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-001         queue-028       0          321             321             0               kgo-cfda4b17-5225-4a18-99a2-581a69f137e6 /10.244.2.186   kgo
+svc-001         queue-024       0          64              64              0               kgo-cbc58f65-76d7-42e4-8dce-565e96bce44f /10.244.2.186   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-002         queue-007       0          58              58              0               kgo-03675c71-d3b8-4f91-9252-df3a0d9d4501 /10.244.2.187   kgo
+svc-002         queue-022       0          64              64              0               kgo-7bed0594-67ee-4268-8a1a-f9bc8d59e08a /10.244.2.187   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-005         queue-030       0          322             322             0               kgo-06de8eaf-732b-44ba-a433-f648a14c0f3c /10.244.1.170   kgo
+svc-005         queue-034       0          454             454             0               kgo-6b8423bd-482a-471e-91bd-1f2ee39cc60a /10.244.1.170   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-007         queue-036       0          455             455             0               kgo-83b1c51d-d566-46fa-9af8-758eeea7e80d /10.244.2.190   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-011         queue-014       0          5               5               0               kgo-d2c3e6bd-4c62-4ae1-b009-086c3e1ac509 /10.244.1.174   kgo
+svc-011         queue-016       0          64              64              0               kgo-40e35214-100c-4dd2-a504-dbe18cd38d07 /10.244.1.174   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-012         queue-025       0          127             127             0               kgo-ea77ff3f-876a-476d-913f-45a8b5e8bb30 /10.244.2.191   kgo
+svc-012         queue-018       0          64              64              0               kgo-e61f9999-5303-4eb4-90db-3ff09258f6e0 /10.244.2.191   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-015         queue-033       0          454             454             0               kgo-e3debc58-9f4c-4a0f-9c17-d4381a27039b /10.244.2.194   kgo
+svc-015         queue-010       0          4               4               0               kgo-96dc448b-8590-478b-b2ac-c2fef74639f6 /10.244.2.194   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-016         queue-021       0          64              64              0               kgo-57f68886-f205-423d-980d-dd4b97cd934b /10.244.2.195   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-017         queue-012       0          4               4               0               kgo-d99b7f80-4a9f-4acc-9240-ae9cffb013cf /10.244.1.175   kgo
+svc-017         queue-009       0          58              58              0               kgo-27fb3d99-6493-495c-a636-fd9c5d73cdd3 /10.244.1.175   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-020         queue-020       0          64              64              0               kgo-991bd7a3-af17-4266-86f2-50b6bd773583 /10.244.1.178   kgo
+svc-020         queue-008       0          58              58              0               kgo-de5415aa-a9be-46fb-9be0-58623e86a024 /10.244.1.178   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-021         queue-038       0          647             647             0               kgo-3f910c1c-6343-445b-beca-949a9c0d198a /10.244.2.196   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-022         queue-005       0          58              58              0               kgo-08461a1a-bacf-4ca8-9d51-4ed202bc08b8 /10.244.2.197   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-023         queue-023       0          64              64              0               kgo-d6a46fcc-e1ec-4698-b623-a9f683e80a34 /10.244.1.179   kgo
+svc-023         queue-004       0          58              58              0               kgo-4cd5c31b-3a71-44ec-859d-823b87aff888 /10.244.1.179   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-024         queue-013       0          5               5               0               kgo-5d5e1c3e-d226-4279-a03b-4c3f8e3f8c47 /10.244.2.198   kgo
+svc-024         queue-017       0          64              64              0               kgo-b7700866-f63d-421f-ba1c-58686b6b948d /10.244.2.198   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-029         queue-019       0          64              64              0               kgo-52a2cb23-4357-45d0-a5a5-ed84268a5011 /10.244.2.201   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-030         queue-026       0          320             320             0               kgo-6bf0b78a-c56e-4156-bc9c-a1828db483c5 /10.244.1.182   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-031         queue-015       0          64              64              0               kgo-52caf494-f0a1-4494-9d9c-420feb6300d5 /10.244.1.183   kgo
+svc-031         queue-006       0          58              58              0               kgo-57d968dd-869a-4a1d-adb4-9730d95bdd0a /10.244.1.183   kgo
+svc-031         queue-011       0          4               4               0               kgo-2209204f-0aef-47e9-a8ee-8aae47d29caa /10.244.1.183   kgo
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                              HOST            CLIENT-ID
+svc-033         queue-002       0          57              57              0               kgo-f4b48e39-914b-4e1e-9d5e-9a13abb2c21a /10.244.1.184   kgo

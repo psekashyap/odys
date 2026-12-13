@@ -1,0 +1,1451 @@
+{
+ "fixture_id": "large",
+ "profile": {
+  "baseline": {
+   "min_duration_s": 300,
+   "min_requests": 500,
+   "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+  },
+  "contracts": {
+   "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+   "evidence_schema": "odys.factory.v2.episode.v1",
+   "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+  },
+  "dependencies": {
+   "edges": [],
+   "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
+   "source": "declared"
+  },
+  "description": "Day-9 arena worldgen regime large_dense expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no large_dense-specific code path.",
+  "durations": {
+   "baseline_s": 300,
+   "fault_s": 240,
+   "observation_s": 240,
+   "recovery_timeout_s": 600
+  },
+  "profile_id": "large-dense",
+  "recovery": {
+   "fallback": "fault_removal_only",
+   "recovered_when": "baseline band for 3 consecutive scrapes",
+   "strategy": "factory_remediation"
+  },
+  "resource_envelope": {
+   "cpu_cores": 31.9125,
+   "envelope_source": "MEASURED_OFFLINE requests only: cpu/memory = p95 of 96 X32 materialized worlds, pods = max; usage NO_EVIDENCE (no live large_dense world); fault_amplification 1.5 ESTIMATE (NO_EVIDENCE for large_dense). See envelope_evidence.",
+   "fault_amplification": 1.5,
+   "memory_bytes": 46103789568,
+   "pods": 277,
+   "prior": {
+    "cpu_cores": 25.0,
+    "fault_amplification": 1.5,
+    "memory_bytes": 21206401024,
+    "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+   },
+   "safety_margin": 0.25
+  },
+  "scheduling": {
+   "max_concurrent_worlds": 1,
+   "node_selector": {},
+   "spread": "any",
+   "tolerations": []
+  },
+  "schema": "odys.factory.v2.world-profile.v1",
+  "telemetry": {
+   "max_ingestion_lag_s": 30,
+   "metrics": [
+    "http_requests_total",
+    "http_request_duration_seconds_bucket",
+    "up"
+   ],
+   "optional": [
+    "logs",
+    "kube_events"
+   ],
+   "required": [
+    "metrics",
+    "kube_state",
+    "traces"
+   ],
+   "scrape_interval_s": 5
+  },
+  "topology": {
+   "async_components": [
+    "queue.kafka",
+    "cache.redis",
+    "objectstore.s3"
+   ],
+   "async_ratio": 0.35,
+   "bounded_sync_depth": 6,
+   "class": "dense",
+   "components_max": 3,
+   "components_min": 2,
+   "fanout_s": 1.3,
+   "generator": {
+    "kind": "arena-worldgen",
+    "regime": "large_dense"
+   },
+   "services_max": 200,
+   "services_min": 120,
+   "shared_datastore_ratio": 0.45
+  },
+  "traffic": {
+   "baseline_utilization": 0.6,
+   "entry_rps_max": null,
+   "entry_rps_min": 0.5,
+   "model": "open_loop_poisson",
+   "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+  },
+  "version": 2,
+  "workloads": {
+   "entry": {
+    "role": "front_door"
+   },
+   "namespace_selector": {
+    "name_regex": "^arena-(d6|ep)-"
+   },
+   "workload_selector": {
+    "labels": {}
+   }
+  }
+ },
+ "provenance": "SYNTHETIC test fixture (C0, Family Lead): not measured, never evidence; the world/measurement shape is provisional until the lead's iface I1 (world-profile.v2 + world-measurement.v1) lands, then it is converted",
+ "schema": "odys.factory.v2.tests.family-fixture-world.v1",
+ "world": {
+  "datastores": [
+   {
+    "kind": "redis",
+    "name": "ds-redis-0",
+    "ops_per_request": 1.0,
+    "users": [
+     "svc-004",
+     "svc-011"
+    ]
+   },
+   {
+    "kind": "postgres",
+    "lock_timeout_ms": 500,
+    "name": "ds-pg-0",
+    "ops_per_request": 2.0,
+    "users": [
+     "svc-002",
+     "svc-017"
+    ]
+   },
+   {
+    "kind": "postgres",
+    "lock_timeout_ms": 500,
+    "name": "ds-pg-1",
+    "ops_per_request": 2.0,
+    "users": [
+     "svc-023"
+    ]
+   },
+   {
+    "kind": "minio",
+    "name": "ds-minio-0",
+    "ops_per_request": 1.0,
+    "users": [
+     "svc-008",
+     "svc-030"
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "callee": "svc-001",
+    "caller": "svc-000",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-002",
+    "caller": "svc-000",
+    "kind": "sync",
+    "ops_per_request": 0.333333,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-003",
+    "caller": "svc-000",
+    "kind": "sync",
+    "ops_per_request": 0.25,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-004",
+    "caller": "svc-000",
+    "kind": "sync",
+    "ops_per_request": 0.2,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-004",
+    "caller": "svc-001",
+    "kind": "sync",
+    "ops_per_request": 0.4,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-005",
+    "caller": "svc-000",
+    "kind": "sync",
+    "ops_per_request": 0.166667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-005",
+    "caller": "svc-001",
+    "kind": "sync",
+    "ops_per_request": 0.333333,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-006",
+    "caller": "svc-001",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-007",
+    "caller": "svc-002",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-008",
+    "caller": "svc-002",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-008",
+    "caller": "svc-003",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-009",
+    "caller": "svc-002",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-009",
+    "caller": "svc-004",
+    "kind": "sync",
+    "ops_per_request": 1.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-010",
+    "caller": "svc-003",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-010",
+    "caller": "svc-005",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-011",
+    "caller": "svc-003",
+    "kind": "sync",
+    "ops_per_request": 0.8,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-011",
+    "caller": "svc-006",
+    "kind": "sync",
+    "ops_per_request": 1.399417,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-012",
+    "caller": "svc-003",
+    "kind": "sync",
+    "ops_per_request": 0.666667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-012",
+    "caller": "svc-007",
+    "kind": "sync",
+    "ops_per_request": 0.166667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-013",
+    "caller": "svc-004",
+    "kind": "sync",
+    "ops_per_request": 0.714583,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-013",
+    "caller": "svc-008",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-014",
+    "caller": "svc-004",
+    "kind": "sync",
+    "ops_per_request": 5.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-014",
+    "caller": "svc-009",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-015",
+    "caller": "svc-004",
+    "kind": "sync",
+    "ops_per_request": 2.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-015",
+    "caller": "svc-010",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-016",
+    "caller": "svc-005",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-016",
+    "caller": "svc-011",
+    "kind": "sync",
+    "ops_per_request": 1.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-017",
+    "caller": "svc-005",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-017",
+    "caller": "svc-012",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-018",
+    "caller": "svc-005",
+    "kind": "sync",
+    "ops_per_request": 1.2,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-018",
+    "caller": "svc-013",
+    "kind": "sync",
+    "ops_per_request": 1.399417,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-019",
+    "caller": "svc-006",
+    "kind": "sync",
+    "ops_per_request": 1.166181,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-019",
+    "caller": "svc-014",
+    "kind": "sync",
+    "ops_per_request": 0.166667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-020",
+    "caller": "svc-006",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-020",
+    "caller": "svc-015",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-021",
+    "caller": "svc-006",
+    "kind": "sync",
+    "ops_per_request": 6.997085,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-021",
+    "caller": "svc-016",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-022",
+    "caller": "svc-007",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-022",
+    "caller": "svc-017",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-023",
+    "caller": "svc-007",
+    "kind": "sync",
+    "ops_per_request": 0.333333,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-023",
+    "caller": "svc-018",
+    "kind": "sync",
+    "ops_per_request": 1.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-024",
+    "caller": "svc-007",
+    "kind": "sync",
+    "ops_per_request": 0.25,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-024",
+    "caller": "svc-019",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-025",
+    "caller": "svc-008",
+    "kind": "sync",
+    "ops_per_request": 0.4,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-025",
+    "caller": "svc-020",
+    "kind": "sync",
+    "ops_per_request": 1.399417,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-026",
+    "caller": "svc-008",
+    "kind": "sync",
+    "ops_per_request": 0.333333,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-026",
+    "caller": "svc-021",
+    "kind": "sync",
+    "ops_per_request": 0.166667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-027",
+    "caller": "svc-008",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-027",
+    "caller": "svc-022",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-028",
+    "caller": "svc-009",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-028",
+    "caller": "svc-023",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-029",
+    "caller": "svc-009",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-029",
+    "caller": "svc-024",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-030",
+    "caller": "svc-009",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-030",
+    "caller": "svc-025",
+    "kind": "sync",
+    "ops_per_request": 1.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-031",
+    "caller": "svc-010",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-031",
+    "caller": "svc-026",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-032",
+    "caller": "svc-010",
+    "kind": "sync",
+    "ops_per_request": 0.8,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-032",
+    "caller": "svc-027",
+    "kind": "sync",
+    "ops_per_request": 1.399417,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-033",
+    "caller": "svc-010",
+    "kind": "sync",
+    "ops_per_request": 0.666667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-033",
+    "caller": "svc-028",
+    "kind": "sync",
+    "ops_per_request": 0.166667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-034",
+    "caller": "svc-011",
+    "kind": "sync",
+    "ops_per_request": 0.714583,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-034",
+    "caller": "svc-029",
+    "kind": "sync",
+    "ops_per_request": 0.285833,
+    "retries": 0,
+    "rps": 0.343,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-035",
+    "caller": "svc-011",
+    "kind": "sync",
+    "ops_per_request": 5.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-035",
+    "caller": "svc-030",
+    "kind": "sync",
+    "ops_per_request": 3.0,
+    "retries": 0,
+    "rps": 2.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-036",
+    "caller": "svc-011",
+    "kind": "sync",
+    "ops_per_request": 2.5,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-036",
+    "caller": "svc-031",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-037",
+    "caller": "svc-012",
+    "kind": "sync",
+    "ops_per_request": 2.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-037",
+    "caller": "svc-032",
+    "kind": "sync",
+    "ops_per_request": 1.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-038",
+    "caller": "svc-012",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-038",
+    "caller": "svc-033",
+    "kind": "sync",
+    "ops_per_request": 1.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-039",
+    "caller": "svc-012",
+    "kind": "sync",
+    "ops_per_request": 1.2,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "svc-039",
+    "caller": "svc-034",
+    "kind": "sync",
+    "ops_per_request": 1.399417,
+    "retries": 0,
+    "rps": 0.48,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-redis-0",
+    "caller": "svc-004",
+    "kind": "sync",
+    "ops_per_request": 0.833333,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-redis-0",
+    "caller": "svc-011",
+    "kind": "sync",
+    "ops_per_request": 0.833333,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-pg-0",
+    "caller": "svc-002",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-pg-0",
+    "caller": "svc-017",
+    "kind": "sync",
+    "ops_per_request": 0.666667,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-pg-1",
+    "caller": "svc-023",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-minio-0",
+    "caller": "svc-008",
+    "kind": "sync",
+    "ops_per_request": 0.333333,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "ds-minio-0",
+    "caller": "svc-030",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 1000
+   },
+   {
+    "callee": "kafka-0",
+    "caller": "svc-005",
+    "kind": "async",
+    "rps": 0.8
+   },
+   {
+    "callee": "kafka-0",
+    "caller": "svc-026",
+    "kind": "async",
+    "rps": 0.8
+   },
+   {
+    "callee": "kafka-0",
+    "caller": "svc-012",
+    "kind": "async",
+    "rps": 0.3
+   },
+   {
+    "callee": "kafka-0",
+    "caller": "svc-033",
+    "kind": "async",
+    "rps": 0.3
+   },
+   {
+    "callee": "rabbit-0",
+    "caller": "svc-009",
+    "kind": "async",
+    "rps": 0.5
+   },
+   {
+    "callee": "rabbit-0",
+    "caller": "svc-036",
+    "kind": "async",
+    "rps": 0.5
+   }
+  ],
+  "queues": [
+   {
+    "arrival_rps": 0.8,
+    "broker": "kafka-0",
+    "consumer": "svc-026",
+    "consumer_concurrency": {
+     "provenance": "DECLARED",
+     "source": "arena/internal/queue/kafka.go: Kafka consumer concurrency is exactly 1 (Day4B)",
+     "value": 1
+    },
+    "consumer_rps": 2.5,
+    "name": "events",
+    "producer": "svc-005",
+    "provider": "kafka"
+   },
+   {
+    "arrival_rps": 0.3,
+    "broker": "kafka-0",
+    "consumer": "svc-033",
+    "consumer_concurrency": {
+     "provenance": "DECLARED",
+     "source": "arena/internal/queue/kafka.go: Kafka consumer concurrency is exactly 1 (Day4B)",
+     "value": 1
+    },
+    "consumer_rps": 1.5,
+    "name": "audit",
+    "producer": "svc-012",
+    "provider": "kafka"
+   },
+   {
+    "arrival_rps": 0.5,
+    "broker": "rabbit-0",
+    "consumer": "svc-036",
+    "consumer_concurrency": {
+     "provenance": "DECLARED",
+     "source": "arena worldgen RabbitMQ consumer: prefetch / concurrency 1 (fixture declaration)",
+     "value": 1
+    },
+    "consumer_rps": 1.2,
+    "name": "jobs",
+    "producer": "svc-009",
+    "provider": "rabbitmq"
+   }
+  ],
+  "regime": "large_dense",
+  "services": [
+   {
+    "median_latency_s": 0.04,
+    "name": "svc-000",
+    "replicas": 2,
+    "role": "front_door",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-001",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-002",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-003",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-004",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-005",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-006",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.343,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-007",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-008",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-009",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-010",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-011",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-012",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-013",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.343,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-014",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-015",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-016",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-017",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-018",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-019",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-020",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.343,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-021",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-022",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-023",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-024",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-025",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-026",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-027",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.343,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-028",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-029",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-030",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-031",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-032",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-033",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-034",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.343,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.008,
+    "name": "svc-035",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 2.4,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.01,
+    "name": "svc-036",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 1.2,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.012,
+    "name": "svc-037",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-038",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.6,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.016,
+    "name": "svc-039",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.48,
+    "runtime_control": true,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "ds-redis-0",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 1.2,
+    "technology": [
+     "cache.redis"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "ds-pg-0",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 1.2,
+    "technology": [
+     "db.postgres"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "ds-pg-1",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 1.2,
+    "technology": [
+     "db.postgres"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "ds-minio-0",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 1.2,
+    "technology": [
+     "object.minio"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "kafka-0",
+    "replicas": 1,
+    "role": "broker",
+    "rps": 1.0,
+    "technology": [
+     "queue.kafka"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.003,
+    "name": "rabbit-0",
+    "replicas": 1,
+    "role": "broker",
+    "rps": 0.8,
+    "technology": [
+     "queue.rabbitmq"
+    ],
+    "workload_kind": "statefulset"
+   }
+  ],
+  "telemetry": {
+   "observed_gaps_s": [
+    15,
+    15,
+    15,
+    45
+   ],
+   "scrape_interval_s": 15,
+   "signals": [
+    "metrics",
+    "traces",
+    "kube_state",
+    "kube_events",
+    "logs"
+   ]
+  },
+  "topology_class": "dense",
+  "traffic": {
+   "front_door_milli_rps": 2400,
+   "ingress_ceiling_milli_rps": 3000,
+   "internal_ceiling_milli_rps": 300000,
+   "targeted_load_milli_rps": {
+    "svc-017": 400
+   }
+  }
+ },
+ "world_sha256": "0463b59745edd39266a405cea782a8766936c8823888412351235e8f037165be"
+}

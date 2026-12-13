@@ -1,0 +1,17 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D8LV3-BSD-H0-A1",
+  "namespace": "arena-d8lv3-3d54cbe6b47d",
+  "outcome": "ABORTED",
+  "breaches": {
+    "trace_capacity": {
+      "received": 334981,
+      "dropped": 0,
+      "rejected": 0,
+      "retained": 334981
+    }
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "0fbfa27ccf9d06d9976d1f516d24e3c1ea7e8ef93ba7a57ee53e6b4fb72f9715"
+}

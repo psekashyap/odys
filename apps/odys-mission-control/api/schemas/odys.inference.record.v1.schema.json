@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.inference.record.v1",
+  "title": "Inference record",
+  "description": "One model inference over Brain-safe input, referenced by BrainView hash and JSON pointers.",
+  "x-odys-contract": "odys.inference.record.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "inference_id",
+    "model_id",
+    "episode_id",
+    "window_rel",
+    "input_ref",
+    "score",
+    "threshold",
+    "produced_at_rel"
+  ],
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "episode_id": {
+      "type": "string",
+      "pattern": "^ep-[0-9a-f]{20}$"
+    },
+    "window_rel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_s",
+        "to_s"
+      ],
+      "properties": {
+        "from_s": {
+          "type": "number"
+        },
+        "to_s": {
+          "type": "number"
+        }
+      }
+    },
+    "input_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brainview_sha256",
+        "json_pointers"
+      ],
+      "properties": {
+        "brainview_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "json_pointers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "score": {
+      "type": "number"
+    },
+    "threshold": {
+      "type": "number"
+    },
+    "produced_at_rel": {
+      "type": "number"
+    }
+  }
+}

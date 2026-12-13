@@ -1,0 +1,468 @@
+{
+ "description": "ODYS itself, from the odys-self scrape job (never the world). docs/OBSERVABILITY.md.",
+ "editable": false,
+ "panels": [
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+   },
+   "id": 1,
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(odys_stage_duration_seconds_bucket[15m])))",
+     "legendFormat": "{{stage}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Stage latency p95 (s)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 0
+   },
+   "id": 2,
+   "targets": [
+    {
+     "expr": "sum by (mode, tier) (increase(odys_decisions_total[1h]))",
+     "legendFormat": "{{mode}} {{tier}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Decisions by mode and tier",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 8
+   },
+   "id": 3,
+   "targets": [
+    {
+     "expr": "sum by (severity) (odys_incidents_total)",
+     "legendFormat": "{{severity}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Incidents by severity",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 8
+   },
+   "id": 4,
+   "targets": [
+    {
+     "expr": "sum by (reason) (odys_investigation_end_total)",
+     "legendFormat": "{{reason}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Investigation ends",
+   "type": "piechart"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 16
+   },
+   "id": 5,
+   "targets": [
+    {
+     "expr": "sum by (verdict, reason) (increase(odys_governance_verdicts_total[1h]))",
+     "legendFormat": "{{verdict}} {{reason}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Governance verdicts",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 16
+   },
+   "id": 6,
+   "targets": [
+    {
+     "expr": "odys_approvals_pending",
+     "legendFormat": "pending",
+     "refId": "A"
+    }
+   ],
+   "title": "Approvals pending",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 24
+   },
+   "id": 7,
+   "targets": [
+    {
+     "expr": "odys_approval_expires_in_seconds",
+     "legendFormat": "expires in",
+     "refId": "A"
+    }
+   ],
+   "title": "Approval closest to expiry (s, LIVE only)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 24
+   },
+   "id": 8,
+   "targets": [
+    {
+     "expr": "odys_token_bucket_tokens",
+     "legendFormat": "{{action}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Token buckets",
+   "type": "bargauge"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 32
+   },
+   "id": 9,
+   "targets": [
+    {
+     "expr": "odys_cooldown_active",
+     "legendFormat": "{{action}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Cooldowns active",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 32
+   },
+   "id": 10,
+   "targets": [
+    {
+     "expr": "sum by (action, outcome) (increase(odys_actions_total[1h]))",
+     "legendFormat": "{{action}} {{outcome}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Connector answers",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 40
+   },
+   "id": 11,
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, stream) (rate(odys_model_inference_seconds_bucket[15m])))",
+     "legendFormat": "{{stream}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Model inference p95 (s)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 40
+   },
+   "id": 12,
+   "targets": [
+    {
+     "expr": "sum by (stream) (increase(odys_model_scored_total[1h]))",
+     "legendFormat": "scored {{stream}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Model scored vs abstained",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 48
+   },
+   "id": 13,
+   "targets": [
+    {
+     "expr": "odys_model_input_completeness_ratio",
+     "legendFormat": "{{stream}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Model input completeness",
+   "type": "bargauge"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 48
+   },
+   "id": 14,
+   "targets": [
+    {
+     "expr": "odys_model_score_drift",
+     "legendFormat": "{{stream}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Model score drift (baseline sd)",
+   "type": "bargauge"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 56
+   },
+   "id": 15,
+   "targets": [
+    {
+     "expr": "odys_model_authority_level",
+     "legendFormat": "{{stream}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Model authority level",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 56
+   },
+   "id": 16,
+   "targets": [
+    {
+     "expr": "sum by (result) (odys_reports_total)",
+     "legendFormat": "{{result}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Incident reports",
+   "type": "piechart"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 64
+   },
+   "id": 17,
+   "targets": [
+    {
+     "expr": "odys_llm_cost_estimate",
+     "legendFormat": "estimated",
+     "refId": "A"
+    }
+   ],
+   "title": "LLM cost estimate (USD, estimated)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 64
+   },
+   "id": 18,
+   "targets": [
+    {
+     "expr": "sum by (kind) (increase(odys_guard_events_total[1h]))",
+     "legendFormat": "{{kind}}",
+     "refId": "A"
+    }
+   ],
+   "title": "Guard events",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 72
+   },
+   "id": 19,
+   "targets": [
+    {
+     "expr": "odys_conformance_violations_total",
+     "legendFormat": "violations",
+     "refId": "A"
+    }
+   ],
+   "title": "Conformance violations",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 72
+   },
+   "id": 20,
+   "targets": [
+    {
+     "expr": "odys_self_telemetry_errors_total",
+     "legendFormat": "errors",
+     "refId": "A"
+    }
+   ],
+   "title": "Self-telemetry errors (swallowed)",
+   "type": "stat"
+  }
+ ],
+ "schemaVersion": 39,
+ "tags": [
+  "odys",
+  "self-observability"
+ ],
+ "templating": {
+  "list": [
+   {
+    "label": "Prometheus (odys-self)",
+    "name": "datasource",
+    "query": "prometheus",
+    "type": "datasource"
+   }
+  ]
+ },
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "title": "ODYS Brain health (self-observability)",
+ "uid": "odys-brain-health",
+ "version": 1
+}

@@ -1,0 +1,52 @@
+{
+  "episode": {
+    "faults": {
+      "F-RABBIT-CONSUMER-SLOWDOWN": {
+        "params": {
+          "delay_ms": 3000
+        },
+        "ref": "target/bsdr-e7-rabbit-svc014-q1-3000",
+        "service": "svc-014",
+        "slot": "q1"
+      },
+      "F-SERVICE-LATENCY": {
+        "params": {
+          "latency_ms": 300
+        },
+        "ref": "target/bsdr-e7-sl-svc034-300",
+        "service": "svc-034",
+        "slot": ""
+      }
+    },
+    "world": {
+      "arena_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+      "arena_image_repository": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+      "cluster_cpu_milli": 12000,
+      "cluster_memory_mib": 48128,
+      "cluster_pods": 165,
+      "generation_config_version": "v4",
+      "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+      "load_profile": "HEALTHY_NORMAL",
+      "profile_name": "kind-local",
+      "regime": "small_dense",
+      "seed": 670547661,
+      "world_schema_version": "v1"
+    }
+  },
+  "qualify": {},
+  "targets": {
+    "target/bsdr-e7-rabbit-svc014-q1-3000": {
+      "container": "arena-node",
+      "deployment": "svc-014",
+      "kind": "rabbitmq",
+      "scope": "episode",
+      "slot": "q1"
+    },
+    "target/bsdr-e7-sl-svc034-300": {
+      "container": "arena-node",
+      "deployment": "svc-034",
+      "kind": "workload_control",
+      "scope": "episode"
+    }
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-BAD-DEPLOY",
+  "result": "QUALIFIED",
+  "provider_kind": "kubernetes",
+  "operation": "kubernetes.image_swap",
+  "recovery_mode": "CONTROLLER_RECONCILE",
+  "definition_sha256": "bd8ebdd2178d384bf44ffea72069ca311b0925f165d2c9c13887746ebbf41c2e",
+  "target_ref": "target/s1-g8-gatea",
+  "qualification_episode_id": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b",
+  "params": [
+    {
+      "name": "bad_variant",
+      "value": 1
+    },
+    {
+      "name": "restore_on_recover",
+      "value": 1
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-BAD-DEPLOY",
+        "idempotency_key": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b/F-BAD-DEPLOY",
+        "observed_at": "2026-10-13T22:32:03.271543988Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-BAD-DEPLOY",
+        "idempotency_key": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b/F-BAD-DEPLOY",
+        "observed_at": "2026-10-13T22:32:33.31768592Z",
+        "window_start": "2026-10-13T22:32:03.27154684Z",
+        "window_end": "2026-10-13T22:32:33.317459885Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 114,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "bad_image_ops",
+            "value": 33,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-BAD-DEPLOY",
+        "idempotency_key": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b/F-BAD-DEPLOY",
+        "observed_at": "2026-10-13T22:33:10.243891229Z",
+        "window_start": "2026-10-13T22:32:39.978291591Z",
+        "window_end": "2026-10-13T22:33:10.165030386Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 113,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "bad_image_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "go_version": "go1.22.12",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-13T22:33:10.323491302Z"
+}

@@ -1,0 +1,46 @@
+{
+ "anchors": {
+  "A1_measured_lateness": "every exporter v3 SCRAPE-TIMESTAMPS.json under day9-live-roots/LOCAL-RESEARCH-V1 as of 2026-10-30 (106 exports, 2313 target series, 346253 cells; R5/a1-fresh/phaseB/survey.py, survey2.py; A6 phase-1 section B): 242 off-schedule scrape instants (6.99e-4 per scrape), every one late (never early), lateness 2..60 ms, at most 4 on one target in one stage, never on 2 targets at one grid instant outside the p00 outage; 0 negative ages, 0 grid gaps, 0 off-grid instants; target / grid set equal to up.json in 106 of 106",
+  "A2_frozen_cadence": "DQ v4 stage_evidence_dq_v4.py: GRID_CADENCE_S = 15.0 (frozen C3B1A canonical grid; a grid gap > 15.5 s rejects the window) and COVERAGE_MAX_GAP_S = 30.0; the DAY9-ML features use 15 s windows",
+  "A3_rate_windows_and_q01": "the exporter derived series use rate()[30s] / [60s]; Q01 v2 / v3 read the real scrape instants (SCRAPE-TIMESTAMPS.json, last at or before), so a duplicated 5 s row does not change Q01"
+ },
+ "applies_to": "exporter v3 SCRAPE-TIMESTAMPS.json of every stage judged after installation; prospective only: a sealed CASE-RESULT is write-once and is never re-finalized (lr-d3-p10 stays HALT and its P000001 verdict stays STALE)",
+ "bindings": {
+  "exporter": {
+   "path": "build/970428482ea6/src/day8eng/regress/cp-prep/tools/export_prom_v3.py",
+   "sha256": "559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377",
+   "step_s": 5
+  },
+  "note": "the same three files (byte-identical) in every build tree under build/*/src",
+  "prometheus_deployment": {
+   "image": "prom/prometheus:v2.54.1@sha256:f6639335d34a77d9d9db382b92eeb7fc00934be8eae81dbc03b31cfe90411a94",
+   "path": "build/970428482ea6/src/infra/arena-observability/deployment.yaml",
+   "sha256": "93f6885cef618431f42a04815d1960f386eaef7ba30c7d93673d3ae24d94f27c"
+  },
+  "scrape_config": {
+   "path": "build/970428482ea6/src/infra/arena-observability/configmap.yaml",
+   "scrape_interval": "5s",
+   "scrape_timeout": "4s",
+   "sha256": "585e5f2938be0abaf0d97c4211030ae57f63a579430fcdeab9d0f5e057b76d61"
+  }
+ },
+ "derivation": {
+  "caps": "one per target per stage and one target per grid instant: A1 shows 6.99e-4 late scrapes per scrape and no concurrent single crossings, so a second event on one phase-aligned target, or two targets at one instant, is a systematic scrape problem",
+  "late_tolerance_ms": "100 ms = the largest measured lateness (A1: 60 ms) plus a 40 ms margin; 0.67% of the 15 s frozen cadence (A2), so a tolerated cell (at most 5.1 s old) cannot move a 15 s window boundary by more than the 5 s + 0.1 s that the grid already allows; not chosen from the p10 excess (1 ms), which any J >= 1 ms would clear",
+  "not_distinguishable": "a scrape that started more than a0 late versus a skipped scrape, on the cell that shows it",
+  "steady_age_condition": "only a target whose phase lies within the tolerance of the grid can show benign lateness as an old cell; 47 of 2313 measured targets (2.03%) have a0 <= 100 ms; on every other target any cell older than 5 s stays STALE"
+ },
+ "export_step_ms": 5000,
+ "id": "FRESHNESS-POLICY-V1",
+ "late_tolerance_ms": 100,
+ "max_late_tolerated_per_target_per_stage": 1,
+ "max_late_tolerated_targets_per_grid_instant": 1,
+ "min_points_per_target": 2,
+ "rule": "V1",
+ "schema": "day9.factory.freshness-policy.v1",
+ "scientific_requirement": "every exported 5 s grid cell of every scrape target shows data at most one scrape interval old; on the grid, an older cell means that a scheduled scrape is missing. The tolerance admits only the cells that a timing deviation inside the measured lateness distribution can produce, on the targets where the export cannot tell such a deviation from a miss",
+ "scrape_interval_ms": 5000,
+ "status": "PROPOSED, NOT ADOPTED (R-5 candidate; an operator threshold decision at installation, presented next to the A6 D-14 alternative: keep the 5 s bound and refuse only the affected slots through P-2)",
+ "tolerance_requires_next_cell_fresh": true,
+ "tolerance_requires_steady_age_ms_at_most": 100
+}

@@ -1,0 +1,47 @@
+# Scrape scope: exactly the arena-node containers of arena-owned pods in
+# arena-* episode namespaces, on their declared "http" port at /metrics.
+# Targets get only the namespace and pod labels; the episode metric plane
+# query selects by namespace (liveworld boundedEpisodeTelemetryQuery).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arena-prometheus-config
+  namespace: arena-observability
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      scrape_timeout: 4s
+      evaluation_interval: 30s
+    scrape_configs:
+      - job_name: arena-node
+        metrics_path: /metrics
+        scheme: http
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: arena-.+
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: arena-observability
+            action: drop
+          - source_labels: [__meta_kubernetes_pod_label_arena_aiops_owned]
+            regex: "true"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            regex: arena-node
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod

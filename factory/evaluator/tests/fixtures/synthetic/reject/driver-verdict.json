@@ -1,0 +1,124 @@
+{
+  "schema": "arena.d9.q01-verdict.v2",
+  "contract": "arena.d9.q01.v2",
+  "outcome": "REJECT",
+  "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+  "actuator_id": "F-SERVICE-LATENCY",
+  "tolerances_sha256": "6132fdc98d6b0f9514633b8dc871bee00552d7996792bc543cf5ad9e9adc5eaa",
+  "checks": [
+    {
+      "id": "Q01-TOL",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-ID",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-CAPTURE",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-APPLY",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-REMOVE",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-RECOVERY",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-DISPOSITION",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-WINDOWS",
+      "status": "PASS",
+      "values": {
+        "baseline_s": 180,
+        "effect_s": 105,
+        "judged_recovery_s": 160,
+        "pre_injection_s": 180,
+        "recovery_s": 160
+      }
+    },
+    {
+      "id": "Q01-GATE-A-GAP",
+      "status": "PASS",
+      "values": {
+        "gap_s": 310
+      }
+    },
+    {
+      "id": "Q01-TELEMETRY",
+      "status": "PASS"
+    },
+    {
+      "id": "Q01-BASELINE",
+      "status": "PASS",
+      "values": {
+        "non2xx_ratio": 0,
+        "queue_depth_max": 0,
+        "requests_per_s": 4,
+        "up_min": 1
+      }
+    },
+    {
+      "id": "Q01-PRE-INJECTION",
+      "status": "PASS",
+      "values": {
+        "non2xx": 0,
+        "non2xx_baseline": 0,
+        "p95_baseline_s": 0.0475,
+        "p95_s": 0.0475,
+        "up_min": 1
+      }
+    },
+    {
+      "id": "Q01-RECOVERY-WINDOW",
+      "status": "PASS",
+      "values": {
+        "clock_skew_s": 1,
+        "http_drain_bound_s": 0.5,
+        "http_earliest_counted_after_removal_s": 17.5,
+        "http_margin_s": 17,
+        "http_max_edge_scrape_age_s": 1.5,
+        "offset_s": 20
+      }
+    },
+    {
+      "id": "Q01-POST-RECOVERY",
+      "status": "FAIL",
+      "detail": "p95 0.4750 s vs baseline 0.0475 s (relative \u003e 0.25)",
+      "values": {
+        "non2xx": 0,
+        "non2xx_baseline": 0,
+        "p95_baseline_s": 0.0475,
+        "p95_s": 0.475,
+        "up_min": 1
+      }
+    },
+    {
+      "id": "Q01-EFFECT",
+      "status": "PASS",
+      "values": {
+        "target_http_p95_delta_s": 0.44
+      }
+    },
+    {
+      "id": "Q01-FAMILY-RECOVERY",
+      "status": "FAIL",
+      "detail": "target_http_p95_delta_s = 0.4400, criterion \u003c= 0.05",
+      "values": {
+        "target_http_p95_delta_s": 0.44
+      }
+    }
+  ],
+  "reasons": [
+    "Q01-POST-RECOVERY FAIL: p95 0.4750 s vs baseline 0.0475 s (relative \u003e 0.25)",
+    "Q01-FAMILY-RECOVERY FAIL: target_http_p95_delta_s = 0.4400, criterion \u003c= 0.05"
+  ]
+}

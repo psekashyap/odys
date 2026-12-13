@@ -1,0 +1,20 @@
+{
+  "schema": "day8-live02.step-result.v1",
+  "step": "D8LV3-S1-G5-A1",
+  "namespace": "arena-d8c2-694d540ff7be",
+  "classification": "DIAGNOSTIC/UNQUALIFIED",
+  "config_sha256": "5d79bf1091fd72ed90f7c86aba679adf25e538aa536b60102e0f2146005b0c0e",
+  "experiment_exit": 0,
+  "guard": {
+    "schema": "day8-live02.guard-result.v1",
+    "step": "D8LV3-S1-G5-A1",
+    "namespace": "arena-d8c2-694d540ff7be",
+    "outcome": "EXPERIMENT_EXITED",
+    "cleanup_verified": true,
+    "ledger_head_sha256": "f75f6b2593242ef0dbe8311589b1f940ea7bf3435a1a0f196c9f4a9d661319d4"
+  },
+  "namespace_present_after": false,
+  "aborted": false,
+  "result": "COMPLETE",
+  "ledger_head_sha256": "e67c521d1c3b1d13a785b2fb746f30f59b80c038bd4b6ba2792f95451f60b389"
+}

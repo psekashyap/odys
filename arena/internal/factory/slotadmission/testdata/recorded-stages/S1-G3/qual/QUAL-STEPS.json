@@ -1,0 +1,115 @@
+{
+  "schema": "day8-live02.qualification-driver.v1",
+  "steps": [
+    {
+      "name": "PROVIDER_OPT_IN",
+      "at": "2026-10-13T18:15:46.155347+00:00",
+      "required": false,
+      "operator_present": false
+    },
+    {
+      "name": "PREDEPLOY_CONFIG_VALIDATION",
+      "at": "2026-10-13T18:15:46.195247+00:00",
+      "attempt_id": "gatea-797335b020ca086d067e5549f7307d7ab815d3a24795cada5274682ff8697f34",
+      "config_sha256": "644a4ad0ce712cbf5e1c4cc33942469d4a0a8e9bec031ce64c1f3055283013de",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "WORLD_ARTIFACT_ROOT_READY",
+      "at": "2026-10-13T18:15:46.196075+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G3-attempt-1/qual/world-artifacts",
+      "mode": "0o700"
+    },
+    {
+      "name": "WORLD_DEPLOY_RETURNED",
+      "at": "2026-10-13T18:18:26.256554+00:00",
+      "exit": 0,
+      "seconds": 160.1
+    },
+    {
+      "name": "WORLD_READY",
+      "at": "2026-10-13T18:18:26.435566+00:00",
+      "deployments": 33,
+      "not_ready": []
+    },
+    {
+      "name": "WORLD_IDENTITY",
+      "at": "2026-10-13T18:18:26.437552+00:00",
+      "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+      "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "namespace": "arena-d8c2-978a8a235460",
+      "image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+    },
+    {
+      "name": "POD_BOUND",
+      "at": "2026-10-13T18:18:26.887482+00:00",
+      "pod": "svc-003-575b4cb565-4whtb",
+      "pod_uid": "5e11bb73-40d3-414b-9691-471d69053026",
+      "replicaset": "svc-003-575b4cb565",
+      "deployment_uid": "f2685524-ea2e-460a-8bd2-7ff1a3aa922d",
+      "selector": "app.kubernetes.io/name=svc-003",
+      "namespace_uid": "c2084678-136f-482e-adfb-a87d2b026e5f",
+      "candidates": 1
+    },
+    {
+      "name": "PROBE_READY",
+      "at": "2026-10-13T18:18:27.012386+00:00",
+      "mode": "follow",
+      "probe_url": "http://127.0.0.1:44633/work",
+      "pod": "svc-003-575b4cb565-4whtb"
+    },
+    {
+      "name": "LIVE_CONFIG_VALIDATION",
+      "at": "2026-10-13T18:18:27.154518+00:00",
+      "attempt_id": "gatea-abd12d962fead78b6398f3931059ec6c7458a905198e617c051b6c608bb5e9c5",
+      "config_sha256": "e04d29bef2f812b57049e95a0f34e912009562f134b6409366b0e21b25f890cf",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "QUALIFY_TARGETS",
+      "at": "2026-10-13T18:18:27.155299+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G3-attempt-1/qual/live-qualify-targets.json",
+      "sha256": "e04d29bef2f812b57049e95a0f34e912009562f134b6409366b0e21b25f890cf",
+      "pod": "svc-003-575b4cb565-4whtb",
+      "namespace_uid": "c2084678-136f-482e-adfb-a87d2b026e5f",
+      "attempt_id": "gatea-abd12d962fead78b6398f3931059ec6c7458a905198e617c051b6c608bb5e9c5"
+    },
+    {
+      "name": "POD_STILL_BOUND",
+      "at": "2026-10-13T18:18:27.552144+00:00",
+      "pod": "svc-003-575b4cb565-4whtb",
+      "pod_uid": "5e11bb73-40d3-414b-9691-471d69053026",
+      "config_sha256": "e04d29bef2f812b57049e95a0f34e912009562f134b6409366b0e21b25f890cf"
+    },
+    {
+      "name": "QUALIFY_RETURNED",
+      "at": "2026-10-13T18:19:29.116704+00:00",
+      "exit": 0
+    },
+    {
+      "name": "RECEIPT",
+      "at": "2026-10-13T18:19:29.117630+00:00",
+      "sha256": "1e41f99044337bece12f4ef1d45b50dd7900e93adaf464a19d692db5095a18e1",
+      "result": "QUALIFIED",
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false,
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    },
+    {
+      "name": "FOLLOW_FORWARD_STOPPED",
+      "at": "2026-10-13T18:19:29.118387+00:00",
+      "starts": 2
+    },
+    {
+      "name": "WORLD_DESTROY_RETURNED",
+      "at": "2026-10-13T18:19:58.477538+00:00",
+      "exit": 0
+    },
+    {
+      "name": "DONE",
+      "at": "2026-10-13T18:19:58.478275+00:00",
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+ "episode": {
+  "faults": {
+   "F-PG-LOCK-CONTENTION": {
+    "params": {
+     "hold_ms": 240000,
+     "lock_rows": 1
+    },
+    "ref": "target/svc-001",
+    "service": "svc-001",
+    "slot": "d0"
+   }
+  },
+  "world": {
+   "arena_image_digest": "sha256:d71c55d1de01853eb40370e0d593fd39b0896381c9a93531b34a066d576e7842",
+   "arena_image_repository": "localhost/arena-runtime",
+   "cluster_cpu_milli": 12000,
+   "cluster_memory_mib": 48128,
+   "cluster_pods": 165,
+   "generation_config_version": "v4",
+   "generator_sha": "af2ad14de90c1f50373dfe4e690ef00fc12aecec",
+   "load_profile": "HEALTHY_LOW",
+   "profile_name": "kind-local",
+   "regime": "small_sparse",
+   "seed": 8648443007283873584,
+   "world_overrides": {
+    "edge_policies": {
+     "edges": [
+      {
+       "from": "svc-003",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-005"
+      },
+      {
+       "from": "svc-004",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-001"
+      },
+      {
+       "from": "svc-005",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-007"
+      },
+      {
+       "from": "svc-006",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-003"
+      },
+      {
+       "from": "svc-013",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-014"
+      },
+      {
+       "from": "svc-014",
+       "retry_count": 0,
+       "timeout_ms": 2010,
+       "to": "svc-011"
+      }
+     ],
+     "rule": "arena.worldgen.edge-policy.bounded-lock.v1"
+    },
+    "lock_timeouts": [
+     {
+      "datastore": "ds-001",
+      "lock_timeout_ms": 400
+     }
+    ],
+    "schema": "arena.worldgen.world-overrides.v1"
+   },
+   "world_schema_version": "v1"
+  }
+ },
+ "targets": {
+  "target/svc-001": {
+   "container": "arena-node",
+   "deployment": "svc-001",
+   "kind": "postgresql",
+   "scope": "episode",
+   "slot": "d0"
+  }
+ }
+}

@@ -1,0 +1,7130 @@
+{
+  "seed": 335556,
+  "regime": "medium_mixed",
+  "generator_sha": "dfea4598dbd18ad27c6bf706ace5aaa026e6ea8d",
+  "world_schema_version": "v1",
+  "generation_config_version": "v2",
+  "provider_policy_catalogue_version": "v2.2-day4b",
+  "provider_policy_sha256": "e8ad6ae552b3c84f40b01377bead5fe7aa9eb4bc453ec26d07b70aa14de20625",
+  "fault_schema_version": "v1",
+  "service_count": 63,
+  "service_domains": [
+    {
+      "id": "domain-ingress"
+    },
+    {
+      "id": "domain-01"
+    },
+    {
+      "id": "domain-02"
+    }
+  ],
+  "components": [
+    {
+      "id": "component-01",
+      "members": [
+        {
+          "kind": "actor",
+          "name": "svc-000"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-001"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-002"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-003"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-004"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-005"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-006"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-007"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-008"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-009"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-010"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-011"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-012"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-013"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-014"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-015"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-016"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-017"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-018"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-019"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-020"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-021"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-022"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-023"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-024"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-025"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-026"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-027"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-028"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-029"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-030"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-031"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-032"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-033"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-034"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-035"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-036"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-037"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-038"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-039"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-040"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-041"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-042"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-043"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-044"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-045"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-046"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-047"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-048"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-049"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-050"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-051"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-052"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-053"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-054"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-055"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-056"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-057"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-058"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-059"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-060"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-061"
+        },
+        {
+          "kind": "actor",
+          "name": "svc-062"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-001"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-002"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-003"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-004"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-005"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-006"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-007"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-008"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-009"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-010"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-011"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-012"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-013"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-014"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-015"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-016"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-017"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-018"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-019"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-020"
+        },
+        {
+          "kind": "resource",
+          "name": "ds-021"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-001"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-002"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-003"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-004"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-005"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-006"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-007"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-008"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-009"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-010"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-011"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-012"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-013"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-014"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-015"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-016"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-017"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-018"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-019"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-020"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-021"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-022"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-023"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-024"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-025"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-026"
+        },
+        {
+          "kind": "logical_resource",
+          "name": "queue-027"
+        }
+      ],
+      "entry_services": [
+        "svc-044",
+        "svc-062"
+      ]
+    }
+  ],
+  "entry_services": [
+    "svc-044",
+    "svc-062"
+  ],
+  "services": [
+    {
+      "name": "svc-000",
+      "role": "front_door",
+      "component": "component-01",
+      "domain": "domain-ingress",
+      "layer": 0,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 1
+      },
+      "max_concurrent": 64,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [],
+        "routes": [
+          {
+            "slot": "r0",
+            "targets": [
+              "svc-044",
+              "svc-062"
+            ]
+          }
+        ],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-001",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 13,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-006"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-027"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-022"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-013"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-048"
+          },
+          {
+            "slot": "c4",
+            "target": "svc-016"
+          },
+          {
+            "slot": "c5",
+            "target": "svc-018"
+          },
+          {
+            "slot": "c6",
+            "target": "svc-059"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-006"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-002",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 27,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 6
+      },
+      "max_concurrent": 38,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-015"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-036"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-047"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-029"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-015"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-003",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 21,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 24,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-060"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-029"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-004",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 8,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-046"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-039"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-005",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 24,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 38,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-010"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-022"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-010"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-006",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 15,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 9
+      },
+      "max_concurrent": 47,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-061"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-007",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 5,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 8
+      },
+      "max_concurrent": 30,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-019"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-049"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-039"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-019"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-008",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 4,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 36,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-030"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-048"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-018"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-061"
+          },
+          {
+            "slot": "c4",
+            "target": "svc-059"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-002"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-009",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 24,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 28,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-025"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-025"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-010",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 12,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 44,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-004"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-041"
+          },
+          {
+            "slot": "c1",
+            "target": "queue:queue-014"
+          },
+          {
+            "slot": "c2",
+            "target": "queue:queue-015"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-009"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-014"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-015"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-004"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-011",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 1,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 13
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-013"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-058"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-013"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-012",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 15,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 5
+      },
+      "max_concurrent": 32,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-051"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-013",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 29,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 1
+      },
+      "max_concurrent": 24,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-012"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-010"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-010"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-008"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-012"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-014",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 20,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 2
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-014"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-003"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-036"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-014"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-015",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 17,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 37,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-007"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-007"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-016",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 28,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 37,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-013"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-017",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 10,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 45,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-020"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-045"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-013"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-004"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-020"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-018",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 18,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 48,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-034"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-006"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-007"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-019",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 11,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 39,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-002"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-010"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-002"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-020",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 14,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 5
+      },
+      "max_concurrent": 33,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-012"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-039"
+          },
+          {
+            "slot": "c10",
+            "target": "queue:queue-020"
+          },
+          {
+            "slot": "c11",
+            "target": "svc-002"
+          },
+          {
+            "slot": "c12",
+            "target": "svc-060"
+          },
+          {
+            "slot": "c13",
+            "target": "svc-036"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-014"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-032"
+          },
+          {
+            "slot": "c4",
+            "target": "svc-003"
+          },
+          {
+            "slot": "c5",
+            "target": "svc-051"
+          },
+          {
+            "slot": "c6",
+            "target": "queue:queue-017"
+          },
+          {
+            "slot": "c7",
+            "target": "svc-052"
+          },
+          {
+            "slot": "c8",
+            "target": "queue:queue-018"
+          },
+          {
+            "slot": "c9",
+            "target": "queue:queue-019"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-017"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-018"
+          },
+          {
+            "slot": "q2",
+            "target": "queue-019"
+          },
+          {
+            "slot": "q3",
+            "target": "queue-020"
+          },
+          {
+            "slot": "q4",
+            "target": "queue-016"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-021",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 27,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 6
+      },
+      "max_concurrent": 36,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-001"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-016"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-009"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-001"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-022",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 25,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 12
+      },
+      "max_concurrent": 44,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-003"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-038"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-003"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-023",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 1,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 35,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-001"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-001"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-024",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 2,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 34,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-054"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-001"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-025",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 12,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 34,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-006"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-001"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-005"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-006"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-026",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 25,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 10
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-011"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-026"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-026"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-024"
+          },
+          {
+            "slot": "q2",
+            "target": "queue-025"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-011"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-027",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 14,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 13
+      },
+      "max_concurrent": 37,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-006"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-028",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 7,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 1
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-011"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-033"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-011"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-029",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 30,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 30,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-007"
+      ],
+      "slots": {
+        "calls": [],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-018"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-007"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-030",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 5,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 40,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-003"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-003"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-031",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 9,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 39,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-004"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-004"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-032",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 18,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 2
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-022"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-022"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-021"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-033",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 8,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 4
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-031"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-034",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 19,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-048"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-035",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 21,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 38,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-017"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-043"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-017"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-036",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 28,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 24,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-001"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-027"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-027"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-001"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-037",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 3,
+      "work": {
+        "cpu_ms": 1,
+        "alloc_kib": 8
+      },
+      "max_concurrent": 31,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-012"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-012"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-011"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-038",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 26,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 13
+      },
+      "max_concurrent": 31,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-016"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-009"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-009"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-016"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-039",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 19,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 3
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-014"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-022"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-040",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 6,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 44,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-009"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-028"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-006"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-025"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-003"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-009"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-041",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 13,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 4
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-016"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-016"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-042",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 7,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 4
+      },
+      "max_concurrent": 24,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-008"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-004"
+          },
+          {
+            "slot": "c1",
+            "target": "queue:queue-013"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-012"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-039"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-013"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-008"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-043",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 22,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 6
+      },
+      "max_concurrent": 31,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-004"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-059"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-004"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-044",
+      "role": "entry",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 0,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 5
+      },
+      "max_concurrent": 30,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-021"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-023"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-021"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-045",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 11,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 11
+      },
+      "max_concurrent": 24,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-005"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-005"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-046",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 9,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 5
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-055"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-047",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 29,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 25,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-029"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-019"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-023"
+          },
+          {
+            "slot": "q2",
+            "target": "queue-027"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-048",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 20,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 10
+      },
+      "max_concurrent": 46,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-008"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-035"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-008"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-049",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 6,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 12
+      },
+      "max_concurrent": 40,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-042"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-050",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 23,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 46,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-009"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-013"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-015"
+          },
+          {
+            "slot": "q2",
+            "target": "queue-020"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-051",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 16,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 40,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-005"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-052"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-014"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-005"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-052",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 17,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 16
+      },
+      "max_concurrent": 29,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-005"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-021"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-021"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-005"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-053",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 26,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 10
+      },
+      "max_concurrent": 25,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-007"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-002"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-017"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-026"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-007"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-054",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 3,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 1
+      },
+      "max_concurrent": 44,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-018"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-002"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-002"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-018"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-055",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 10,
+      "work": {
+        "cpu_ms": 2,
+        "alloc_kib": 10
+      },
+      "max_concurrent": 45,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-003"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-019"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-003"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-056",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 30,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 28,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-010"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-057",
+      "role": "worker",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 4,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 12
+      },
+      "max_concurrent": 46,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-007"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-012"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-058",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 2,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 14
+      },
+      "max_concurrent": 46,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "queue:queue-011"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-011"
+          }
+        ],
+        "datastores": []
+      }
+    },
+    {
+      "name": "svc-059",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 23,
+      "work": {
+        "cpu_ms": 4,
+        "alloc_kib": 8
+      },
+      "max_concurrent": 39,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-010"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-005"
+          },
+          {
+            "slot": "c1",
+            "target": "queue:queue-008"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-008"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-010"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-060",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 22,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 15
+      },
+      "max_concurrent": 45,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-002"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-050"
+          },
+          {
+            "slot": "c1",
+            "target": "svc-002"
+          },
+          {
+            "slot": "c2",
+            "target": "svc-053"
+          },
+          {
+            "slot": "c3",
+            "target": "svc-036"
+          },
+          {
+            "slot": "c4",
+            "target": "queue:queue-023"
+          },
+          {
+            "slot": "c5",
+            "target": "svc-009"
+          },
+          {
+            "slot": "c6",
+            "target": "svc-029"
+          },
+          {
+            "slot": "c7",
+            "target": "queue:queue-024"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-023"
+          },
+          {
+            "slot": "q1",
+            "target": "queue-024"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-002"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-061",
+      "role": "mid",
+      "component": "component-01",
+      "domain": "domain-01",
+      "layer": 16,
+      "work": {
+        "cpu_ms": 3,
+        "alloc_kib": 6
+      },
+      "max_concurrent": 28,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [
+        "ds-009"
+      ],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-015"
+          },
+          {
+            "slot": "c1",
+            "target": "queue:queue-006"
+          }
+        ],
+        "routes": [],
+        "queues": [
+          {
+            "slot": "q0",
+            "target": "queue-006"
+          }
+        ],
+        "datastores": [
+          {
+            "slot": "d0",
+            "target": "ds-009"
+          }
+        ]
+      }
+    },
+    {
+      "name": "svc-062",
+      "role": "entry",
+      "component": "component-01",
+      "domain": "domain-02",
+      "layer": 0,
+      "work": {
+        "cpu_ms": 5,
+        "alloc_kib": 1
+      },
+      "max_concurrent": 41,
+      "shed_load_above": 0.85,
+      "graceful_degrade": true,
+      "datastores": [],
+      "slots": {
+        "calls": [
+          {
+            "slot": "c0",
+            "target": "svc-011"
+          }
+        ],
+        "routes": [],
+        "queues": [],
+        "datastores": []
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "svc-044",
+      "to": "svc-023",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-023",
+      "to": "svc-024",
+      "kind": "async",
+      "queue": "queue-001",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-024",
+      "to": "svc-054",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-054",
+      "to": "svc-008",
+      "kind": "async",
+      "queue": "queue-002",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-008",
+      "to": "svc-030",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-008",
+      "to": "svc-048",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-008",
+      "to": "svc-018",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-008",
+      "to": "svc-061",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-008",
+      "to": "svc-059",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-030",
+      "to": "svc-040",
+      "kind": "async",
+      "queue": "queue-003",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-040",
+      "to": "svc-028",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-040",
+      "to": "svc-006",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-040",
+      "to": "svc-025",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-028",
+      "to": "svc-033",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-033",
+      "to": "svc-031",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-031",
+      "to": "svc-017",
+      "kind": "async",
+      "queue": "queue-004",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-017",
+      "to": "svc-045",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-017",
+      "to": "svc-013",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-045",
+      "to": "svc-025",
+      "kind": "async",
+      "queue": "queue-005",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-025",
+      "to": "svc-001",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-027",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-022",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-013",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-048",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-016",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-018",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-001",
+      "to": "svc-059",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-027",
+      "to": "svc-006",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-006",
+      "to": "svc-061",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-061",
+      "to": "svc-015",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-061",
+      "to": "svc-018",
+      "kind": "async",
+      "queue": "queue-006",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-015",
+      "to": "svc-018",
+      "kind": "async",
+      "queue": "queue-007",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-018",
+      "to": "svc-034",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-034",
+      "to": "svc-048",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-048",
+      "to": "svc-035",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-035",
+      "to": "svc-043",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-043",
+      "to": "svc-059",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-059",
+      "to": "svc-005",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-059",
+      "to": "svc-013",
+      "kind": "async",
+      "queue": "queue-008",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-005",
+      "to": "svc-022",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-022",
+      "to": "svc-038",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-038",
+      "to": "svc-021",
+      "kind": "async",
+      "queue": "queue-009",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-021",
+      "to": "svc-016",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-016",
+      "to": "svc-013",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-013",
+      "to": "svc-056",
+      "kind": "async",
+      "queue": "queue-010",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-062",
+      "to": "svc-011",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-011",
+      "to": "svc-058",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-058",
+      "to": "svc-037",
+      "kind": "async",
+      "queue": "queue-011",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-037",
+      "to": "svc-057",
+      "kind": "async",
+      "queue": "queue-012",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-057",
+      "to": "svc-007",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-007",
+      "to": "svc-049",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-007",
+      "to": "svc-039",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-049",
+      "to": "svc-042",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-042",
+      "to": "svc-004",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-042",
+      "to": "svc-050",
+      "kind": "async",
+      "queue": "queue-013",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-042",
+      "to": "svc-012",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-042",
+      "to": "svc-039",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-004",
+      "to": "svc-046",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-004",
+      "to": "svc-039",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-046",
+      "to": "svc-055",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-055",
+      "to": "svc-019",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-019",
+      "to": "svc-010",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-010",
+      "to": "svc-041",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-010",
+      "to": "svc-051",
+      "kind": "async",
+      "queue": "queue-014",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-010",
+      "to": "svc-050",
+      "kind": "async",
+      "queue": "queue-015",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-010",
+      "to": "svc-009",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-041",
+      "to": "svc-020",
+      "kind": "async",
+      "queue": "queue-016",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-012",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-039",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-014",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-032",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-003",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-051",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-053",
+      "kind": "async",
+      "queue": "queue-017",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-052",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-029",
+      "kind": "async",
+      "queue": "queue-018",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-047",
+      "kind": "async",
+      "queue": "queue-019",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-050",
+      "kind": "async",
+      "queue": "queue-020",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-002",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-060",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-020",
+      "to": "svc-036",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-012",
+      "to": "svc-051",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-051",
+      "to": "svc-052",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-052",
+      "to": "svc-032",
+      "kind": "async",
+      "queue": "queue-021",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-032",
+      "to": "svc-039",
+      "kind": "async",
+      "queue": "queue-022",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-039",
+      "to": "svc-014",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-014",
+      "to": "svc-003",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-014",
+      "to": "svc-036",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-003",
+      "to": "svc-060",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-003",
+      "to": "svc-029",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-050",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-002",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-053",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-036",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-047",
+      "kind": "async",
+      "queue": "queue-023",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-009",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-029",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-060",
+      "to": "svc-026",
+      "kind": "async",
+      "queue": "queue-024",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-050",
+      "to": "svc-009",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-009",
+      "to": "svc-026",
+      "kind": "async",
+      "queue": "queue-025",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-026",
+      "to": "svc-053",
+      "kind": "async",
+      "queue": "queue-026",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-053",
+      "to": "svc-002",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-002",
+      "to": "svc-036",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-002",
+      "to": "svc-047",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-002",
+      "to": "svc-029",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-036",
+      "to": "svc-047",
+      "kind": "async",
+      "queue": "queue-027",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    },
+    {
+      "from": "svc-047",
+      "to": "svc-029",
+      "kind": "sync",
+      "timeout_ms": 1000,
+      "retry_count": 1,
+      "backoff_ms": 10,
+      "parallel": false,
+      "required": true,
+      "payload_bytes": 128
+    }
+  ],
+  "queues": [
+    {
+      "name": "queue-001",
+      "producer": "svc-023",
+      "consumer": "svc-024",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-002",
+      "producer": "svc-054",
+      "consumer": "svc-008",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-003",
+      "producer": "svc-030",
+      "consumer": "svc-040",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-004",
+      "producer": "svc-031",
+      "consumer": "svc-017",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-005",
+      "producer": "svc-045",
+      "consumer": "svc-025",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-006",
+      "producer": "svc-061",
+      "consumer": "svc-018",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-007",
+      "producer": "svc-015",
+      "consumer": "svc-018",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-008",
+      "producer": "svc-059",
+      "consumer": "svc-013",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-009",
+      "producer": "svc-038",
+      "consumer": "svc-021",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-010",
+      "producer": "svc-013",
+      "consumer": "svc-056",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-011",
+      "producer": "svc-058",
+      "consumer": "svc-037",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-012",
+      "producer": "svc-037",
+      "consumer": "svc-057",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-013",
+      "producer": "svc-042",
+      "consumer": "svc-050",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-014",
+      "producer": "svc-010",
+      "consumer": "svc-051",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-015",
+      "producer": "svc-010",
+      "consumer": "svc-050",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-016",
+      "producer": "svc-041",
+      "consumer": "svc-020",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-017",
+      "producer": "svc-020",
+      "consumer": "svc-053",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-018",
+      "producer": "svc-020",
+      "consumer": "svc-029",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-019",
+      "producer": "svc-020",
+      "consumer": "svc-047",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-020",
+      "producer": "svc-020",
+      "consumer": "svc-050",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-021",
+      "producer": "svc-052",
+      "consumer": "svc-032",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-022",
+      "producer": "svc-032",
+      "consumer": "svc-039",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-023",
+      "producer": "svc-060",
+      "consumer": "svc-047",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-024",
+      "producer": "svc-060",
+      "consumer": "svc-026",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-025",
+      "producer": "svc-009",
+      "consumer": "svc-026",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-026",
+      "producer": "svc-026",
+      "consumer": "svc-053",
+      "backing_resource": "ds-002"
+    },
+    {
+      "name": "queue-027",
+      "producer": "svc-036",
+      "consumer": "svc-047",
+      "backing_resource": "ds-002"
+    }
+  ],
+  "datastores": [
+    {
+      "name": "ds-001",
+      "kind": "postgres",
+      "services": [
+        "svc-036",
+        "svc-021"
+      ],
+      "capacity": {
+        "max_connections": 100,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-002",
+      "kind": "redis",
+      "services": [
+        "svc-060",
+        "svc-019"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-003",
+      "kind": "minio",
+      "services": [
+        "svc-022",
+        "svc-055"
+      ],
+      "capacity": {
+        "headroom": 0
+      }
+    },
+    {
+      "name": "ds-004",
+      "kind": "redis",
+      "services": [
+        "svc-043",
+        "svc-010"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-005",
+      "kind": "postgres",
+      "services": [
+        "svc-051",
+        "svc-052"
+      ],
+      "capacity": {
+        "max_connections": 100,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-006",
+      "kind": "redis",
+      "services": [
+        "svc-001",
+        "svc-025"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-007",
+      "kind": "minio",
+      "services": [
+        "svc-053",
+        "svc-029"
+      ],
+      "capacity": {
+        "headroom": 0
+      }
+    },
+    {
+      "name": "ds-008",
+      "kind": "redis",
+      "services": [
+        "svc-048",
+        "svc-042"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-009",
+      "kind": "postgres",
+      "services": [
+        "svc-061",
+        "svc-040"
+      ],
+      "capacity": {
+        "max_connections": 100,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-010",
+      "kind": "redis",
+      "services": [
+        "svc-005",
+        "svc-059"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-011",
+      "kind": "minio",
+      "services": [
+        "svc-026",
+        "svc-028"
+      ],
+      "capacity": {
+        "headroom": 0
+      }
+    },
+    {
+      "name": "ds-012",
+      "kind": "redis",
+      "services": [
+        "svc-013"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-013",
+      "kind": "minio",
+      "services": [
+        "svc-011"
+      ],
+      "capacity": {
+        "headroom": 0
+      }
+    },
+    {
+      "name": "ds-014",
+      "kind": "redis",
+      "services": [
+        "svc-014"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-015",
+      "kind": "redis",
+      "services": [
+        "svc-002"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-016",
+      "kind": "postgres",
+      "services": [
+        "svc-038"
+      ],
+      "capacity": {
+        "max_connections": 100,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-017",
+      "kind": "postgres",
+      "services": [
+        "svc-035"
+      ],
+      "capacity": {
+        "max_connections": 100,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-018",
+      "kind": "redis",
+      "services": [
+        "svc-054"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-019",
+      "kind": "redis",
+      "services": [
+        "svc-007"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-020",
+      "kind": "redis",
+      "services": [
+        "svc-017"
+      ],
+      "capacity": {
+        "max_clients": 10000,
+        "headroom": 0.2
+      }
+    },
+    {
+      "name": "ds-021",
+      "kind": "minio",
+      "services": [
+        "svc-044"
+      ],
+      "capacity": {
+        "headroom": 0
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-013"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-016"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-018"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-022"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-027"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-048"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-059"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-002"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-029"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-002"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-036"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-002"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-047"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-003"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-029"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-003"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-060"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-004"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-039"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-004"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-046"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-005"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-022"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-006"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-061"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-007"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-039"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-007"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-049"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-018"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-030"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-048"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-059"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-061"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-010"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-009"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-010"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-041"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-011"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-058"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-012"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-051"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-014"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-003"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-014"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-036"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-016"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-013"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-017"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-013"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-017"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-045"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-018"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-034"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-019"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-010"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-002"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-003"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-012"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-014"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-032"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-036"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-039"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-051"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-052"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-060"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-021"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-016"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-022"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-038"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-024"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-054"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-025"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-001"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-027"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-006"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-028"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-033"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-033"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-031"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-034"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-048"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-035"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-043"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-039"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-014"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-040"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-006"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-040"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-025"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-040"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-028"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-042"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-004"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-042"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-012"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-042"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-039"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-043"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-059"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-044"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-023"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-046"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-055"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-047"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-029"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-048"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-035"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-049"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-042"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-050"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-009"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-051"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-052"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-053"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-002"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-055"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-019"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-057"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-007"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-059"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-005"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-002"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-009"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-029"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-036"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-050"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-053"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-061"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-015"
+      }
+    },
+    {
+      "kind": "calls",
+      "source": {
+        "kind": "actor",
+        "name": "svc-062"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-011"
+      }
+    },
+    {
+      "kind": "balances_to",
+      "source": {
+        "kind": "actor",
+        "name": "svc-000"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-044"
+      }
+    },
+    {
+      "kind": "balances_to",
+      "source": {
+        "kind": "actor",
+        "name": "svc-000"
+      },
+      "target": {
+        "kind": "actor",
+        "name": "svc-062"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-001"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-006"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-002"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-015"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-005"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-010"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-007"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-019"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-010"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-004"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-011"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-013"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-013"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-012"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-014"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-014"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-017"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-020"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-019"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-002"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-021"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-001"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-022"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-003"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-025"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-006"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-026"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-011"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-028"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-011"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-029"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-007"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-035"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-017"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-036"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-001"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-038"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-016"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-040"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-009"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-042"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-008"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-043"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-004"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-044"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-021"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-048"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-008"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-051"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-005"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-052"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-005"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-053"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-007"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-054"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-018"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-055"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-003"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-059"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-010"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-002"
+      }
+    },
+    {
+      "kind": "reads",
+      "source": {
+        "kind": "actor",
+        "name": "svc-061"
+      },
+      "target": {
+        "kind": "resource",
+        "name": "ds-009"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-009"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-025"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-010"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-014"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-010"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-015"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-013"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-010"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-015"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-007"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-017"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-018"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-019"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-020"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-023"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-001"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-026"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-026"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-030"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-003"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-031"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-004"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-032"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-022"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-036"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-027"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-037"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-012"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-038"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-009"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-041"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-016"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-042"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-013"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-045"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-005"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-052"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-021"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-054"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-002"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-058"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-011"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-059"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-008"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-023"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-060"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-024"
+      }
+    },
+    {
+      "kind": "produces",
+      "source": {
+        "kind": "actor",
+        "name": "svc-061"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-006"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-008"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-002"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-013"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-008"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-017"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-004"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-018"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-006"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-018"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-007"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-020"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-016"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-021"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-009"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-024"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-001"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-025"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-005"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-026"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-024"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-026"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-025"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-029"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-018"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-032"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-021"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-037"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-011"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-039"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-022"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-040"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-003"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-047"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-019"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-047"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-023"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-047"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-027"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-050"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-013"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-050"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-015"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-050"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-020"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-051"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-014"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-053"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-017"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-053"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-026"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-056"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-010"
+      }
+    },
+    {
+      "kind": "consumes",
+      "source": {
+        "kind": "actor",
+        "name": "svc-057"
+      },
+      "target": {
+        "kind": "logical_resource",
+        "name": "queue-012"
+      }
+    }
+  ],
+  "motif_instances": [
+    {
+      "id": "motif-001",
+      "kind": "DirectRequestChain",
+      "actors": [
+        "svc-044",
+        "svc-023",
+        "svc-024",
+        "svc-054",
+        "svc-008",
+        "svc-030",
+        "svc-040",
+        "svc-028",
+        "svc-033",
+        "svc-031",
+        "svc-017",
+        "svc-045",
+        "svc-025",
+        "svc-001",
+        "svc-027",
+        "svc-006",
+        "svc-061",
+        "svc-015",
+        "svc-018",
+        "svc-034",
+        "svc-048",
+        "svc-035",
+        "svc-043",
+        "svc-059",
+        "svc-005",
+        "svc-022",
+        "svc-038",
+        "svc-021",
+        "svc-016",
+        "svc-013",
+        "svc-056"
+      ],
+      "resources": [
+        "ds-012",
+        "ds-016",
+        "ds-017",
+        "ds-018",
+        "ds-020",
+        "ds-021"
+      ]
+    },
+    {
+      "id": "motif-002",
+      "kind": "DirectRequestChain",
+      "actors": [
+        "svc-062",
+        "svc-011",
+        "svc-058",
+        "svc-037",
+        "svc-057",
+        "svc-007",
+        "svc-049",
+        "svc-042",
+        "svc-004",
+        "svc-046",
+        "svc-055",
+        "svc-019",
+        "svc-010",
+        "svc-041",
+        "svc-020",
+        "svc-012",
+        "svc-051",
+        "svc-052",
+        "svc-032",
+        "svc-039",
+        "svc-014",
+        "svc-003",
+        "svc-060",
+        "svc-050",
+        "svc-009",
+        "svc-026",
+        "svc-053",
+        "svc-002",
+        "svc-036",
+        "svc-047",
+        "svc-029"
+      ],
+      "resources": [
+        "ds-013",
+        "ds-014",
+        "ds-015",
+        "ds-019"
+      ]
+    },
+    {
+      "id": "motif-003",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-023",
+        "svc-024"
+      ],
+      "resources": [
+        "queue-001"
+      ]
+    },
+    {
+      "id": "motif-004",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-054",
+        "svc-008"
+      ],
+      "resources": [
+        "queue-002"
+      ]
+    },
+    {
+      "id": "motif-005",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-030",
+        "svc-040"
+      ],
+      "resources": [
+        "queue-003"
+      ]
+    },
+    {
+      "id": "motif-006",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-031",
+        "svc-017"
+      ],
+      "resources": [
+        "queue-004"
+      ]
+    },
+    {
+      "id": "motif-007",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-045",
+        "svc-025"
+      ],
+      "resources": [
+        "queue-005"
+      ]
+    },
+    {
+      "id": "motif-008",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-061",
+        "svc-018"
+      ],
+      "resources": [
+        "queue-006"
+      ]
+    },
+    {
+      "id": "motif-009",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-015",
+        "svc-018"
+      ],
+      "resources": [
+        "queue-007"
+      ]
+    },
+    {
+      "id": "motif-010",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-059",
+        "svc-013"
+      ],
+      "resources": [
+        "queue-008"
+      ]
+    },
+    {
+      "id": "motif-011",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-038",
+        "svc-021"
+      ],
+      "resources": [
+        "queue-009"
+      ]
+    },
+    {
+      "id": "motif-012",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-013",
+        "svc-056"
+      ],
+      "resources": [
+        "queue-010"
+      ]
+    },
+    {
+      "id": "motif-013",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-058",
+        "svc-037"
+      ],
+      "resources": [
+        "queue-011"
+      ]
+    },
+    {
+      "id": "motif-014",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-037",
+        "svc-057"
+      ],
+      "resources": [
+        "queue-012"
+      ]
+    },
+    {
+      "id": "motif-015",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-042",
+        "svc-050"
+      ],
+      "resources": [
+        "queue-013"
+      ]
+    },
+    {
+      "id": "motif-016",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-010",
+        "svc-051"
+      ],
+      "resources": [
+        "queue-014"
+      ]
+    },
+    {
+      "id": "motif-017",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-010",
+        "svc-050"
+      ],
+      "resources": [
+        "queue-015"
+      ]
+    },
+    {
+      "id": "motif-018",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-041",
+        "svc-020"
+      ],
+      "resources": [
+        "queue-016"
+      ]
+    },
+    {
+      "id": "motif-019",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-020",
+        "svc-053"
+      ],
+      "resources": [
+        "queue-017"
+      ]
+    },
+    {
+      "id": "motif-020",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-020",
+        "svc-029"
+      ],
+      "resources": [
+        "queue-018"
+      ]
+    },
+    {
+      "id": "motif-021",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-020",
+        "svc-047"
+      ],
+      "resources": [
+        "queue-019"
+      ]
+    },
+    {
+      "id": "motif-022",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-020",
+        "svc-050"
+      ],
+      "resources": [
+        "queue-020"
+      ]
+    },
+    {
+      "id": "motif-023",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-052",
+        "svc-032"
+      ],
+      "resources": [
+        "queue-021"
+      ]
+    },
+    {
+      "id": "motif-024",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-032",
+        "svc-039"
+      ],
+      "resources": [
+        "queue-022"
+      ]
+    },
+    {
+      "id": "motif-025",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-060",
+        "svc-047"
+      ],
+      "resources": [
+        "queue-023"
+      ]
+    },
+    {
+      "id": "motif-026",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-060",
+        "svc-026"
+      ],
+      "resources": [
+        "queue-024"
+      ]
+    },
+    {
+      "id": "motif-027",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-009",
+        "svc-026"
+      ],
+      "resources": [
+        "queue-025"
+      ]
+    },
+    {
+      "id": "motif-028",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-026",
+        "svc-053"
+      ],
+      "resources": [
+        "queue-026"
+      ]
+    },
+    {
+      "id": "motif-029",
+      "kind": "AsyncWorker",
+      "actors": [
+        "svc-036",
+        "svc-047"
+      ],
+      "resources": [
+        "queue-027"
+      ]
+    },
+    {
+      "id": "motif-030",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-036",
+        "svc-021"
+      ],
+      "resources": [
+        "ds-001"
+      ]
+    },
+    {
+      "id": "motif-031",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-060",
+        "svc-019"
+      ],
+      "resources": [
+        "ds-002"
+      ]
+    },
+    {
+      "id": "motif-032",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-022",
+        "svc-055"
+      ],
+      "resources": [
+        "ds-003"
+      ]
+    },
+    {
+      "id": "motif-033",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-043",
+        "svc-010"
+      ],
+      "resources": [
+        "ds-004"
+      ]
+    },
+    {
+      "id": "motif-034",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-051",
+        "svc-052"
+      ],
+      "resources": [
+        "ds-005"
+      ]
+    },
+    {
+      "id": "motif-035",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-001",
+        "svc-025"
+      ],
+      "resources": [
+        "ds-006"
+      ]
+    },
+    {
+      "id": "motif-036",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-053",
+        "svc-029"
+      ],
+      "resources": [
+        "ds-007"
+      ]
+    },
+    {
+      "id": "motif-037",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-048",
+        "svc-042"
+      ],
+      "resources": [
+        "ds-008"
+      ]
+    },
+    {
+      "id": "motif-038",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-061",
+        "svc-040"
+      ],
+      "resources": [
+        "ds-009"
+      ]
+    },
+    {
+      "id": "motif-039",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-005",
+        "svc-059"
+      ],
+      "resources": [
+        "ds-010"
+      ]
+    },
+    {
+      "id": "motif-040",
+      "kind": "SharedDatastore",
+      "actors": [
+        "svc-026",
+        "svc-028"
+      ],
+      "resources": [
+        "ds-011"
+      ]
+    },
+    {
+      "id": "motif-041",
+      "kind": "FanOut",
+      "actors": [
+        "svc-001",
+        "svc-013",
+        "svc-016",
+        "svc-018",
+        "svc-022",
+        "svc-027",
+        "svc-048",
+        "svc-059"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-042",
+      "kind": "FanOut",
+      "actors": [
+        "svc-002",
+        "svc-029",
+        "svc-036",
+        "svc-047"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-043",
+      "kind": "FanOut",
+      "actors": [
+        "svc-003",
+        "svc-029",
+        "svc-060"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-044",
+      "kind": "FanOut",
+      "actors": [
+        "svc-004",
+        "svc-039",
+        "svc-046"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-045",
+      "kind": "FanOut",
+      "actors": [
+        "svc-007",
+        "svc-039",
+        "svc-049"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-046",
+      "kind": "FanOut",
+      "actors": [
+        "svc-008",
+        "svc-018",
+        "svc-030",
+        "svc-048",
+        "svc-059",
+        "svc-061"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-047",
+      "kind": "FanOut",
+      "actors": [
+        "svc-010",
+        "svc-009",
+        "svc-041"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-048",
+      "kind": "FanOut",
+      "actors": [
+        "svc-014",
+        "svc-003",
+        "svc-036"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-049",
+      "kind": "FanOut",
+      "actors": [
+        "svc-017",
+        "svc-013",
+        "svc-045"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-050",
+      "kind": "FanOut",
+      "actors": [
+        "svc-020",
+        "svc-002",
+        "svc-003",
+        "svc-012",
+        "svc-014",
+        "svc-032",
+        "svc-036",
+        "svc-039",
+        "svc-051",
+        "svc-052",
+        "svc-060"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-051",
+      "kind": "FanOut",
+      "actors": [
+        "svc-040",
+        "svc-006",
+        "svc-025",
+        "svc-028"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-052",
+      "kind": "FanOut",
+      "actors": [
+        "svc-042",
+        "svc-004",
+        "svc-012",
+        "svc-039"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-053",
+      "kind": "FanOut",
+      "actors": [
+        "svc-060",
+        "svc-002",
+        "svc-009",
+        "svc-029",
+        "svc-036",
+        "svc-050",
+        "svc-053"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-054",
+      "kind": "FanIn",
+      "actors": [
+        "svc-020",
+        "svc-053",
+        "svc-060",
+        "svc-002"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-055",
+      "kind": "FanIn",
+      "actors": [
+        "svc-014",
+        "svc-020",
+        "svc-003"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-056",
+      "kind": "FanIn",
+      "actors": [
+        "svc-027",
+        "svc-040",
+        "svc-006"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-057",
+      "kind": "FanIn",
+      "actors": [
+        "svc-010",
+        "svc-050",
+        "svc-060",
+        "svc-009"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-058",
+      "kind": "FanIn",
+      "actors": [
+        "svc-020",
+        "svc-042",
+        "svc-012"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-059",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-016",
+        "svc-017",
+        "svc-013"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-060",
+      "kind": "FanIn",
+      "actors": [
+        "svc-020",
+        "svc-039",
+        "svc-014"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-061",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-021",
+        "svc-016"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-062",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-008",
+        "svc-018"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-063",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-005",
+        "svc-022"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-064",
+      "kind": "FanIn",
+      "actors": [
+        "svc-002",
+        "svc-003",
+        "svc-047",
+        "svc-060",
+        "svc-029"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-065",
+      "kind": "FanIn",
+      "actors": [
+        "svc-002",
+        "svc-014",
+        "svc-020",
+        "svc-060",
+        "svc-036"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-066",
+      "kind": "FanIn",
+      "actors": [
+        "svc-004",
+        "svc-007",
+        "svc-020",
+        "svc-042",
+        "svc-039"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-067",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-008",
+        "svc-034",
+        "svc-048"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-068",
+      "kind": "FanIn",
+      "actors": [
+        "svc-012",
+        "svc-020",
+        "svc-051"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-069",
+      "kind": "FanIn",
+      "actors": [
+        "svc-020",
+        "svc-051",
+        "svc-052"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-070",
+      "kind": "FanIn",
+      "actors": [
+        "svc-001",
+        "svc-008",
+        "svc-043",
+        "svc-059"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-071",
+      "kind": "FanIn",
+      "actors": [
+        "svc-003",
+        "svc-020",
+        "svc-060"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-072",
+      "kind": "FanIn",
+      "actors": [
+        "svc-006",
+        "svc-008",
+        "svc-061"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-073",
+      "kind": "FrontDoor",
+      "actors": [
+        "svc-000",
+        "svc-044",
+        "svc-062"
+      ],
+      "resources": []
+    },
+    {
+      "id": "motif-074",
+      "kind": "CacheAside",
+      "actors": [
+        "svc-014",
+        "svc-003"
+      ],
+      "resources": [
+        "ds-014"
+      ]
+    }
+  ],
+  "traffic": {
+    "profile": "diurnal-like",
+    "baseline_utilization_target": 0.5,
+    "entry_services": [
+      "svc-000"
+    ],
+    "requests_per_second": 11,
+    "burst_multiplier": 2
+  }
+}

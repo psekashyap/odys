@@ -1,0 +1,190 @@
+[
+ {
+  "id": "Q01-TOL",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-ID",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-FREEZE",
+  "status": "PASS",
+  "values": {
+   "freeze_before_application_s": 100.0
+  }
+ },
+ {
+  "id": "Q01-CAPTURE",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-APPLY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-REMOVE",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-RECOVERY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-DISPOSITION",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-WINDOWS",
+  "status": "PASS",
+  "values": {
+   "baseline_s": 180.0,
+   "effect_s": 105.0,
+   "judged_recovery_s": 160.0,
+   "pre_injection_s": 180.0,
+   "recovery_s": 160.0
+  }
+ },
+ {
+  "id": "Q01-RECOVERY-ANCHOR",
+  "status": "PASS",
+  "values": {
+   "recovery_start_after_removal_s": 20.0
+  }
+ },
+ {
+  "id": "Q01-GATE-A-GAP",
+  "status": "PASS",
+  "values": {
+   "gap_s": 310.0
+  }
+ },
+ {
+  "id": "Q01-TELEMETRY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-BASELINE",
+  "status": "PASS",
+  "values": {
+   "non2xx_ratio": 0.05,
+   "queue_depth_max": 0.0,
+   "requests_per_s": 4.0,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-PRE-INJECTION",
+  "status": "PASS",
+  "values": {
+   "non2xx": 0.05,
+   "non2xx_baseline": 0.05,
+   "p95_baseline_s": 0.0475,
+   "p95_s": 0.0475,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-RECOVERY-WINDOW",
+  "status": "PASS",
+  "values": {
+   "clock_skew_s": 1.0,
+   "http_drain_bound_s": 0.5,
+   "http_earliest_counted_after_removal_s": 17.5,
+   "http_margin_s": 17.0,
+   "http_max_edge_scrape_age_s": 1.5,
+   "offset_s": 20.0
+  }
+ },
+ {
+  "id": "Q01-POST-RECOVERY",
+  "status": "PASS",
+  "values": {
+   "non2xx": 0.05,
+   "non2xx_baseline": 0.05,
+   "p95_baseline_s": 0.0475,
+   "p95_s": 0.0475,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-EFFECT:f03b_upper",
+  "status": "PASS",
+  "values": {
+   "design_alpha": 0.05,
+   "holm_m": 1.0,
+   "holm_threshold": 0.05,
+   "k": 84.0,
+   "k_baseline": 36.0,
+   "k_baseline_eff": 26.0,
+   "k_eff": 60.0,
+   "n": 210.0,
+   "n_baseline": 360.0,
+   "n_baseline_eff": 257.0,
+   "n_eff": 150.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "p_baseline": 0.1,
+   "p_null": 0.24471404190177726,
+   "p_value": 0.001267949095467232,
+   "rule_holm": 1.0,
+   "u_baseline": 0.14471404190177725,
+   "value": 0.4
+  }
+ },
+ {
+  "id": "Q01-EFFECT:f03b_delta",
+  "status": "PASS",
+  "values": {
+   "design_alpha": 0.05,
+   "n": 210.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "value": 0.30000000000000004
+  }
+ },
+ {
+  "id": "Q01-EFFECT:f03b_cons",
+  "status": "PASS",
+  "values": {
+   "design_alpha": 0.05,
+   "k": 84.0,
+   "k_eff_ceil": 60.0,
+   "k_eff_floor": 60.0,
+   "n": 210.0,
+   "n_eff": 150.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "p0": 0.4,
+   "p_baseline": 0.1,
+   "p_injected": 0.3333333333333333,
+   "p_value": 1.0,
+   "value": 0.4
+  }
+ },
+ {
+  "id": "Q01-FAMILY-RECOVERY:f03b_band",
+  "status": "PASS",
+  "values": {
+   "alpha_n": 0.01066546623748567,
+   "design_alpha": 0.05,
+   "k": 32.0,
+   "k_eff": 22.0,
+   "n": 320.0,
+   "n_eff": 228.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "p0": 0.1,
+   "tolerance": 0.05,
+   "value": 0.1
+  }
+ }
+]

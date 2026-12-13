@@ -1,0 +1,241 @@
+# ODYS offline check of the public repository: `./odys check --profile export` on pull requests to main and on pushes
+# to it.
+#
+# What it runs and how it is judged
+# * Read-only. `permissions: contents: read`; no secrets, no registry login, nothing commits or pushes, and no
+#   `pull_request_target`, so code from a fork never runs with base-repository credentials.
+# * It runs what docs/DEVELOPMENT.md tells a developer to run in the public repository: `./odys check --profile
+#   export`. That profile declares, by exact id and with a reason, every test that needs private lab evidence, the lab
+#   store or the research data that this repository does not contain. They are reported UNAVAILABLE: not run and
+#   never counted as passed. Any skip the manifest does not declare fails its item.
+# * `odys check` exits 0 when every item passed, 1 when an item is FAIL, TIMEOUT or NOT RUN, 2 when it refused to start
+#   and 3 when every item passed but the run took longer than the budget measured on the development VM. The last step
+#   reads the report (ODYS-CHECK.json) and decides:
+#     - any FAIL or TIMEOUT, a refusal, a missing or unreadable report, tracked files modified by the run, or an item
+#       that is missing from the report: the job fails;
+#     - NOT RUN fails the job, unless an item is listed in ALLOWED_NOT_RUN below (empty: none is) and gives the exact
+#       reason `odys check` prints when the model runtime is absent; such an item would be a warning, never a pass;
+#     - over budget (exit 3) with every item passed: a warning, because the budget was measured on another machine.
+# * The model runtime (docs/QUICKSTART.md) is installed from the exact pins of
+#   apps/odys-models/runtime-requirements.txt (Python 3.12.3, linux-x86_64; about 655 MB, of which nvidia-nccl-cu13 is
+#   about 205 MB; no GPU is used). If that install fails, the job fails: the model contract tests must run in CI.
+# * Actions are pinned by commit SHA, and the checkout leaves no credentials behind. The `go` command of the runner
+#   image runs with GOTOOLCHAIN set to the go_toolchain of tools/check/manifest.json (go1.24.0: the one pin of the Go
+#   test toolchain, which `odys check` itself sets for every Go test and `odys setup` fetches), so every Go step uses
+#   that toolchain whatever version the image ships: the image's Go 1.26 vet refuses a format in the frozen arena module
+#   that Go 1.24 accepts, and under go1.22 the arena's stepped test clock never advances. The first step after the
+#   checkout reads the pin; one step, before the check, fetches that toolchain and the modules of both Go modules with
+#   the network on, and checks the version; the check itself runs with the Go proxy off and uses the same cached
+#   toolchain. This pin is for tests only: the production build (`odys setup --build`, the Dockerfiles) builds with
+#   GOTOOLCHAIN=local.
+# * Time on a hosted runner: before the release, an earlier form of this job (4 workers, a cold build cache) took 17 to
+#   19 minutes for the check, of which arena-go was about 1,000 s. The check now runs with --jobs 2 (the manifest
+#   default is 4): arena-go takes one worker for most of the run and its `go test` already uses every CPU, so the other
+#   items run one at a time beside it instead of three at a time. Their limits were measured with 4 CPUs and a warm
+#   cache; in one of those runs factory-contracts reached its 150 s limit. It adds little wall-clock time, since the
+#   arena sets it.
+#
+# The second job (web) runs the Mission Control web unit tests, typecheck, lint, the generated API type check and the
+# build from the exact lockfile.
+name: ODYS offline check
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odys-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: odys check (export profile)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ODYS_PYTHON: python
+      # Items that may be NOT RUN without failing the job (only with the absent-runtime reason). None.
+      ALLOWED_NOT_RUN: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # every later Go step of this job, the offline check included, runs under this toolchain (see the header)
+      - name: Go test toolchain (go_toolchain of tools/check/manifest.json)
+        run: |
+          set -euo pipefail
+          tc=$(python3 -I -c "import json; print(json.load(open('tools/check/manifest.json'))['go_toolchain'])")
+          case "$tc" in go1.24.[0-9]*) ;; *) echo "::error::go_toolchain $tc is not a Go 1.24 release"; exit 1;; esac
+          echo "GOTOOLCHAIN=$tc" >> "$GITHUB_ENV"
+
+      - name: Python 3.12.3
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12.3"
+
+      # ODYS_PYTHON is this bare interpreter. The two self-observability test files parse YAML (the alert rules and the
+      # Prometheus scrape configs) and fail without PyYAML, which the development VM's system Python ships.
+      - name: PyYAML for ODYS_PYTHON
+        run: |
+          python -m pip install --no-input --only-binary ':all:' PyYAML==6.0.4
+          python -I -c "import yaml; print('PyYAML', yaml.__version__)"
+
+      - name: Model runtime from exact pins
+        run: |
+          set -euo pipefail
+          venv="$HOME/odys-venvs/models"          # where odys check looks for it (docs/QUICKSTART.md)
+          python -m venv "$venv"
+          "$venv/bin/pip" install --no-input -r apps/odys-models/runtime-requirements.txt
+          echo "model runtime: installed from the exact pins at $venv"
+
+      # The check runs offline (GOPROXY=off). Everything Go needs is fetched here, once, with the network on.
+      # `go test -list '^$'` then compiles and vets every test package into the build cache and runs no test: the item
+      # limits of the manifest were measured with a warm cache, and on a cold hosted runner the compile of both modules
+      # otherwise runs beside the Python items and inside their limits.
+      - name: Go toolchain and modules
+        run: |
+          set -euo pipefail
+          for m in arena apps/odys-mission-control; do
+            (cd "$m" && go version && go mod download && go list -deps -test ./... > /dev/null &&
+              go test -count=1 -list '^$' ./... > /dev/null)
+          done
+          test "$(go env GOVERSION)" = "$GOTOOLCHAIN"           # the pinned toolchain, not the image's
+
+      - name: Tools on this runner
+        run: |
+          set -euo pipefail
+          git --version
+          flock --version
+          test -x /usr/bin/ssh-keygen
+          test "$(GOPROXY=off go env GOVERSION)" = "$GOTOOLCHAIN" # as the offline check will run it
+          ./odys doctor --offline
+
+      - name: odys check --profile export
+        id: check
+        run: |
+          set +e
+          ./odys check --profile export --jobs 2 --out "$RUNNER_TEMP/odys-check"   # --jobs 2: see the header
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Verdict
+        if: always()
+        env:
+          CHECK_RC: ${{ steps.check.outputs.rc }}
+          REPORT: ${{ runner.temp }}/odys-check/ODYS-CHECK.json
+        run: |
+          python3 -I -B - <<'EOF'
+          import json, os, sys
+          rc = os.environ.get('CHECK_RC', '')
+          allowed = {i for i in os.environ.get('ALLOWED_NOT_RUN', '').split(',') if i}
+          need = 'requires ' + os.path.expanduser(os.environ.get('ODYS_MODELS_PYTHON', '~/odys-venvs/models/bin/python'))  # the absent-runtime reason
+          bad, warn, lines = [], [], []
+          try:
+              rep = json.load(open(os.environ['REPORT']))
+          except (OSError, ValueError) as e:
+              rep = None
+              bad.append('no readable report (%s); odys check exited %r' % (type(e).__name__, rc))
+          if rep is not None:
+              man = json.load(open('tools/check/manifest.json'))
+              prof = man['profiles']['export']
+              whole = {k for k, d in (prof.get('unavailable') or {}).items() if 'reason' in d}
+              expect = [i['id'] for i in man['items'] + prof.get('add', [])
+                        if i['id'] not in (prof.get('exclude') or {}) and i['id'] not in whole]
+              rows = {r['id']: r for r in rep.get('items', [])}
+              if rep.get('schema') != 'odys.check.report.v1' or rep.get('profile') != 'export':
+                  bad.append('the report is not an export-profile odys check report')
+              if rc not in ('0', '1', '3'):
+                  bad.append('odys check exited %r (2 is a refusal to start)' % rc)
+              if rep.get('stopped'):
+                  bad.append('the run was stopped')
+              if rep.get('tracked_files_modified') is not False:
+                  bad.append('tracked files were modified by the run (or that could not be read): %r' % rep.get('tracked_files_modified'))
+              if rep.get('lab_store') and not rep['lab_store'].get('untouched'):
+                  bad.append('a lab store changed during the run')
+              for i in expect:
+                  if i not in rows:
+                      bad.append('item %s is missing from the report' % i)
+              for i, r in sorted(rows.items()):
+                  s, why = r['status'], r.get('reason') or ''
+                  lines.append('| %s | %s | %s | %s |' % (i, s, r.get('tests') or '-', why.replace('|', '/')))
+                  if s == 'PASS':
+                      continue
+                  if s == 'NOT RUN' and i in allowed and why == need:
+                      warn.append('%s NOT RUN: %s (declared in ALLOWED_NOT_RUN; not a pass)' % (i, why))
+                  else:
+                      bad.append('%s %s: %s' % (i, s, why))
+              c = rep.get('counts', {})
+              if not any(r['status'] == 'PASS' for r in rows.values()) or not sum(r.get('tests') or 0 for r in rows.values()):
+                  bad.append('nothing passed or no test was executed')
+              if rc == '0' and rep.get('verdict') != 'GREEN':
+                  bad.append('exit 0 without a GREEN verdict')
+              if rc == '3' and not bad:
+                  warn.append('every item passed, but the run took %s s of a %s s budget measured on the development VM'
+                              % (rep.get('total_wall_s'), rep.get('budget_s')))
+              u = (rep.get('unavailable') or {}).get('counts', {})
+              summary = ['## odys check --profile export', '',
+                         '%s: %d PASS, %d FAIL, %d TIMEOUT, %d NOT RUN; UNAVAILABLE (declared, not run, not passed): %d item(s), '
+                         '%d command(s), %d test(s), %d declared that no item runs; exit %s'
+                         % (rep.get('verdict'), c.get('PASS', 0), c.get('FAIL', 0), c.get('TIMEOUT', 0), c.get('NOT RUN', 0),
+                            u.get('items', 0), u.get('commands', 0), u.get('tests', 0), u.get('not_run', 0), rc),
+                         '', '| item | status | tests | note |', '|---|---|---|---|'] + lines
+              with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a') as f:
+                  f.write('\n'.join(summary + [''] + ['- WARNING: ' + w for w in warn] + ['- FAILED: ' + b for b in bad]) + '\n')
+          for w in warn:
+              print('::warning title=odys check::%s' % w)
+          for b in bad:
+              print('::error title=odys check::%s' % b)
+          print('verdict: %s' % ('FAIL' if bad else 'PASS with %d declared NOT RUN item(s)' % len([w for w in warn if 'NOT RUN' in w])))
+          sys.exit(1 if bad else 0)
+          EOF
+
+      # No artifact action is used: its commit SHA could not be verified offline, and an unverified pin is worse than
+      # none. The report is printed instead.
+      - name: Show the report
+        if: always()
+        run: cat "$RUNNER_TEMP/odys-check/ODYS-CHECK.json" || echo "no report was written"
+
+  web:
+    name: Mission Control web (test, typecheck, lint, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/odys-mission-control/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.12.0"
+
+      - name: Install (exact lockfile)
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Generated API types match the OpenAPI contract
+        run: npm run check:api
+
+      - name: Build
+        run: npm run build

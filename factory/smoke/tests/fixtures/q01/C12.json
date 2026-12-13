@@ -1,0 +1,249 @@
+{
+ "baseline": {
+  "max_non2xx_ratio": 0.05,
+  "max_queue_depth": 5,
+  "min_requests_per_second": 0.5,
+  "require_targets_up": true
+ },
+ "baseline_reference": "EPISODE_INTERNAL_V1",
+ "campaign_id": "D9_MULTISEED_PILOT_V1",
+ "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+ "contract": "arena.d9.q01.v2",
+ "families": {
+  "F-BAD-DEPLOY": {
+   "effect": [
+    {
+     "metric": "target_non2xx_ratio_delta",
+     "op": ">=",
+     "value": 0.12
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "target_non2xx_ratio_delta",
+     "op": "<=",
+     "value": 0.05
+    }
+   ]
+  },
+  "F-ERROR-RATE": {
+   "effect": [
+    {
+     "metric": "target_non2xx_ratio_delta",
+     "op": ">=",
+     "value": 0.25
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "target_non2xx_ratio_delta",
+     "op": "<=",
+     "value": 0.05
+    }
+   ]
+  },
+  "F-KAFKA-CONSUMER-SLOWDOWN": {
+   "effect": [
+    {
+     "metric": "slot_queue_depth_growth",
+     "op": ">=",
+     "value": 14
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "slot_queue_depth_growth",
+     "op": "<=",
+     "value": 2.5
+    }
+   ]
+  },
+  "F-MINIO-LATENCY": {
+   "effect": [
+    {
+     "metric": "slot_datastore_p95_delta_s",
+     "op": ">=",
+     "value": 0.21
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "slot_datastore_p95_delta_s",
+     "op": "<=",
+     "value": 0.1
+    }
+   ]
+  },
+  "F-PG-LOCK-CONTENTION": {
+   "effect": [
+    {
+     "metric": "slot_op_rate_ratio",
+     "op": "<=",
+     "value": 0.765
+    },
+    {
+     "metric": "ns_non2xx_ratio_delta",
+     "op": ">=",
+     "value": 0.22
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "slot_op_rate_ratio",
+     "op": ">=",
+     "value": 0.8
+    },
+    {
+     "metric": "ns_non2xx_ratio_delta",
+     "op": "<=",
+     "value": 0.01
+    }
+   ]
+  },
+  "F-POD-CRASH": {
+   "effect": [
+    {
+     "metric": "target_pod_replaced",
+     "op": ">=",
+     "value": 1
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 60,
+    "from": "applied",
+    "start_offset_seconds": 0,
+    "to": "applied"
+   }
+  },
+  "F-RABBIT-CONSUMER-SLOWDOWN": {
+   "effect": [
+    {
+     "metric": "slot_queue_depth_growth",
+     "op": ">=",
+     "value": 29
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "slot_queue_depth_growth",
+     "op": "<=",
+     "value": 2.5
+    }
+   ]
+  },
+  "F-REDIS-LATENCY": {
+   "effect": [
+    {
+     "metric": "slot_datastore_p95_delta_s",
+     "op": ">=",
+     "value": 0.24
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "slot_datastore_p95_delta_s",
+     "op": "<=",
+     "value": 0.1
+    }
+   ]
+  },
+  "F-SERVICE-LATENCY": {
+   "effect": [
+    {
+     "metric": "target_http_p95_delta_s",
+     "op": ">=",
+     "value": 0.24
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "target_http_p95_delta_s",
+     "op": "<=",
+     "value": 0.1
+    }
+   ]
+  }
+ },
+ "post_recovery": {
+  "non2xx_abs_delta": 0.01,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "pre_injection": {
+  "non2xx_abs_delta": 0.005,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "preregistered_at": "2026-10-23T19:30:15Z",
+ "preregistered_by": "P Operator",
+ "recovery_observation": {
+  "start_offset_seconds": 20
+ },
+ "schema": "arena.d9.q01-tolerances.v2",
+ "status": "PREREGISTERED",
+ "telemetry": {
+  "max_gap_seconds": 15,
+  "min_samples": 4
+ },
+ "timing": {
+  "max_clock_skew_seconds": 1,
+  "min_baseline_seconds": 120,
+  "min_effect_seconds": 20,
+  "min_gate_a_gap_seconds": 120,
+  "min_pre_injection_seconds": 60,
+  "min_recovery_seconds": 20,
+  "pre_injection_seconds": 180
+ }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.anomaly.score.dist.v1",
+  "title": "Anomaly-score distribution",
+  "description": "Histogram of model scores per window.",
+  "x-odys-contract": "odys.anomaly.score.dist.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "window_rel",
+    "histogram"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "window_rel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_s",
+        "to_s"
+      ],
+      "properties": {
+        "from_s": {
+          "type": "number"
+        },
+        "to_s": {
+          "type": "number"
+        }
+      }
+    },
+    "histogram": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "edges",
+        "counts"
+      ],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "counts": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

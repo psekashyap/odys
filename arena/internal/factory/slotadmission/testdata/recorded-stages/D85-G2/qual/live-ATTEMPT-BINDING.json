@@ -1,0 +1,80 @@
+{
+  "actuator_instance": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1/F-REDIS-LATENCY",
+  "attempt_id": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1",
+  "binding": {
+    "authority_sha256": "9912299a428388b6b135c74f6b1118eeac0a0efe02779f5532aeb9f40becd258",
+    "family": "REDIS_SLOW",
+    "actuator_id": "F-REDIS-LATENCY",
+    "target_sha256": "2480bf1d0e09f98e54ca62f41646f74b930d925aeaaee4922b5cb2efa2011aba",
+    "target_identity": {
+      "build": {
+        "ArenaGateSHA256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+        "GeneratorSHA": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "KubeContext": "kind-arena-day6",
+        "ClusterUID": "5e5e0006-0000-4000-8000-5e5e00000006"
+      },
+      "world_id": "d8c2-37546ba49464",
+      "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "namespace_uid": "61229d3e-4845-4672-a883-153960ac0b7d",
+      "regime": "small_dense",
+      "seed": 91000085,
+      "world_bundle_sha256": "21c96f918e79335b7b6809669f4226c8a137da165e95ac3dc8f9a97313cd26ea",
+      "production_target_fact": {
+        "fault_family": "REDIS_SLOW",
+        "service": "svc-023",
+        "slot": "d0",
+        "expected_rps": 0.3705,
+        "min_caller_timeout_ms": 1000,
+        "worst_call_latency_ms": 30
+      },
+      "service_deploy_sha": {
+        "svc-000": "cd4fe34b3e41617fcad1f8b95ae940d1a4e6833c8b0b44b4c7117822e292c015",
+        "svc-001": "b9dbb1f524652d027bd9d4a70c7fc8eb9b868451f84ec12a27a93603dbfbed29",
+        "svc-002": "3f91d9db0ea665033dfb99eef435cb64a422adeff729e48d2d09bd2d384e122d",
+        "svc-003": "b4bb5e6a2a79a50d797f93b9e82bd4a8a5cb26c334e0f18cea57579010efcc4a",
+        "svc-004": "3b98b043583dcdc0706fc9376f8c2438552e32431b5c5d7414304914c5aafb0f",
+        "svc-005": "e957f39b3627868e82078243dde4a12c23b7c6be1061032b1833faef3d3b9514",
+        "svc-006": "a538c58e6d481a4c049010e2d934b075ffc8275ce2d1eadbd0dc26dcdc59ec07",
+        "svc-007": "867961b5894949ece61c5aadef66ff6300db29d1316e2c495aea119d7bce8010",
+        "svc-008": "5163e4cb4c11db02eee9fd1164aed0e60b7f5fbb700901ade364f1fa02dabcce",
+        "svc-009": "58743dba655502b04a411b56e289d2ca08a28904db1b83ebacdff22224386a06",
+        "svc-010": "eb246d259bcc9a7b7ca2b2c521d3109b7c2b87fb1c493275e4e22330cbfe0647",
+        "svc-011": "d80df8e286c255605c60f42f65f69a556cd440d512f0979c73bfd1b5dc388b60",
+        "svc-012": "4b720cc07e09802dc65d3106b0b17627c297f74543ab1414917568469468128d",
+        "svc-013": "22d782c10027b9a322ebc68d6a0005d7707e028c9c7e92c387b551036a596423",
+        "svc-014": "0bc6a62651d22036f51dd566897dc132d2729adc625cbde90cb0130f21e12d8f",
+        "svc-015": "64155d2e180d051550a081c0a7c3d0402f12a155e88c799f80f8bd948adcc4d7",
+        "svc-016": "0ec786e2d6746fa4422cfdab2a7dccbb0e0aeeba6350ad6b25ebafcba043afa6",
+        "svc-017": "d09eeb557e84b3b7f40fbd9811f07e5c23334fc9953198ca0310fe574a321132",
+        "svc-018": "82b4f27b2af6f9274070fb1f3e0b8f76f9cb55b5a749f8601068b500cfea2c6e",
+        "svc-019": "1faf5647ed96525b7a2ace249b7d6e12a7aadb23b9d6adcc5a2645fac002ebc2",
+        "svc-020": "c42327868a23ff9ffc4ce29fe72643e3e50cbca1299d8a8c4171384f22af71fe",
+        "svc-021": "6c032c93cdb9e497aaede495e8925bb4276820eb1c44026dd6ad30a0dd8410a1",
+        "svc-022": "67327b57f75cf25d3a33230ed58fd8f5ad0eeea8003ca61d606c71b75a884bb8",
+        "svc-023": "7e8828f304d3eee985a36a26622db5224e950df529a4c0c46414d0d18f5d1d46",
+        "svc-024": "eef630c4b5f4b51ce46d845cae64dcedcc32a8f48ed8a2f96dee3abd48839aea",
+        "svc-025": "2ad5157f7d55cc38f7c3a3ebd6d029235e1ce7ca6e0c5f55536300b346bbceb1",
+        "svc-026": "236704c2124f58aa13a739250b46f3c15daedaadae46d9787b7cd13c7d8f0f38",
+        "svc-027": "ac02e56041e37514c895e7953af47b29d47bdecc1a9ae5a091b978c1d96056dc",
+        "svc-028": "e4fe0129da96f369a679bbf65348badf458767522e47f23f7ad47542c66cb067"
+      },
+      "build_provenance": {
+        "schema_version": "arena.build.provenance.v1",
+        "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_source": "https://github.com/psekashyap/odys",
+        "verification_status": "verified"
+      }
+    },
+    "namespace": "arena-d8c2-37546ba49464",
+    "target_ref": "target/d85-g2-gatea",
+    "rung_index": 0,
+    "params": {
+      "latency_ms": 300
+    },
+    "attempt_id": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1",
+    "actuator_instance": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1/F-REDIS-LATENCY"
+  }
+}

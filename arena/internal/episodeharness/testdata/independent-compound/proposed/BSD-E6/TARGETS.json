@@ -1,0 +1,52 @@
+{
+  "episode": {
+    "faults": {
+      "F-REDIS-LATENCY": {
+        "params": {
+          "latency_ms": 300
+        },
+        "ref": "target/bsd-e6-redis-svc007-d0-300",
+        "service": "svc-007",
+        "slot": "d0"
+      },
+      "F-SERVICE-LATENCY": {
+        "params": {
+          "latency_ms": 300
+        },
+        "ref": "target/bsd-e6-sl-svc018-300",
+        "service": "svc-018",
+        "slot": ""
+      }
+    },
+    "world": {
+      "arena_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+      "arena_image_repository": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+      "cluster_cpu_milli": 12000,
+      "cluster_memory_mib": 48128,
+      "cluster_pods": 165,
+      "generation_config_version": "v4",
+      "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+      "load_profile": "HEALTHY_NORMAL",
+      "profile_name": "kind-local",
+      "regime": "small_dense",
+      "seed": 482302501,
+      "world_schema_version": "v1"
+    }
+  },
+  "qualify": {},
+  "targets": {
+    "target/bsd-e6-redis-svc007-d0-300": {
+      "container": "arena-node",
+      "deployment": "svc-007",
+      "kind": "redis",
+      "scope": "episode",
+      "slot": "d0"
+    },
+    "target/bsd-e6-sl-svc018-300": {
+      "container": "arena-node",
+      "deployment": "svc-018",
+      "kind": "workload_control",
+      "scope": "episode"
+    }
+  }
+}

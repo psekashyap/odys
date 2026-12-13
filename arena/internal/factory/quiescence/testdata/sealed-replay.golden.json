@@ -1,0 +1,577 @@
+{
+ "schema": "day9.v2.q01-v1-sealed-replay-golden.v1",
+ "source": "~/day9-live-roots/LOCAL-RESEARCH-V1 (69 sealed V1 Q01 verdicts) and ~/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved, read-only; case list as replayed byte-identical by REVIEW-GEN-D-5243357 (69/69); pinned 2026-11-04 by Workstream F from a read-only replay",
+ "records": [
+  {
+   "path": "Q01-TOLERANCES.json",
+   "sha256": "95c21b79601b850be51d0ebf6291043a954aafb94f31f448ba2e4cc0de3c4edb"
+  },
+  {
+   "path": "C12/Q01-V2-TOLERANCES.json",
+   "sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "path": "C13/Q01-V3-TOLERANCES.json",
+   "sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  }
+ ],
+ "cases": [
+  {
+   "case": "lr-case-p22",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "796bd9ba17007430806fb3a356f1a4f84d1410609cb137ab76f42a221fa400b6",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-case-p24",
+   "contract": "arena.d9.q01.v1",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "c79c0dc261ce1f73d01fd99d41d9554d08545a0778916eb5db1de083d7f20767",
+   "tolerances_sha256": "95c21b79601b850be51d0ebf6291043a954aafb94f31f448ba2e4cc0de3c4edb"
+  },
+  {
+   "case": "lr-case-p25",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "89344d67922fbb649118cce50c80e1cef86b502d86cc2b17bd71cedbfa848c76",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-case-p29",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "f79fcdb124ac44e188e77cc79194d8618bcd925833afbdc0eeaeb85f9f4a251d",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p02",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1ffd0775915b9c2980bdac19ce00ddd96ba61f050ea6720bbfe791586c06b3c4",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p03",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "26acb01fe29d3f0637a0315c5dfdf8f11a7983f0e1d66f723b3d0fab363c51ed",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p04",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "4e929b2faafc7fb9dc2fd4645fef5551b40d135d511597058f10619708c6abc9",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p05",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "9e9536290a560df322ba6f0064e33345247f1dd374548923f578924c3d046cbf",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p06",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "5946e892e52502c27332ec6678dfad6c5e3b4baf2507a701301f39f701cdf3f5",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p09",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "79668d146a633dc4e0d30534cf5619897b36d377b1bb56dff68eba2c64cbc5e5",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p10",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "9f014fd9cb3e7cfe5adb555ae81fc884e2bcce30a7b77ec142ffc76c3b629476",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p12",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1d50960016b4a23639a6753d71923a572ca696a13928c2359d7b6ca459ae7055",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p13",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "5e17b87068fe010e2b261b843385babfd5fc037a33915566f6987efbc41c73ad",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p14",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "2554699ea1385d6c4761eefd7d3ae02f980f33fa57dd360c44c56da36ed8b11f",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p15",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "64e80929fc7ff1583205541398559c62dcb07ba2835915d360a4dec8542566da",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p17",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "9e138a99a4134680f4fa629605bbebaeb56890afc32a615f3e6a15c6fdfcde6b",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p25",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "125a4340872707a2694bc2962f56c73f82e48f7727540aa587870003d547d72b",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p30",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "3c618f7396e01dd5289db7e65ce73bb0e4f63ae38995b8713b88939b0ea4e5d3",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p31",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "f5761d96f6597b112179da3ce9abfe1e15ade5679496b00f7ed215da4cd3705a",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p33",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "e07d891319cabc7c4eb5e01194df16bca8d6ddfc6da81f2bf823a3d3154e3a58",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p40",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "701b5a6a8eb30b8856bb6a650c5bbaf053a73817267e7e131601c92d471a82b6",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p41",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "d8b6db52025697b8c22e180ecce009691ead62ed9400e20e550836d4abba8d4f",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p43",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "8395b6d602db23da8f2f353d89b6c29861430248cc9a92b3b356571fa4479c54",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p44",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "2e6770da1a8b41f1006a4ee300cf16d937821306d972297c9759fa3aafce5537",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p47",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "e7ada8014e0448f7b4b48dedfb5149e9c64e2964a759aa3d5360e5764782b24f",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d2-p51",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "72f8ae833c20f4ee74bafa22fbe7af887043c612c84d3b0d326b92d3d1fc1ad4",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p53",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1715dbf4dd6d39fb57bdccb9b2c2c61e90097004ec6edafa7d971621ce4e855c",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p55",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "6d332113869de1170cbeee38359c7b418d48ad3409f62ee36200d718e483c155",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p56",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "26e2d52189a6e9449a11da854f6d28966806a9ec7940d678fd2eb266773eb74d",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p58",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1a724bcbb60fa3dd26416d27e4e4b9d83b1473228897ebf4b1b7d5030d179b75",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d2-p60",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "82d31d24c84cadb05ae5a337bd517465893a4f7ab181213c3f7ccd15aea37d90",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p02",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "783442c867180af78884b56c6ca1639de6a00cb615985fb1b198ff79eadf5e13",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p04",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "95a322582c7a0d602ccaa106ad337830bee43cc87143bec8deea6090e4cd5d75",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p07",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "a052844030e889dbd4d2db2e246c39776cb7c961229fef49ecb80552f6a30548",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p10",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "c9958055000aac74a87e4601e80389e8cf93d33dc057be6d41d7a6a97dc10215",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p12",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1e3f79b270dc226c5eefe2810e50dac3ba010d941539e248d4dc9f1db2f6e0dd",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p13",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "99ed4f64f970c7bdb33705322e3f8b485d609ed6d120647c9ce07a3fb8c75699",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p16",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "9e19422f19454bdea3a94eaefb21fa0693194f00790580b33e9b87fb49af714f",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p17",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "ddbf84540df6ef72f9c17f455660d2f0dfe7a3ac1c7f59b164b98f09ea42b52a",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p20",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "7e2951175d1608d230d803c5bd26a430bd5523030c767599845423f59aa937d9",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p22",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "3abae6720182dcda7dc3f0f6c356d15c795e9f373546bffc4ae74dc3039e3391",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p23",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "52487d3ba7517eff6683d617a7a7237b418c35e7438ac19244979c289d727b4b",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p24",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "35c497e2c605ed239352bd25b720cbac6e75fbc17352f27094c5e47e40781716",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p26",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "3857011f1b8f5718b642bc52d05d49d5acc48f1b0d29bc34efc346338e44c447",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p27",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "407a0c34581ac6bc1fc496e0e6593c5db6cd5db72342657c2929b114636b5d52",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p30",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "d8883b3087cb2f4698125516157ebc073e9b75cb6e1e82b3b4bd512823f04595",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p36",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "1611f143dd5d8c5e8ab74f743ca1b8f034c6fc9fa75978d6727cca1e0528d6a8",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p38",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "13ccfa1ae7aa2460bce662597d3a3ebff379acd3e619af2385a1914e73d39718",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p41",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "0e8b31d3889bc9b2381958e051f1c34264806de762eebc91c79bed150ccea743",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p42",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "8ec09dbf968bbe71076981f56568cc4cba8480e2da5d5118c94f088aad24f88d",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p43",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "2cb94607bc3b521a0f0f2479d910e001271fcb4e55ee55a76e456c27eaa38dd2",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p48",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "f810f885e38c80f36684b6b3d2d06ae3ce28fc5c54ce54eb91bf1ea5a4790a91",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p49",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "43c2f6a27f5fa98ee282cf3bf375267fc8f4cfeace555860bb599e71b2033510",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p55",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "f475b5147858300af5dc608380f25843d2c838bf7c82cfbc1dc6e51405c6f56e",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p56",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "0373430383aec16c0d718b83a18b62d90bb999b8954fea2462016a32fc517969",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p57",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "6e45225a4393157094e0c4278945896e70501e79f41e1a302a2e88f2c79380dc",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d3-p58",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "59dd54fa0566b18af2e3d02e2e420ddbdaad20200eb7378643081e021ccc222a",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d3-p60",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "2a96373e982c9d8f5d439e7ae4c9a51706662115db148313ede993c063160141",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p00",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "d8db66aaf117fc34aabca5137a7a0b843fd589f1ba99b3325114ac75c5d899dc",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p01",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "c3eb284bf5375347314d391b84032b3ad4b725e73dc89ee097d44d4f5653f10c",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d4-p04",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "f55bae0a5f011b32e4bfebc0070af92764fcd162c7d24a2c073839279de550ce",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p10",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "70023fade75d2f90127405c7a15171eac94ee5fc8496c16e65ad40d5f8d10a6a",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d4-p12",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "8e016582afa023041b7cc5f17b0ed2cfd4172f460e0610e5691bd91287ef90f3",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p14",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "032e48051cffd9f7bda4a00b97acf03eb5c9fc0e64f6b52b82b96ba3be82daa7",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d4-p19",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "838f5536e4db9e5d55869e432df60a0a243380b3dedcb0d379cfd498d88bfcd2",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d4-p22",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "c23d2acc11faf722564b931fad8dfc3534d6f2e291b478216172c6495650e233",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "case": "lr-d4-p24",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "32db0bc0f8bbd9aa05605a503c5d3ef815932193f7eea7c9a4e6105421433dfd",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p25",
+   "contract": "arena.d9.q01.v3",
+   "outcome": "REJECT",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "fc3eb10cbb4ee36595a7bfc9b60df175cfef132554a597cc82eef3dd79e13bad",
+   "tolerances_sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "case": "lr-d4-p28",
+   "contract": "arena.d9.q01.v2",
+   "outcome": "PASS",
+   "verdict": "evaluator-private/P000002/q01/Q01-VERDICT.json",
+   "sealed_verdict_sha256": "7feb928f7f294e7675fd032d249bdecf7953ad20bc0c10d27d64c60f6fcd609e",
+   "tolerances_sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  }
+ ],
+ "counts": {
+  "arena.d9.q01.v1": 1,
+  "arena.d9.q01.v2": 42,
+  "arena.d9.q01.v3": 26
+ }
+}

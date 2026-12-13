@@ -1,0 +1,201 @@
+{
+ "audit": {
+  "checks": {
+   "seq": 8,
+   "sha256": "4f93678a663d30099e73fc34d624997ed33cb6482398ff80b78811f67029e87b"
+  },
+  "decision": {
+   "seq": 9,
+   "sha256": "60c395539c117a4ec173d4139e3085027e8352f8a7670aac05048dfdbdcab5d5"
+  },
+  "execution": {
+   "seq": 11,
+   "sha256": "02f8a725ed63c1dbdd2ebfa2c64e3558b82b1d98f6a78c7b0441f79501b49a6b"
+  },
+  "execution_started": {
+   "seq": 10,
+   "sha256": "137bef75caf67f986c50ed19070eba2fa936304fd4e7d4c7d519bcb5bd7cc134"
+  },
+  "outcome": {
+   "seq": 13,
+   "sha256": "926c2e8b24f2ef71ebb025fd195ed22a59d28e0e4caa099d3f19e59c6addf66d"
+  },
+  "request": {
+   "seq": 7,
+   "sha256": "68bdf69fe2d3d53f2d3c2f6a1da10db65f673f90d5f63e021f4c06a1c3699dfb"
+  },
+  "response": {
+   "seq": 14,
+   "sha256": "3f60d94ebb63989917a87ef2279bdba081d87175a31be2971f1e0df838a99a98"
+  }
+ },
+ "checks": [
+  {
+   "check": "POLICY_VALID",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ACTION_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TTL_WITHIN_POLICY",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "WORLD_NAMESPACE",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "EFFECT_OBSERVED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ONE_ACTION_PER_EPISODE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "V1_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "V2_EXPERIMENT_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "FACTORY_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "NO_INEPISODE_FACTORY_REMEDIATION",
+   "class": "BLOCK",
+   "detail": "none",
+   "ok": true
+  },
+  {
+   "check": "NAMESPACE_OWNED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TARGET_IS_WORKLOAD",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TARGET_STATE_READ",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PARAMS_WITHIN_POLICY",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BLAST_RADIUS",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_ROLLOUT_IN_PROGRESS",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  }
+ ],
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_hash": "63593fc37bcaea1808ade73d8ff45e531264e121c51575c2225f9aee8ad4f719",
+ "decision_id": "dec-0003",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry"
+  },
+  {
+   "kind": "recovery_measurement",
+   "outcome": "RECOVERED",
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/recovery",
+   "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+ ],
+ "execution_record": {
+  "audit": {
+   "seq": 11,
+   "sha256": "02f8a725ed63c1dbdd2ebfa2c64e3558b82b1d98f6a78c7b0441f79501b49a6b"
+  },
+  "executor": "fake",
+  "finished_at": "2026-12-05T16:57:20Z",
+  "intervention_audit": {
+   "outcome_sha256": "921e2d1bd7623be72dd5bbef3072a68b6ce172b17b644a5537f0b9d13c361cd1",
+   "pre_intervention_sha256": "cf0c54463cf974b0537bf9fbc2f5647990e07e5115152d0bcb07cb04e284c760"
+  },
+  "ok": true,
+  "op": "rollout_restart",
+  "rc": 0,
+  "started_at": "2026-12-05T16:57:20Z",
+  "timed_out": false
+ },
+ "expires_at": "2026-11-03T00:05:10Z",
+ "final_outcome": "RECOVERED",
+ "idempotency_key": "idem-0003",
+ "mode": {
+  "config_problems": [],
+  "configured": "AUTO_RECOVER",
+  "effective": "AUTO_RECOVER",
+  "requested": "AUTO_RECOVER"
+ },
+ "outcome_evaluation": {
+  "disposition": null,
+  "evaluated_at": null,
+  "evaluation_result_sha256": null,
+  "evaluator": null,
+  "measurement_ref": "odys-api:/api/v1/factory/experiments/ep-abc123/recovery",
+  "measurement_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "outcome": "RECOVERED",
+  "time_to_recovery_s": 42.0
+ },
+ "policy": {
+  "sha256": "48645546c48cd340ea14bf423b5bb305a7c41ccd69a9cb254dd7ef7b635bb9bb",
+  "tier": "LOW"
+ },
+ "reasons": [
+  {
+   "code": "OUTCOME_MEASURED",
+   "detail": "RECOVERED"
+  }
+ ],
+ "received_at": "2026-11-03T00:00:10Z",
+ "recovery_measurement_ref": {
+  "outcome": "RECOVERED",
+  "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/recovery",
+  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "request_sha256": "82ad617093c4cc018c3f5f542cc3ac9e8d2be5f81ca5613002e771f59393db50",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "COMPLETED",
+ "would_execute": null
+}

@@ -1,0 +1,272 @@
+{
+ "acceptance": {
+  "checks": [
+   {
+    "alpha_allocated": {
+     "design_alpha": 0.025,
+     "family_alpha": 0.05,
+     "holm_family": "episode",
+     "m": 2,
+     "rank_rule": "bonferroni"
+    },
+    "criterion": {
+     "op": "<=",
+     "unit": "ratio",
+     "value": 0.8
+    },
+    "direction": "decrease",
+    "disposition_rules": {
+     "INCONCLUSIVE": "after the run, when the judged window holds fewer than n_required x inflation operations or a telemetry gap exceeds the tolerance",
+     "INFEASIBLE": "refuse before the run when no observation window within the class-S bounds reaches n_required x inflation at the measured slot op rate"
+    },
+    "h0": "the fault leaves slot_op_rate_ratio at or above the criterion 0.8",
+    "h1": "slot_op_rate_ratio passes the criterion 0.8 (decrease)",
+    "histogram_resolution": {
+     "applies": false,
+     "bounds_s": null,
+     "halfwidth_at_criterion": null,
+     "rule": "counter statistic: no histogram resolution term"
+    },
+    "id": "F04-SLOT-OP-RATE",
+    "mde_ref": {
+     "family": "F04",
+     "metric": "slot_op_rate_ratio",
+     "policy_sha256": "ab8d20b45aad4501d948ef1c6c0b29c496adfd059e4a2cde97041ec0388e9fd0",
+     "value": 0.6
+    },
+    "member": null,
+    "metric": "slot_op_rate_ratio",
+    "n_effective_rule": {
+     "formula": "n_eff = n / (1 + 2 sum rho_k) (initial positive sequence on the measured healthy per-window counts)",
+     "inflation": 1.4,
+     "method": "integrated_autocorrelation"
+    },
+    "n_required": {
+     "formula": "n >= phi (s0^2 + s1^2) ((z_{1-a} + z_{1-b}) / (c - mde))^2 at a = design_alpha",
+     "unit": "operations",
+     "value": 240
+    },
+    "power": {
+     "at_mde": 0.86,
+     "target": 0.8
+    },
+    "role": "effect"
+   },
+   {
+    "alpha_allocated": {
+     "design_alpha": 0.025,
+     "family_alpha": 0.05,
+     "holm_family": "episode",
+     "m": 2,
+     "rank_rule": "bonferroni"
+    },
+    "criterion": {
+     "op": ">=",
+     "unit": "per_s",
+     "value": 0.05
+    },
+    "direction": "increase",
+    "disposition_rules": {
+     "INCONCLUSIVE": "after the run, when the judged window holds fewer than n_required x inflation operations or a telemetry gap exceeds the tolerance",
+     "INFEASIBLE": "refuse before the run when no observation window within the class-S bounds reaches n_required x inflation at the measured slot op rate"
+    },
+    "h0": "the fault leaves slot_lock_timeout_rate at or below the criterion 0.05",
+    "h1": "slot_lock_timeout_rate passes the criterion 0.05 (increase)",
+    "histogram_resolution": {
+     "applies": false,
+     "bounds_s": null,
+     "halfwidth_at_criterion": null,
+     "rule": "counter statistic: no histogram resolution term"
+    },
+    "id": "F04-LOCK-TIMEOUT",
+    "mde_ref": {
+     "family": "F04",
+     "metric": "slot_lock_timeout_rate",
+     "policy_sha256": "ab8d20b45aad4501d948ef1c6c0b29c496adfd059e4a2cde97041ec0388e9fd0",
+     "value": 0.2
+    },
+    "member": null,
+    "metric": "slot_lock_timeout_rate",
+    "n_effective_rule": {
+     "formula": "n_eff = n / (1 + 2 sum rho_k) (initial positive sequence on the measured healthy per-window counts)",
+     "inflation": 1.4,
+     "method": "integrated_autocorrelation"
+    },
+    "n_required": {
+     "formula": "Poisson: n >= ((z_{1-a} sqrt(c) + z_{1-b} sqrt(mde)) / (mde - c))^2 x window at a = design_alpha",
+     "unit": "operations",
+     "value": 180
+    },
+    "power": {
+     "at_mde": 0.91,
+     "target": 0.8
+    },
+    "role": "effect"
+   }
+  ],
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Bonferroni over the m checks of one family: each check is judged at the fixed per-check level design_alpha = family_wise.alpha / m, so P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any dependence between the checks. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a true-null check is falsely rejected with probability at most alpha / m.",
+   "method": "bonferroni"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "70009f4b19016ca188728600723c48a0dd0f56b892bcb8e0ca5b3aaefb8b082b"
+  },
+  "tolerances": {
+   "derivation_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+   "policy_sha256": "ab8d20b45aad4501d948ef1c6c0b29c496adfd059e4a2cde97041ec0388e9fd0",
+   "schema": "arena.d9.q01-tolerances.v4",
+   "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+  }
+ },
+ "adoption": "requires independent review and the operator authority named by the V2 delegation; never automatic",
+ "amplification": {},
+ "at_rate": null,
+ "binding": null,
+ "capacity": {},
+ "causes": [],
+ "conditions": [],
+ "content_sha256": "a168aee77c239fbb80690b8f4e9f8e041b8d167f625ed6fa1781cbc2e411af82",
+ "contract_id": "small-sparse-s4711.F04.c1",
+ "effective": false,
+ "envelope": {},
+ "evaluation": {
+  "evaluator_id": "odys-v2-independent-evaluator",
+  "version": "1"
+ },
+ "executor": {
+  "schema": "odys.factory.v2.executor-config.v1",
+  "sha256": "2e9c16d69d1804c44b94566a80b840dec414e8e9e344cd1328e265d5b5067ecf"
+ },
+ "freeze_at": "2026-11-04T10:00:00Z",
+ "lifecycle": {
+  "admission": null,
+  "derivation": {
+   "at": "2026-11-04T09:45:00Z",
+   "by": "ops/factory/v2/acceptance.py",
+   "inputs": {
+    "derivation_input_sha256": "a627bdc36cae46b6f88ccbfff2eea40c90e32312e624426b1b60e2be9019f0c1",
+    "fault_requirements_sha256": "32c56d745b8c6aa660d5b3437c72e00e72eba9451eb0086e2aa9a4a715d58a88",
+    "science_policy_sha256": "ab8d20b45aad4501d948ef1c6c0b29c496adfd059e4a2cde97041ec0388e9fd0"
+   }
+  },
+  "discovery": {
+   "at": "2026-11-04T08:30:00Z",
+   "by": "ops/factory/v2/world_planner.py",
+   "inputs": {
+    "world_profile_sha256": "66dc6197e4d9a5a79fbc2cd402c2f4cceb884c685648d99f9762dcce1e6b9d53"
+   }
+  },
+  "freeze": {
+   "at": "2026-11-04T10:00:00Z",
+   "by": "ops/factory/v2/tools/contract_cli.py",
+   "inputs": {
+    "derivation_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "tolerances_sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+   }
+  },
+  "pre_injection_measurement": {
+   "at": "2026-11-04T09:13:00Z",
+   "by": "ops/factory/v2/measure_export.py",
+   "evidence_ids": [
+    "small-sparse-s4711/gate-a#healthy"
+   ],
+   "inputs": {
+    "stage_sha256sums_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "world_measurement_sha256": "dc6823fdad96f5c8290a690cdb264c89317df782440ebc313531c28f2dc326ee"
+   }
+  }
+ },
+ "measurement_seal": {
+  "evidence_ids": [
+   "small-sparse-s4711/gate-a#healthy"
+  ],
+  "sealed_at": "2026-11-04T09:12:00Z",
+  "stage_id": "stages/small-sparse-s4711/gate-a",
+  "stage_sums_sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+ },
+ "members": {
+  "by_step": {
+   "m1": {
+    "actuator": "F-PG-LOCK-CONTENTION",
+    "derivation_input": {
+     "schema": "odys.factory.v2.derivation-input.v1",
+     "sha256": "a627bdc36cae46b6f88ccbfff2eea40c90e32312e624426b1b60e2be9019f0c1"
+    },
+    "family": "F04",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "32c56d745b8c6aa660d5b3437c72e00e72eba9451eb0086e2aa9a4a715d58a88"
+    },
+    "target": {
+     "service": "svc-orders",
+     "slot": "pg-main"
+    }
+   }
+  },
+  "compound_spec": null
+ },
+ "notes": [
+  "SYNTHETIC EXAMPLE (iface 1.3): the ADOPTED policy, its adoption record sha, decided_at and decided_by are illustrative only; no real approval or adoption is implied."
+ ],
+ "policy_adoption": {
+  "adoption_record": {
+   "schema": "odys.factory.v2.policy-adoption.SYNTHETIC-EXAMPLE",
+   "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "decided_at": "2026-11-04T09:40:00Z",
+  "decided_by": "SYNTHETIC EXAMPLE: no real approver",
+  "policy_sha256": "ab8d20b45aad4501d948ef1c6c0b29c496adfd059e4a2cde97041ec0388e9fd0",
+  "proposal": {
+   "id": "V2-SC-1-r6-CLASS-B.r3",
+   "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+  },
+  "status": "ADOPTED"
+ },
+ "power": {
+  "alpha": 0.05,
+  "power": 0.8
+ },
+ "provenance": {},
+ "safety": {},
+ "schedule": {
+  "steps": [
+   {
+    "family": "F04",
+    "offset_s": 420,
+    "step_id": "m1",
+    "ttl_s": 180
+   }
+  ]
+ },
+ "schema": "odys.factory.v2.experiment-contract.v2",
+ "scientific_sha256": "34d0e346a07ef35ef5a22444ec448743670795b25bf5a06c4e1ba296adccfe69",
+ "scope": {
+  "environment_sha256": null,
+  "families": [
+   "F04"
+  ],
+  "profile_id": "small-sparse",
+  "regime": "small_sparse",
+  "relationship": "single",
+  "world_profile": {
+   "schema": "odys.factory.v2.world-profile.v2",
+   "sha256": "66dc6197e4d9a5a79fbc2cd402c2f4cceb884c685648d99f9762dcce1e6b9d53"
+  }
+ },
+ "status": "FROZEN",
+ "v1_reference": {
+  "envelope_rule": null,
+  "governing": false,
+  "labels": {
+   "F04-SLOT-OP-RATE": {
+    "source": "no V1 Q01 record binds F04 (never qualified)",
+    "value": null
+   }
+  },
+  "source": "V1 r3 criteria, comparison labels only (V2-SC-1 r6: derived acceptance governs)"
+ },
+ "verdict": "ADMISSIBLE_CANDIDATE",
+ "workload": {}
+}

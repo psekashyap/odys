@@ -1,0 +1,74 @@
+{
+  "actuator_instance": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7/F-PG-LOCK-CONTENTION",
+  "attempt_id": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7",
+  "binding": {
+    "authority_sha256": "ab99e89c49642e52860e5be34bed9190db19f871de3dd9d96895997432637460",
+    "family": "DB_LOCK_CONTENTION",
+    "actuator_id": "F-PG-LOCK-CONTENTION",
+    "target_sha256": "343bbfe97951cc63b1836099a5015000f1deb526110c9057cecc344215e0daad",
+    "target_identity": {
+      "build": {
+        "ArenaGateSHA256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+        "GeneratorSHA": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "KubeContext": "kind-arena-day6",
+        "ClusterUID": "5e5e0006-0000-4000-8000-5e5e00000006"
+      },
+      "world_id": "d8c2-700106ac0e1a",
+      "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "namespace_uid": "8e9eebdf-7dba-4096-b0e6-07460429e04d",
+      "regime": "small_sparse",
+      "seed": 91000001,
+      "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+      "production_target_fact": {
+        "fault_family": "DB_LOCK_CONTENTION",
+        "service": "svc-006",
+        "slot": "d0",
+        "expected_rps": 0.2685,
+        "min_caller_timeout_ms": 1000,
+        "worst_call_latency_ms": 90
+      },
+      "service_deploy_sha": {
+        "svc-000": "d23fcdd9d3a282c134c2e9d6252f60b19d22ddc55cb8ce64a98da891c4908793",
+        "svc-001": "6df059df78b434372612475030ef26ea44be3bb3066b1f8913d1ab6334c5042d",
+        "svc-002": "13541de9b1622ad8d2ba039c8bcc6aaa748f29cb960bcc45a243dbcf9d7da647",
+        "svc-003": "d8d10deb576ca9be562df2f035c4180d192217e191ad3cc107bb4d9d5fb69769",
+        "svc-004": "3e233ae3480137fe91ecf5fe2ad278a3ae6cc42d016f6f91f27b709b1a5d06d0",
+        "svc-005": "00df09065ff51cb76deeebf489c02354bb737bba58ae60aa091f895e6856d0fd",
+        "svc-006": "12a80427b2c683d6eadff72955e2eedc1b4129370044590d3ebd99df11d8b8d3",
+        "svc-007": "c1b2471ae76e0242baad7fce4560affd371f4a781a8dc98dbca1851860d12d26",
+        "svc-008": "b7928f1ece45d243404136466e4fea8d341edbd72acb8f02cd8d8f3750485645",
+        "svc-009": "f39f8d571ea902269accbb4678b3ffe68ad2b737ce8fd1b2b21ea9276182e144",
+        "svc-010": "e268502e1653409f550801807ee1747f6972e877f910fad359bd86c7d3d87384",
+        "svc-011": "52579befb91738c4e2a0ae94ea0386f2656f0ed07da00eabc642061b8df59e28",
+        "svc-012": "c5ecee6cbe7cf99f528834d1e5fc2c0c4af2d2527ba5260e27680acc03ff58d5",
+        "svc-013": "62db440a1c9d7a2bf9a4aa3ceeb0d3d70e1a7f4c52b1fc0fb963deed5033c78d",
+        "svc-014": "e29be01845ed4379bbe1baecc75085821459ed68710da0cdc6e6cbd3a5945aba",
+        "svc-015": "728290e87fab868a2a425521b8c8035c83638f281b212346fd831960bed29ccf",
+        "svc-016": "613197160ae3fa97b3c8fcf833aa2d9f80ecd854bb0fafc324198897e86ac4c3",
+        "svc-017": "bf3fd631ce9e439d27af124ae796239ea30046935d9e0a52ecbff026c2497e16",
+        "svc-018": "95530b6c45ac094944607eaff41a3794f0b4963f4c767c767f0d9a2d22bd89fb",
+        "svc-019": "fc8d339ed638bee6c43d6726022bca7d1b9eec9be997fca799ff926ee7868ea9",
+        "svc-020": "e862f294f973bdde40e6416ea4451bba5a69c82f709dfde62e0cf8943ff84596",
+        "svc-021": "00daf7f509dd8dc135180f251329c1e32e73632c0e9cf8a5833f83d38827e6ac"
+      },
+      "build_provenance": {
+        "schema_version": "arena.build.provenance.v1",
+        "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_source": "https://github.com/psekashyap/odys",
+        "verification_status": "verified"
+      }
+    },
+    "namespace": "arena-d8c2-700106ac0e1a",
+    "target_ref": "target/s1-g7-gatea",
+    "rung_index": 0,
+    "params": {
+      "hold_ms": 240000,
+      "lock_rows": 1
+    },
+    "attempt_id": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7",
+    "actuator_instance": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7/F-PG-LOCK-CONTENTION"
+  }
+}

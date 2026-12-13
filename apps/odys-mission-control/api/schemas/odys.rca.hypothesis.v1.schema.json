@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.rca.hypothesis.v1",
+  "title": "Root-cause hypothesis",
+  "description": "A ranked candidate root cause with evidence.",
+  "x-odys-contract": "odys.rca.hypothesis.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "hypothesis_id",
+    "incident_id",
+    "candidate_service",
+    "rank",
+    "evidence_refs"
+  ],
+  "properties": {
+    "hypothesis_id": {
+      "type": "string"
+    },
+    "incident_id": {
+      "type": "string"
+    },
+    "candidate_service": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    },
+    "rank": {
+      "type": "integer"
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brainview_sha256",
+          "json_pointer"
+        ],
+        "properties": {
+          "brainview_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "json_pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        }
+      }
+    }
+  }
+}

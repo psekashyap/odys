@@ -1,0 +1,9 @@
+{
+ "actuation": "APPLIED",
+ "applied_at": "2027-01-15T08:06:40Z",
+ "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+ "fault_id": "F-ERROR-RATE",
+ "recovery": "RECOVERED",
+ "removed_at": "2027-01-15T08:08:40Z",
+ "state": "RECOVERY_VERIFIED"
+}

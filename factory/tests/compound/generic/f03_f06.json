@@ -1,0 +1,101 @@
+{
+ "case": "f03_f06",
+ "composition": "additive",
+ "plan_causes": [
+  "shared_budget"
+ ],
+ "planning": {
+  "a": {
+   "contaminated_by": [],
+   "judged_window_s": 105.0,
+   "removal_guard_s": 15.0,
+   "separation": "TARGET_DISJOINT"
+  },
+  "b": {
+   "contaminated_by": [],
+   "judged_window_s": 105.0,
+   "removal_guard_s": 15.0,
+   "separation": "TARGET_DISJOINT"
+  }
+ },
+ "spec": {
+  "attribution_plan": {
+   "interaction_metrics": [
+    "compound_overlap_error_ratio_excess",
+    "compound_overlap_slow_fraction_excess",
+    "compound_member_attribution"
+   ],
+   "member_metrics": {
+    "a": "target_non2xx_ratio_delta",
+    "b": "target_non2xx_ratio_delta"
+   },
+   "method": "each member's own-target signal over its attributable window (TARGET_DISJOINT: whole effect interval; otherwise its ALONE windows) vs the in-episode baseline; interaction on OVERLAP vs the additive expectation",
+   "rule": "compound_spec.acceptance_plan (Holm across members) + compound.py"
+  },
+  "content_sha256": "a6c6baaace3e9ea6f59138d71293d78f596626fa149e308d0ede8a09d1ef19cc",
+  "declared_at": "2026-11-04T11:00:00Z",
+  "declared_by": "ops/factory/v2/tests/compound/generic",
+  "members": [
+   {
+    "family": "F03",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "schedule": {
+     "at_s": 0,
+     "clear": "by_end",
+     "duration_s": 120
+    },
+    "signal": "error_ratio",
+    "step_id": "a",
+    "target": {
+     "service": "svc-c",
+     "slot": null
+    }
+   },
+   {
+    "family": "F06",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "schedule": {
+     "at_s": 60,
+     "clear": "by_end",
+     "duration_s": 120
+    },
+    "signal": "error_ratio",
+    "step_id": "b",
+    "target": {
+     "service": "svc-e",
+     "slot": null
+    }
+   }
+  ],
+  "observation_window_s": 400,
+  "propagation_edges": [],
+  "relationship": "independent",
+  "remediation": {
+   "mode": false
+  },
+  "schema": "odys.factory.v2.compound-spec.v1",
+  "shared_budget": {
+   "basis": "disjoint downstream closures: excess guard loads add (world-search r2 lever d)",
+   "composition": "additive",
+   "disjoint_targets": true
+  },
+  "spec_id": "generic-f03-f06",
+  "timing": {
+   "tolerance_s": 2
+  },
+  "world_profile": {
+   "schema": "odys.factory.v2.world-profile.v2",
+   "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+ },
+ "timing": {
+  "first_onset_s": 240,
+  "observation_window_s": 720
+ }
+}

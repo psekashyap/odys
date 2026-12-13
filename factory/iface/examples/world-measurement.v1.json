@@ -1,0 +1,295 @@
+{
+ "content_sha256": "feb368e2236cd2de0870a807634fd205d628386ad89e085113e112bd37420121",
+ "exporter": {
+  "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+  "tool": "ops/factory/v2/measure_export.py"
+ },
+ "gate_a": {
+  "crash_to_ready_s": {
+   "provenance": "MEASURED",
+   "source": "Gate-A pod delete -> replacement Ready",
+   "value": 11.5
+  },
+  "harness_check_latency_s": {
+   "provenance": "MEASURED",
+   "source": "max issue -> verdict time of the Gate-A recovery checks (upper bound)",
+   "value": 3.2
+  },
+  "kube_state_scrape_gaps_s": {
+   "provenance": "MEASURED",
+   "source": "max kube_state scrape gap over the healthy Gate-A segment (upper bound)",
+   "value": 5.0
+  },
+  "per_service": {
+   "svc-orders": {
+    "crash_to_ready_s": {
+     "provenance": "MEASURED",
+     "source": "Gate-A pod delete -> replacement Ready",
+     "value": 11.5
+    },
+    "rollout_s": {
+     "provenance": "MEASURED",
+     "source": "Gate-A rollout of svc-orders (kube events)",
+     "value": 42.0
+    }
+   }
+  },
+  "pod_churn_per_min": {
+   "provenance": "MEASURED",
+   "source": "healthy Gate-A segment pod events",
+   "value": 0.0
+  },
+  "rollout_s": {
+   "provenance": "MEASURED",
+   "source": "Gate-A rollout of svc-orders (kube events)",
+   "value": 42.0
+  }
+ },
+ "measured_at": "2026-11-04T09:13:00Z",
+ "measurement_id": "small-sparse-s4711-gate-a",
+ "namespace": "arena-ep-0123456789abcdef0123",
+ "schema": "odys.factory.v2.world-measurement.v1",
+ "segments": [
+  {
+   "design_effect": {
+    "method": "integrated autocorrelation time of the per-window target counts (initial positive sequence)",
+    "value": 1.4
+   },
+   "end": "2026-11-04T09:11:00Z",
+   "episode_id": "ep-gatea-0123456789abcd",
+   "evidence_id": "small-sparse-s4711/gate-a#healthy",
+   "files_read": {
+    "prometheus-export/SCRAPE-TIMESTAMPS.json": "4444444444444444444444444444444444444444444444444444444444444444",
+    "prometheus-export/http_request_duration_seconds_bucket.json": "3333333333333333333333333333333333333333333333333333333333333333",
+    "prometheus-export/http_requests_total.json": "2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "histogram_bounds_s": {
+    "target": [
+     0.005,
+     0.01,
+     0.025,
+     0.05,
+     0.1,
+     0.25,
+     0.5,
+     1.0,
+     2.5,
+     5.0,
+     10.0
+    ]
+   },
+   "latency": {
+    "target": {
+     "+Inf": 30,
+     "0.05": 20,
+     "0.1": 29,
+     "0.25": 30
+    }
+   },
+   "namespace": {
+    "errors": [
+     0,
+     1,
+     0,
+     0
+    ],
+    "requests": [
+     40,
+     42,
+     41,
+     39
+    ]
+   },
+   "phase": "healthy_episode",
+   "scrape": {
+    "gaps_s": [
+     5.0,
+     5.0,
+     5.1,
+     4.9
+    ]
+   },
+   "services": {
+    "svc-orders": {
+     "errors": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "histogram_bounds_s": [
+      0.005,
+      0.01,
+      0.025,
+      0.05,
+      0.1,
+      0.25,
+      0.5,
+      1.0,
+      2.5,
+      5.0,
+      10.0
+     ],
+     "latency": {
+      "+Inf": 30,
+      "0.05": 20,
+      "0.1": 29,
+      "0.25": 30
+     },
+     "latency_windows": [
+      {
+       "+Inf": 7,
+       "0.05": 5,
+       "0.1": 7
+      },
+      {
+       "+Inf": 8,
+       "0.05": 5,
+       "0.1": 8
+      },
+      {
+       "+Inf": 7,
+       "0.05": 5,
+       "0.1": 7
+      },
+      {
+       "+Inf": 8,
+       "0.05": 5,
+       "0.1": 7,
+       "0.25": 8
+      }
+     ],
+     "requests": [
+      7,
+      8,
+      7,
+      8
+     ]
+    },
+    "svc-worker": {
+     "errors": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "requests": [
+      6,
+      7,
+      6,
+      6
+     ]
+    }
+   },
+   "sha256": "9dc31d32869f82b30ee1760eed4f2b8c85b7c8e4ed75d2b21ae0abfd8ed26236",
+   "slots": {
+    "svc-orders/pg-main": {
+     "histogram_bounds_s": [
+      0.001,
+      0.005,
+      0.01,
+      0.05,
+      0.1,
+      0.25,
+      0.5,
+      1.0
+     ],
+     "kind": "datastore",
+     "latency": {
+      "+Inf": 48,
+      "0.005": 30,
+      "0.01": 45,
+      "0.05": 48
+     },
+     "ops": [
+      12,
+      11,
+      12,
+      13
+     ],
+     "ops_by_kind": {
+      "insert": [
+       1,
+       1,
+       1,
+       1
+      ],
+      "query": [
+       8,
+       7,
+       8,
+       9
+      ],
+      "update": [
+       3,
+       3,
+       3,
+       3
+      ]
+     },
+     "timeouts": [
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "svc-worker/orders-q": {
+     "arrival_counts": [
+      6,
+      8,
+      5,
+      6
+     ],
+     "consumed": [
+      6,
+      7,
+      6,
+      6
+     ],
+     "depth": [
+      0,
+      1,
+      0,
+      0
+     ],
+     "handler_mean_s": 0.02,
+     "handler_s": [
+      0.12,
+      0.14,
+      0.12,
+      0.12
+     ],
+     "kind": "queue"
+    }
+   },
+   "source": "sealed Gate-A stage export",
+   "start": "2026-11-04T09:10:00Z",
+   "step_s": 15,
+   "target": {
+    "errors": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "requests": [
+     7,
+     8,
+     7,
+     8
+    ]
+   }
+  }
+ ],
+ "stage": {
+  "kind": "gate_a",
+  "path": "stages/small-sparse-s4711/gate-a",
+  "sealed_at": "2026-11-04T09:12:00Z",
+  "sha256sums_sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+ },
+ "world_profile": {
+  "schema": "odys.factory.v2.world-profile.v2",
+  "sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+ }
+}

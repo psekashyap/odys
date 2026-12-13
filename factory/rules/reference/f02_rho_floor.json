@@ -1,0 +1,159 @@
+{
+ "_UNSIGNED_PROPOSAL_NOTICE": "UNSIGNED / PROPOSED (X32 program), revision 2 of P3-D10 rho V2. Raise-only successor of the installed P3-D10 table; effective only after an independent review, an operator decision and a PRODUCTION-AUTHORITY revision pinning its sha256. It needs the X32 planner change that accepts a drain window 0 < w <= 30 s (the installed planner requires exactly 30 s). Selection effect (disclosure): raising rho narrows the admissible world population toward lower-traffic worlds; conservative for safety, a selection effect for science, to be stated in every selection disclosure.",
+ "ceilings": {
+  "cumulative": 120000.0,
+  "ingress": 3.0,
+  "internal": 300.0,
+  "queue": 500.0,
+  "retry": 30.0,
+  "trace": 320000.0
+ },
+ "drain_burst_actuators": [
+  "F-KAFKA-CONSUMER-SLOWDOWN",
+  "F-RABBIT-CONSUMER-SLOWDOWN"
+ ],
+ "drain_window_s": 5.6,
+ "evidence": {
+  "basis": "measured guard maxima over the signed predictions of the 29 sealed C12-era stages (recomputed by the scientific reviewer from the guard ledgers): E1 ingress <= 1.15 (lr-d2-p02); E1 internal <= 1.27 (lr-d2-p02), 1.42 on lr-d2-p00 (deploy-halted, ingress 0); E1 cumulative <= 0.79, trace <= 0.67; GATE_A every metric <= 0.99; E2 of families that do not perturb a datastore (F01, F02, F06, F08) <= 1.01; E2 F09 MinIO latency internal 3.06 / 5.69, cumulative 1.20 / 1.33, trace 0.93 / 1.07, ingress <= 1.06 (lr-d2-p02, lr-d2-p06; cache bypass). F05 (Redis latency) takes the F09 row as a datastore-perturbing family (the same cache-bypass mechanism; outside the C13 scope).",
+  "decision": "DELEGATED-DECISIONS D20",
+  "drain_burst": "F07/F08 post-removal backlog drain (lr-d2-p02 E2: the 92 rps internal tick is the queue 74 -> 0 drain): the burst adds about B x k_c / 30 s to internal.",
+  "review": {
+   "path": "REPORTS-C11/DAY9-C13-RELEASE-REVIEW-SCI.md",
+   "section": "2. D10: internal-load headroom; MAJOR-2",
+   "sha256_prefix": "cd550811"
+  }
+ },
+ "parent": {
+  "path": "p3_d10_rho.json",
+  "sha256": "3f6ee2842af27cb62a505b26b96377fbcda2ead589ec552737b32bcfe6fa5662",
+  "version": 1
+ },
+ "raise_source": {
+  "note": "C15-MEDIUM raise-only child table (sealed maximum observed/predicted over every signed factory case, rounded up to 0.001; reviewed NO BLOCKER inside C15, verdict v2 cf81fa1a section 4). Its rho cells are taken cell-wise max with the parent, and its 5.6 s drain window is taken (the shorter window makes the drain-burst term larger, so it only refuses more); its schema day9.c15 is not taken. Path is the LR-resident copy (same sha256 as ~/nf-wt-c15/ops/factory/records/p3_d10_rho_c15.json).",
+  "path": "proposals/C15-MEDIUM/release/test-run-1cfafe0/stage/tools/p3_d10_rho_c15.json",
+  "sha256": "1f87fd87df0f8ad693f7757f778a0a7060d5b69b64aacc5163275a1b78dddcfd"
+ },
+ "raised": [
+  {
+   "cell": "E1.internal",
+   "from": 1.42,
+   "to": 1.661
+  },
+  {
+   "cell": "E1.queue",
+   "from": null,
+   "to": 2.084
+  },
+  {
+   "cell": "E2.F-BAD-DEPLOY.ingress",
+   "from": null,
+   "to": 1.012
+  },
+  {
+   "cell": "E2.F-ERROR-RATE.ingress",
+   "from": null,
+   "to": 1.133
+  },
+  {
+   "cell": "E2.F-KAFKA-CONSUMER-SLOWDOWN.internal",
+   "from": null,
+   "to": 1.895
+  },
+  {
+   "cell": "E2.F-MINIO-LATENCY.trace",
+   "from": 1.07,
+   "to": 1.073
+  },
+  {
+   "cell": "E2.F-RABBIT-CONSUMER-SLOWDOWN.internal",
+   "from": null,
+   "to": 1.036
+  },
+  {
+   "cell": "E2.F-SERVICE-LATENCY.cumulative",
+   "from": null,
+   "to": 1.359
+  },
+  {
+   "cell": "E2.F-SERVICE-LATENCY.internal",
+   "from": null,
+   "to": 2.81
+  },
+  {
+   "cell": "E2.F-SERVICE-LATENCY.trace",
+   "from": null,
+   "to": 1.043
+  },
+  {
+   "cell": "E2.F-REDIS-LATENCY.trace",
+   "from": 1.07,
+   "to": 1.073
+  }
+ ],
+ "revision": {
+  "changes": [
+   "drain_window_s 30 -> 5.6 (C15 window; the true conservative maximum of the two rules: MINOR-11)",
+   "E2.F-REDIS-LATENCY.trace 1.07 -> 1.073 (F05 takes the F09 row, raised with it: MINOR-12; F05 stays CANNOT_MEET: internal 5.7 unchanged)",
+   "raise_source.path -> LR-resident copy (MINOR-13)",
+   "selection-effect disclosure (NOTE-6)"
+  ],
+  "review": {
+   "findings": [
+    "MINOR-11",
+    "MINOR-12",
+    "MINOR-13",
+    "NOTE-6"
+   ],
+   "path": "REPORTS-X32-CROSS-WORLD/REVIEW-X32-SCIENCE-RELEASE.md",
+   "sha256": "53c12226fcd3d5e8f6a7ae844be1ada5467b49cb1e085da4a4b0227e25b1c868"
+  },
+  "revision": 2,
+  "supersedes": {
+   "path": "proposals/X32-CROSS-WORLD/P3-D10-RHO-V2.PROPOSED.json",
+   "sha256": "e52bc85ace8926aaf44021bb54b1548198e1acafcf811a24525d129bf8fc0e10"
+  }
+ },
+ "rho": {
+  "E1": {
+   "ingress": 1.15,
+   "internal": 1.661,
+   "queue": 2.084
+  },
+  "E2_by_actuator": {
+   "F-BAD-DEPLOY": {
+    "ingress": 1.012
+   },
+   "F-ERROR-RATE": {
+    "ingress": 1.133
+   },
+   "F-KAFKA-CONSUMER-SLOWDOWN": {
+    "internal": 1.895
+   },
+   "F-MINIO-LATENCY": {
+    "cumulative": 1.33,
+    "ingress": 1.06,
+    "internal": 5.7,
+    "trace": 1.073
+   },
+   "F-RABBIT-CONSUMER-SLOWDOWN": {
+    "internal": 1.036
+   },
+   "F-REDIS-LATENCY": {
+    "cumulative": 1.33,
+    "ingress": 1.06,
+    "internal": 5.7,
+    "trace": 1.073
+   },
+   "F-SERVICE-LATENCY": {
+    "cumulative": 1.359,
+    "internal": 2.81,
+    "trace": 1.043
+   }
+  },
+  "default": 1.0
+ },
+ "rule": "P3-D10 (C13 planner, HARD, refuse-only): for every stage k in {E1, GATE_A, E2} and guard metric m of a candidate, predicted(k,m) x stress x max(1, rho(k,m)) < ceiling(m); for an F07/F08 E2 additionally predicted(E2, internal) + stress x B_hi x k_c / drain_window_s < ceiling(internal). rho may only be raised (from new sealed stages) before a selection, never lowered; a refused candidate is CANNOT_MEET, never relaxed.",
+ "schema": "day9.c13.p3-d10-rho.v1",
+ "stress": 1.25,
+ "version": 2
+}

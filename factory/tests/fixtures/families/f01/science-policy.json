@@ -1,0 +1,104 @@
+{
+ "note": "TEST FIXTURE (C-F01, SYNTHETIC, never evidence, never adopted): an I3 science-policy.v1 naming the three F01 minimum effects (caller_visible_error_ratio_delta, target_readiness_gap_s, target_non2xx_ratio_delta) and the ci_level design note. Independent of science_policy.default_policy() (lead ruling, FAMILY-ROUND3 section 3). variants.absolute: an absolute-form target_readiness_gap_s entry used by one test (the test re-stamps).",
+ "policy": {
+  "alpha": 0.05,
+  "content_sha256": "49ef5bd12b4333bdf586f2ee27f174ebafd141f99c3fbf3939b3879ccd5d8bad",
+  "declared_at": "2026-11-03T23:40:00Z",
+  "declared_by": "family workstream C-F01: TEST FIXTURE ONLY (SYNTHETIC; not a proposal of any value; Workstream A declares the F01 entries)",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+  },
+  "minimum_effect": {
+   "F01": {
+    "caller_visible_error_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.caller_visible_error_ratio_delta",
+     "declared_at": "2026-11-03T23:40:00Z",
+     "declared_by": "family workstream C-F01: TEST FIXTURE ONLY (SYNTHETIC; not a proposal of any value; Workstream A declares the F01 entries)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured Gate-A crash-to-ready D of the same world and the measured healthy target call rate and error ratio",
+      "evidence_ids": [],
+      "formula": "excess_mde = 0.5 x lambda_t x D_lo x (1 - p0_ub)",
+      "mechanism": "replicas 1: the Service has no endpoint during D, so every synchronous call into the target fails fast; the nominal excess failed calls are lambda_t x D (1 - p0)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "target_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.target_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T23:40:00Z",
+     "declared_by": "family workstream C-F01: TEST FIXTURE ONLY (SYNTHETIC; not a proposal of any value; Workstream A declares the F01 entries)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the target replica count R of the I1 world profile and the measured healthy target error ratio",
+      "evidence_ids": [],
+      "formula": "delta = 0.5 / R",
+      "mechanism": "while one of R target replicas is down its share 1/R of target requests can fail; a residual of half that share after the replacement is a non-recovery of interest"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "target_readiness_gap_s": {
+     "baseline_quantity": "mechanism.nominal_effect.target_readiness_gap_s",
+     "declared_at": "2026-11-03T23:40:00Z",
+     "declared_by": "family workstream C-F01: TEST FIXTURE ONLY (SYNTHETIC; not a proposal of any value; Workstream A declares the F01 entries)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured Gate-A crash-to-ready D of the same world",
+      "evidence_ids": [],
+      "formula": "d_mde = 0.5 x D_lo",
+      "mechanism": "the deleted pod leaves the Deployment at spec - 1 Ready until its replacement is Ready: the nominal gap is the crash-to-ready D"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "notes": [
+   "design ci_level = 0.95: measured inputs enter at the end of their CI at this level that makes the requirement more demanding",
+   "TEST FIXTURE (C-F01): the F01 minimum effects as attenuation 0.5 x mechanism.nominal_effect.<metric>; never adopted"
+  ],
+  "policy_id": "f01-test-fixture-policy",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "DRAFT",
+  "v1_defaults_used": false,
+  "version": 1
+ },
+ "variants": {
+  "absolute": {
+   "target_readiness_gap_s": {
+    "declared_at": "2026-11-03T23:40:00Z",
+    "declared_by": "family workstream C-F01: TEST FIXTURE ONLY (SYNTHETIC; not a proposal of any value; Workstream A declares the F01 entries)",
+    "direction": "increase",
+    "form": "absolute",
+    "justification": {
+     "baseline_basis": "as relative",
+     "evidence_ids": [],
+     "formula": "d_mde = 2.0 s",
+     "mechanism": "as relative"
+    },
+    "provenance": "DECLARED",
+    "unit": "s",
+    "value": 2.0
+   }
+  }
+ }
+}

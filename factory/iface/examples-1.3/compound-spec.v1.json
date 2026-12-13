@@ -1,0 +1,116 @@
+{
+ "attribution_plan": {
+  "interaction_metrics": [
+   "compound_overlap_error_ratio_excess",
+   "compound_member_attribution"
+  ],
+  "member_metrics": {
+   "a": "slot_queue_depth_growth",
+   "b": "slot_datastore_slow_fraction",
+   "c": "target_http_p95_delta_s"
+  },
+  "method": "each member's own signal over its ALONE interval vs the baseline band; interaction on OVERLAP vs the larger ALONE value (disjoint Wilson CIs)",
+  "rule": "compound.py classification (BOTH_INJECTED_INTERACTING ... INADMISSIBLE), per member pair"
+ },
+ "content_sha256": "18d1adb2b98000f0fca322ba985153bc5dc3a19b6052db2d7a3fcccc1dd1ca9d",
+ "declared_at": "2026-11-04T09:40:00Z",
+ "declared_by": "ODYS compound workstream D (EXAMPLE)",
+ "members": [
+  {
+   "family": "F07",
+   "fault_requirements": {
+    "id": "small-sparse-s4711.F07",
+    "schema": "odys.factory.v2.fault-requirements.v1",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+   },
+   "min_growth": 20,
+   "schedule": {
+    "at_s": 0,
+    "clear": "by_end",
+    "duration_s": 180
+   },
+   "signal": "queue_backlog",
+   "step_id": "a",
+   "target": {
+    "service": "svc-worker",
+    "slot": "orders-q"
+   }
+  },
+  {
+   "family": "F04",
+   "fault_requirements": {
+    "schema": "odys.factory.v2.fault-requirements.v1",
+    "sha256": "8c2b50629761d30644dfc597aab1eb0fe0ce311a797ec4048ed9562107947a5c"
+   },
+   "match": {
+    "datastore_slot": "pg-main",
+    "service": "svc-orders"
+   },
+   "schedule": {
+    "after": {
+     "delay_s": 60,
+     "edge": "start",
+     "step": "a"
+    },
+    "clear": "by_end",
+    "duration_s": 100
+   },
+   "signal": "datastore_latency",
+   "slow_threshold_s": 0.25,
+   "step_id": "b",
+   "target": {
+    "service": "svc-orders",
+    "slot": "pg-main"
+   }
+  },
+  {
+   "effect_window_s": 60,
+   "family": "F02",
+   "fault_requirements": {
+    "id": "small-sparse-s4711.F02",
+    "schema": "odys.factory.v2.fault-requirements.v1",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "schedule": {
+    "at_s": 90,
+    "clear": "exact",
+    "duration_s": 60
+   },
+   "signal": "latency",
+   "slow_threshold_s": 0.5,
+   "step_id": "c",
+   "target": {
+    "service": "frontdoor",
+    "slot": null
+   }
+  }
+ ],
+ "observation_window_s": 600,
+ "propagation_edges": [
+  {
+   "call_slot": "svc-orders",
+   "from_step": "b",
+   "metric": "compound_propagation_edge_error_ratio",
+   "service": "frontdoor",
+   "to_step": "c"
+  }
+ ],
+ "relationship": "causal_chain",
+ "remediation": {
+  "mode": false
+ },
+ "schema": "odys.factory.v2.compound-spec.v1",
+ "shared_budget": {
+  "basis": "disjoint targets: guard loads add (WP4 r2 evidence)",
+  "composition": "additive",
+  "disjoint_targets": true
+ },
+ "spec_id": "qw-1-small-sparse-s4711",
+ "timing": {
+  "tolerance_s": 5
+ },
+ "world_profile": {
+  "schema": "odys.factory.v2.world-profile.v2",
+  "sha256": "66dc6197e4d9a5a79fbc2cd402c2f4cceb884c685648d99f9762dcce1e6b9d53"
+ }
+}

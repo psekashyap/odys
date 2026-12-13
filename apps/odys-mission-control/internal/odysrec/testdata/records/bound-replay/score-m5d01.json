@@ -1,0 +1,58 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+  "path": "research/ml5/SYNTHETIC-EXAMPLE.json",
+  "sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc"
+ },
+ "contributions": {
+  "method": "FORMULA_TERMS",
+  "supported": true,
+  "values": [
+   {
+    "contribution": 0.42,
+    "feature": "http_latency_mean_s"
+   }
+  ]
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "REPLAY",
+ "feature_record": {
+  "content_sha256": "f1e3b7d6a2018e5ef6b0809ad770e2dd6ed20ef6119d9af6a8a2ca86515a6f5a",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-bound-replay-0001"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": null,
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": 0.42,
+ "score_id": "sc-test-bound-replay-m5d01",
+ "seal": {
+  "content_sha256": "8ea6c76e8966fca5f972d4a40320f991b5094585a2eb0fdd18949ef3b55f0ec3",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "SCORED",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "SYNTHETIC-EXAMPLE",
+  "kind": "FITTED_FORMULA",
+  "stream_id": "M5-D01"
+ },
+ "threshold": {
+  "defined": false,
+  "source": "none fitted (M5 streams have no threshold)",
+  "value": null
+ },
+ "verdict": "NO_THRESHOLD"
+}

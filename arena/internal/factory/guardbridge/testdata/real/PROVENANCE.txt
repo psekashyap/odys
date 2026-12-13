@@ -1,0 +1,10 @@
+# REAL historical Day 8 guard evidence, copied read-only on 2026-10-15T10:01:31Z by A5.
+# Both runs executed guard v2 (guard.py sha256 5958e23ce863dfd893e440658540bd0ea4607ae73b42929c3c381da172ee3597) per their RUNNER.json preflight pins:
+#   S1-E2 : day8-live-diagnostics-c2/plan/finalize/S1-E2-20261013T184312Z/RUNNER.json (config sha 7dc6a66c...)
+#   BSD-H0: day8-live-diagnostics-v3/plan/finalize/BSD-H0/RUNNER.json (config sha 939fd218...)
+# Source files (sha256  ~/arena-day8-state/<path>):
+543bbc881f052b93831f3b8466caf936b87bd769d32eb08ad58c8abd126ed707  day8-live-diagnostics-c2/S1-E2-attempt-1/state/GUARD-LEDGER.jsonl
+5eeb125c3455f8ac971517572e74b5269a53a7133d0726076cadac696f2582e1  day8-live-diagnostics-c2/S1-E2-attempt-1/state/GUARD-RESULT.json
+7e6b4c7a10b2df4db1a0a53a38789fd4cc8863c7b2caa1bddebc4d39b1af2fba  day8-live-diagnostics-v3/BSD-H0-attempt-1/state/GUARD-LEDGER.jsonl
+f734a04574c75710b6a992cf21f0c78fdefa4e2ef3355d1a4563390deb1c3c01  day8-live-diagnostics-v3/BSD-H0-attempt-1/state/GUARD-RESULT.json
+4158254bdbe792123687089a9c3b51e59fe299fca850b1450784048752b1926e  day8-live-diagnostics-v3/BSD-H0-attempt-1/state/ABORT.json

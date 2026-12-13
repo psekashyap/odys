@@ -1,0 +1,41 @@
+{
+ "audit": {
+  "request": {
+   "seq": 19,
+   "sha256": "699cd7d3003ea893628b8da336b6ace1da94d85ad6e384f1f78a7c526091cdf3"
+  },
+  "response": {
+   "seq": 20,
+   "sha256": "bc873d19b72de1190479a574beb67f4127c6da4444dcefda71e3b372b98e8fac"
+  }
+ },
+ "checks": [],
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_hash": "63593fc37bcaea1808ade73d8ff45e531264e121c51575c2225f9aee8ad4f719",
+ "decision_id": "dec-0005",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry"
+  }
+ ],
+ "execution_record": null,
+ "expires_at": "2026-11-03T00:00:05Z",
+ "final_outcome": "NOT_EXECUTED",
+ "idempotency_key": "idem-0005",
+ "mode": null,
+ "outcome_evaluation": null,
+ "policy": null,
+ "reasons": [
+  {
+   "code": "TTL_EXPIRED",
+   "detail": "expired at 2026-11-03T00:00:05Z"
+  }
+ ],
+ "received_at": "2026-11-03T00:00:10Z",
+ "recovery_measurement_ref": null,
+ "request_sha256": "064eb298529109826d5aca756eb26372e8743d19c424c0bfe296b685024f7071",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "EXPIRED",
+ "would_execute": null
+}

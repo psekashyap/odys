@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.decision.v1",
+  "title": "Candidate decision",
+  "description": "A frozen Brain decision. EXECUTED is reserved: no executor exists.",
+  "x-odys-contract": "odys.decision.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "incident_id",
+    "policy_id",
+    "action",
+    "status",
+    "rationale_refs",
+    "frozen_at_rel",
+    "decision_sha256"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string"
+    },
+    "incident_id": {
+      "type": "string"
+    },
+    "policy_id": {
+      "type": "string"
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_service",
+        "params"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "target_service": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "value"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PROPOSED",
+        "APPROVED",
+        "REJECTED"
+      ]
+    },
+    "rationale_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brainview_sha256",
+          "json_pointer"
+        ],
+        "properties": {
+          "brainview_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "json_pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        }
+      }
+    },
+    "frozen_at_rel": {
+      "type": "number"
+    },
+    "decision_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

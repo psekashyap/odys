@@ -1,0 +1,127 @@
+{
+ "source": "D6 continuous campaign attempt D6CC1-G000013-s435852 (generator 33197534), world.json queues",
+ "provider": "kafka",
+ "backing_resource": "mq-kafka-001",
+ "queues": [
+  {
+   "queue": "queue-002",
+   "consumer": "svc-033"
+  },
+  {
+   "queue": "queue-004",
+   "consumer": "svc-023"
+  },
+  {
+   "queue": "queue-005",
+   "consumer": "svc-022"
+  },
+  {
+   "queue": "queue-006",
+   "consumer": "svc-031"
+  },
+  {
+   "queue": "queue-007",
+   "consumer": "svc-002"
+  },
+  {
+   "queue": "queue-008",
+   "consumer": "svc-020"
+  },
+  {
+   "queue": "queue-009",
+   "consumer": "svc-017"
+  },
+  {
+   "queue": "queue-010",
+   "consumer": "svc-015"
+  },
+  {
+   "queue": "queue-011",
+   "consumer": "svc-031"
+  },
+  {
+   "queue": "queue-012",
+   "consumer": "svc-017"
+  },
+  {
+   "queue": "queue-013",
+   "consumer": "svc-024"
+  },
+  {
+   "queue": "queue-014",
+   "consumer": "svc-011"
+  },
+  {
+   "queue": "queue-015",
+   "consumer": "svc-031"
+  },
+  {
+   "queue": "queue-016",
+   "consumer": "svc-011"
+  },
+  {
+   "queue": "queue-017",
+   "consumer": "svc-024"
+  },
+  {
+   "queue": "queue-018",
+   "consumer": "svc-012"
+  },
+  {
+   "queue": "queue-019",
+   "consumer": "svc-029"
+  },
+  {
+   "queue": "queue-020",
+   "consumer": "svc-020"
+  },
+  {
+   "queue": "queue-021",
+   "consumer": "svc-016"
+  },
+  {
+   "queue": "queue-022",
+   "consumer": "svc-002"
+  },
+  {
+   "queue": "queue-023",
+   "consumer": "svc-023"
+  },
+  {
+   "queue": "queue-024",
+   "consumer": "svc-001"
+  },
+  {
+   "queue": "queue-025",
+   "consumer": "svc-012"
+  },
+  {
+   "queue": "queue-026",
+   "consumer": "svc-030"
+  },
+  {
+   "queue": "queue-028",
+   "consumer": "svc-001"
+  },
+  {
+   "queue": "queue-030",
+   "consumer": "svc-005"
+  },
+  {
+   "queue": "queue-033",
+   "consumer": "svc-015"
+  },
+  {
+   "queue": "queue-034",
+   "consumer": "svc-005"
+  },
+  {
+   "queue": "queue-036",
+   "consumer": "svc-007"
+  },
+  {
+   "queue": "queue-038",
+   "consumer": "svc-021"
+  }
+ ]
+}

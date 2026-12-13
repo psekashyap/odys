@@ -1,0 +1,7 @@
+{
+ "calibrations": [],
+ "content_sha256": "adb613e717c73bf185cf74853a92e6154858413472510878e0c3f589ecc8ab46",
+ "note": "No calibration exists yet: the first one needs D-STAT-4 Gate-A evidence (>= 3 segments over >= 6 h, >= 1 h apart) on >= 2 derivation worlds of a stratum plus held-out validation worlds.",
+ "registry_version": 1,
+ "schema": "odys.factory.v2.qualify-calibration-registry.v1"
+}

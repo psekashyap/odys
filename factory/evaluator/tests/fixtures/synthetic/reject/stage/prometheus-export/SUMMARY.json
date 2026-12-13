@@ -1,0 +1,11 @@
+{
+ "end": 1800000900.0,
+ "metrics": {
+  "http_request_duration_seconds_bucket": 12,
+  "http_requests_total": 2,
+  "up": 2
+ },
+ "namespace": "arena-ep-5f0c1a2b3c4d5e6f7a8b",
+ "start": 1800000000.0,
+ "step_s": 5.0
+}

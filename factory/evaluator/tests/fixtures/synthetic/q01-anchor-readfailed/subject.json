@@ -1,0 +1,11 @@
+{
+ "actuator_id": "F-SERVICE-LATENCY",
+ "campaign_id": "V2-SYNTHETIC-FIXTURES",
+ "cluster_uid": "00000000-0000-4000-8000-000000000001",
+ "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+ "gate_a_end": "2027-01-15T07:55:00Z",
+ "queues_declared": false,
+ "seed": 1901234567,
+ "target_service": "svc-001",
+ "target_slot": ""
+}

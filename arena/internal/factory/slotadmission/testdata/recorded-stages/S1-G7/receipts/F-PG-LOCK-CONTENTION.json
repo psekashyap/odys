@@ -1,0 +1,133 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-PG-LOCK-CONTENTION",
+  "result": "QUALIFIED",
+  "provider_kind": "postgresql",
+  "operation": "postgres.held_lock",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "37ae0023bb3cd962cc9a9264a17dab5d1d1e7bb2993eae77fb96a1c8e7b51a9e",
+  "target_ref": "target/s1-g7-gatea",
+  "qualification_episode_id": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7",
+  "params": [
+    {
+      "name": "hold_ms",
+      "value": 240000
+    },
+    {
+      "name": "lock_rows",
+      "value": 1
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-PG-LOCK-CONTENTION",
+        "idempotency_key": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7/F-PG-LOCK-CONTENTION",
+        "observed_at": "2026-10-13T22:08:15.768505347Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-PG-LOCK-CONTENTION",
+        "idempotency_key": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7/F-PG-LOCK-CONTENTION",
+        "observed_at": "2026-10-13T22:08:46.778972115Z",
+        "window_start": "2026-10-13T22:08:15.768507744Z",
+        "window_end": "2026-10-13T22:08:46.778819965Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 13,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "lock_waiting_ops",
+            "value": 13,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-PG-LOCK-CONTENTION",
+        "idempotency_key": "gatea-5305fa962dc0230943ee26c3def2e2922b0f674913aa4aac0b5c3962c487e3c7/F-PG-LOCK-CONTENTION",
+        "observed_at": "2026-10-13T22:09:17.019905292Z",
+        "window_start": "2026-10-13T22:08:46.787265359Z",
+        "window_end": "2026-10-13T22:09:17.001664884Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 118,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "lock_waiting_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "go_version": "go1.22.12",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-13T22:09:17.123202895Z"
+}

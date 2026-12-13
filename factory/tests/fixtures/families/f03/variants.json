@@ -1,0 +1,288 @@
+{
+ "schema": "odys.factory.v2.tests.f03-fixture-variants.v1",
+ "provenance": "SYNTHETIC test fixture (C-F03): edits applied to the Family Lead's I1 fixture views (worlds.world_profile / world_measurement); not measured, never evidence. The test re-stamps the profile, re-points the measurement at it and re-stamps the measurement.",
+ "variants": {
+  "long_fault": {
+   "base": "small",
+   "why": "the small world with a declared 1200 s fault: the front door reaches n_required for every check (the REQUIREMENTS path)",
+   "edits": [
+    [
+     "profile.durations.fault_s",
+     1200
+    ]
+   ]
+  },
+  "noisy_baseline": {
+   "base": "small",
+   "why": "long_fault plus a measured 10 % healthy non-2xx at the front door: p0 enters the composite C null, pi = p + (1 - p) p0",
+   "edits": [
+    [
+     "profile.durations.fault_s",
+     1200
+    ],
+    [
+     "measurement.segments.0.target.errors",
+     [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3
+     ]
+    ]
+   ]
+  },
+  "bursty": {
+   "base": "small",
+   "why": "long_fault with the same 450 healthy requests arriving in bursts (per-step dispersion >> 1): a wider sufficiency margin",
+   "edits": [
+    [
+     "profile.durations.fault_s",
+     1200
+    ],
+    [
+     "measurement.segments.0.target.requests",
+     [
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0,
+      45,
+      0
+     ]
+    ]
+   ]
+  },
+  "trickle": {
+   "base": "unseen",
+   "why": "a low-traffic world: the front door and every other service measured at 15 requests per 300 s (0.05 rps; segment.target and segment.services)",
+   "edits": [
+    [
+     "measurement.segments.0.target.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.catalog.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.checkout.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.ledger.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.mailer.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.pricing.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ],
+    [
+     "measurement.segments.0.services.thumbnailer.requests",
+     [
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1,
+      2,
+      1
+     ]
+    ]
+   ]
+  },
+  "no_target": {
+   "base": "small",
+   "why": "every workload a statefulset: no F03 target (TOPOLOGY)",
+   "edits": [
+    [
+     "profile.services.*.kind",
+     "statefulset"
+    ]
+   ]
+  },
+  "no_metrics": {
+   "base": "unseen",
+   "why": "http_requests_total is not collected (TELEMETRY)",
+   "edits": [
+    [
+     "profile.telemetry.metrics",
+     [
+      "up"
+     ]
+    ]
+   ]
+  },
+  "closed_loop": {
+   "base": "large",
+   "why": "a traffic model other than open-loop Poisson: the n prediction is not defined (MECHANISM)",
+   "edits": [
+    [
+     "profile.traffic_plan.model",
+     "closed_loop"
+    ]
+   ]
+  },
+  "runtime_off": {
+   "base": "small",
+   "why": "long_fault with runtime control declared off on the front door svc-000: it is excluded; svc-001 (segment.services) stays eligible",
+   "edits": [
+    [
+     "profile.durations.fault_s",
+     1200
+    ],
+    [
+     "profile.services.0.runtime_control",
+     {
+      "value": false,
+      "provenance": "DECLARED"
+     }
+    ]
+   ]
+  },
+  "overdispersed_baseline": {
+   "base": "small",
+   "why": "noisy_baseline with a measured design_effect 4 of the front-door non-2xx fraction (I1 1.5): the p0 bounds widen (n0 / deff baseline requests)",
+   "edits": [
+    [
+     "profile.durations.fault_s",
+     1200
+    ],
+    [
+     "measurement.segments.0.target.errors",
+     [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3
+     ]
+    ],
+    [
+     "measurement.segments.0.design_effect",
+     {
+      "value": 4.0,
+      "method": "SYNTHETIC: windowed variance of the target non-2xx fraction / binomial variance"
+     }
+    ]
+   ]
+  }
+ }
+}

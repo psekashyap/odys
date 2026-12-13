@@ -1,0 +1,20 @@
+{
+ "schema": "odys.factory.v2.tests.generalization.compound-world.v1",
+ "note": "SYNTHETIC, never evidence. An arena private slot truth (config.SlotGroundTruth shape) written for the G/H 6 compound generality test: names no compound test or fixture uses. billing shares redis-pay with pay-api (an overlap); every other target closure is disjoint.",
+ "world": {
+  "source": "SYNTHETIC G/H 6 fixture tests/fixtures/generalization/compound-world.json",
+  "entry_services": ["gw"],
+  "slots": {
+   "gw": {"calls": {"c0": "pay-api", "c1": "catalog", "c2": "inbox", "c3": "search", "c4": "report", "c5": "notify", "c6": "billing"}},
+   "pay-api": {"datastores": {"d0": "redis-pay"}},
+   "billing": {"datastores": {"d0": "redis-pay"}},
+   "catalog": {"datastores": {"d0": "minio-cat"}},
+   "inbox": {"calls": {"c0": "queue:jobs"}, "queues": {"q0": "jobs"}},
+   "jobworker": {"queues": {"q0": "jobs"}, "datastores": {"d0": "pg-jobs"}},
+   "search": {"datastores": {"d0": "pg-search"}},
+   "report": {},
+   "notify": {"calls": {"c0": "mailer"}},
+   "mailer": {"datastores": {"d0": "redis-mail"}}
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "schema": "odys.factory.v2.tests.f05-overlay.v3",
+  "base": "large",
+  "note": "SYNTHETIC (C-F05): shared large (edges[].timeout_ms 1000) with overrides.caller_timeouts_ms that TIGHTEN svc-006 -> svc-011 to 140 ms and try to LOOSEN svc-000 -> svc-004 to 1500 ms (ignored); never evidence",
+  "override_timeouts_ms": [
+    {
+      "from": "svc-006",
+      "to": "svc-011",
+      "timeout_ms": 140
+    },
+    {
+      "from": "svc-000",
+      "to": "svc-004",
+      "timeout_ms": 1500
+    }
+  ]
+}

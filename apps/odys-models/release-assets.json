@@ -1,0 +1,32 @@
+{
+ "assets": {
+  "dataset": {
+   "manifest": "dataset-artifacts.json"
+  },
+  "models": {
+   "extras": {
+    "apps/odys-models/parity/inputs/DAY9-ML-RICH-FEATURES.csv": "6c359d6546db828569da66825d51bcfcd14368e3470361d16980c5443cdc9936",
+    "docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/EXPORT-HEADER.json": "export",
+    "docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/M5-D01-REFERENCE-SCORES.jsonl": "export",
+    "docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/M5-D02-REFERENCE-SCORES.jsonl": "export",
+    "docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/SHA256SUMS": "export",
+    "docs/odys-integration/m5-export/acceptance/ACCEPTANCE.md": "archive"
+   },
+   "files": "model-artifacts.json",
+   "name": "odys-models-v1.tar.gz",
+   "sha256": "1dcd316d09633622f46fbade1a4bc2bfa44b5935f54e9b23aca7f276baac4c6a",
+   "size": 60475321,
+   "top_dir": "odys-models-v1"
+  },
+  "sums": {
+   "name": "SHA256SUMS",
+   "sha256": "d367dbcac836be74cf45f0ad20a74bc12343d7d2d6465c027c48d648cc20ce94",
+   "size": 350
+  }
+ },
+ "repository": "psekashyap/odys",
+ "schema": "odys.release-assets.v1",
+ "statement": "The GitHub release that carries the model bundle and the dataset (docs/DATASET.md). Each archive is verified by its size and sha256 before it is extracted, and against the release's SHA256SUMS, itself verified here. models: every file model-artifacts.json lists, plus exactly the extras named here (the parity features CSV, checked against its documented sha256; the M5 reference export, checked against its own SHA256SUMS; the M5 acceptance note, covered by the archive hash); installed into the model root with the top directory stripped. dataset: the values are in dataset-artifacts.json; installed into its own root, never inside the model root. Status published-pending: the release is a draft, reachable with an authenticated gh through the API, and by plain HTTPS once the owner publishes it.",
+ "status": "published-pending",
+ "tag": "data-v1"
+}

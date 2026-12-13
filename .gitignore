@@ -1,0 +1,95 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pytest_cache/
+*.venv/
+venv/
+.env
+.env.*
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+dist/
+build/
+logs/
+*.log
+.vscode/
+.idea/
+*.swp
+*.pid
+
+# Secrets / local configs
+*.env
+kubeconfig
+*.kubeconfig
+*.pem
+*.key
+*.crt
+secrets/
+infra/k8s/postgres/01-secret.yaml
+
+# Terraform local/generated state
+infra/terraform/bootstrap/backend.local.tf
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Keep provider lock files tracked.
+!**/.terraform.lock.hcl
+
+# Local cloud/application credentials
+/credentials.json
+
+# Local offline build products
+.offline-cache/
+
+# Factory evidence and live state never enter git (they keep their own SHA256SUMS custody)
+*.INSTALLED
+day9-live-roots/
+LOCAL-RESEARCH-V1/
+**/evidence/
+**/custody/
+**/approved/
+**/go-inputs/
+*.jsonl
+gocache/
+.gocache/
+*.tar
+*.tar.gz
+# credentials that are not covered above
+*service-account*.json
+*-sa-key*.json
+application_default_credentials.json
+**/credentials.json
+
+# Never commit credentials, cluster configs or operational state
+sa-key.json
+*-sa-key.json
+.kube/
+kubeconfig*
+id_rsa*
+id_ed25519*
+*.p12
+*.pfx
+*.jks
+.ssh/
+.netrc
+gocache*/
+day9-ops/
+# the live-loop fixture producer logs are test data (Mission Control binds records to them by sha256)
+!apps/odys-mission-control/internal/odysrec/testdata/liveloop-test-fixture/live/*/LIVE-OBSERVER.jsonl
+!apps/odys-mission-control/internal/odysrec/testdata/liveloop-test-fixture/connector-state/AUDIT.jsonl

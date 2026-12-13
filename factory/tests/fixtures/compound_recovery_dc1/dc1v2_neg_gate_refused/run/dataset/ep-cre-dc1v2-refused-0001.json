@@ -1,0 +1,87 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "ep-cre-dc1v2-refused-0001",
+  "catalogue_id": "E4/v11",
+  "catalogue_version": 0,
+  "scenario_shape": "E4",
+  "scenario_version": 11,
+  "scenario_digest": "sha256:f5750f76a07cf1b7b83aed773d03538a7d1a9c4b5ad1899054b257262c33c94f",
+  "episode_seed": 820000002,
+  "window_start": "0001-01-01T00:00:00Z",
+  "window_end": "0001-01-01T00:00:00Z",
+  "provenance": {
+    "source_revision": "af2ad14de90c1f50373dfe4e690ef00fc12aecec-SCRATCH-HARNESS",
+    "source_modified": false,
+    "gate_sha256": "",
+    "go_version": "",
+    "runtime_image": "",
+    "runtime_image_digest": "",
+    "world_seed": 0,
+    "world_profile": "",
+    "generator_sha": "",
+    "cluster_uid": "",
+    "config_sha256": ""
+  },
+  "archive_complete": false,
+  "episode_state": "FAILED",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-09-01T12:00:01.88687825Z",
+    "episode_end": "2026-09-01T12:00:01.887514Z",
+    "episode_duration_ns": 635750,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-09-01T12:00:01.88687825Z",
+      "end": "2026-09-01T12:00:01.887514Z",
+      "duration_ns": 635750,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    }
+  },
+  "pre_injection_gate": {
+    "schema": "arena.factory.pre-injection-screen.v1",
+    "sha256": "23f14579b4862dd444f9cea6bd125bef0abbdb1993485d43507af948ade29275",
+    "retry_bound": 2,
+    "record": {
+      "metric": "internal_http_rps",
+      "baseline_start": "2026-09-01T12:00:01.88687825Z",
+      "baseline_end": "2026-09-01T12:00:01.88762875Z",
+      "baseline_median_rps": 40,
+      "amplification": 6.43,
+      "stress": 1.25,
+      "projected_rps": 643,
+      "ceiling_rps": 300,
+      "verdict": "SCREEN_REFUSED",
+      "retry_bound": 2
+    }
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "ARCHIVE_INCOMPLETE",
+      "EPISODE_FAILED",
+      "EXPECTATION_MISMATCH",
+      "FACTORY_NOT_QUALIFIED",
+      "WORKLOAD_NOT_OBSERVED"
+    ]
+  },
+  "diagnostics": [
+    "run: episodeharness: run failed: episode FAILED: pre-injection screen: episodeharness: run failed: pre-injection screen refused the injection: B 40.000 x A 6.430 x K 2 x stress 1.250 = 643.000 rps >= ceiling 300.000 rps"
+  ]
+}

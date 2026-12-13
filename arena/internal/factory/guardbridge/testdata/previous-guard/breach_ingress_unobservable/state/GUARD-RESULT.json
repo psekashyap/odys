@@ -1,0 +1,12 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-INGRESS-UNOBSERVABLE",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "ingress_rps": "unavailable: no data"
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "5b8bfe56ba7932fd1f1d57d3029f004e4ca855d4aa3b87ae95b9a2a1cc13f368"
+}

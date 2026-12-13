@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.brain.episode.v2",
+  "title": "Chunked Brain episode header",
+  "description": "brain/episodes/<ep>/EPISODE.json: window, completeness, record counts and the chunk indexes of one chunked episode (metrics.json, kubernetes.json, logs-NNNNN.json, spans-NNNNN.json, traces-NNNNN.json). Records are arena.brainview.v1 field for field with window-relative time; value vocabularies are enforced by internal/brainplane/validate.go.",
+  "x-odys-contract": "odys.brain.episode.v2",
+  "x-odys-plane": "brain",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "episode_id",
+    "origin",
+    "window",
+    "completeness",
+    "counts",
+    "log_chunks",
+    "span_chunks",
+    "trace_chunks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.brain.episode.v2"
+    },
+    "episode_id": {
+      "type": "string",
+      "pattern": "^ep-[0-9a-f]{20}$"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "brainview_schema",
+        "brainview_sha256"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "SEALED_ARCHIVE",
+            "SYNTHETIC_FIXTURE"
+          ]
+        },
+        "brainview_schema": {
+          "const": "arena.brainview.v1"
+        },
+        "brainview_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duration_s",
+        "step_s"
+      ],
+      "properties": {
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "step_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "profile": {
+          "const": "BRAIN_5S",
+          "description": "dual-cadence BRAIN_5S projection (step 5 s); absent on a 72427b7 projection"
+        },
+        "metrics_from_s": {
+          "type": "number",
+          "minimum": -15,
+          "maximum": 0,
+          "description": "relative start of the BRAIN_5S metric pre-roll (window.metrics_from); BRAIN_5S only"
+        }
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logs",
+        "metrics",
+        "traces",
+        "kubernetes"
+      ],
+      "properties": {
+        "logs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "COMPLETE",
+                "INCOMPLETE",
+                "MISSING"
+              ]
+            },
+            "covered": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_s",
+                "to_s"
+              ],
+              "properties": {
+                "from_s": {
+                  "type": "number"
+                },
+                "to_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "COMPLETE",
+                "INCOMPLETE",
+                "MISSING"
+              ]
+            },
+            "covered": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_s",
+                "to_s"
+              ],
+              "properties": {
+                "from_s": {
+                  "type": "number"
+                },
+                "to_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "traces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "COMPLETE",
+                "INCOMPLETE",
+                "MISSING"
+              ]
+            },
+            "covered": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_s",
+                "to_s"
+              ],
+              "properties": {
+                "from_s": {
+                  "type": "number"
+                },
+                "to_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "kubernetes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "COMPLETE",
+                "INCOMPLETE",
+                "MISSING"
+              ]
+            },
+            "covered": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from_s",
+                "to_s"
+              ],
+              "properties": {
+                "from_s": {
+                  "type": "number"
+                },
+                "to_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logs",
+        "spans",
+        "metric_series",
+        "pods",
+        "deployments",
+        "events"
+      ],
+      "properties": {
+        "logs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "spans": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metric_series": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pods": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deployments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "log_chunks": {
+      "type": "array",
+      "maxItems": 99999,
+      "items": {
+        "$ref": "#/$defs/time_chunk"
+      }
+    },
+    "span_chunks": {
+      "type": "array",
+      "maxItems": 99999,
+      "items": {
+        "$ref": "#/$defs/time_chunk"
+      }
+    },
+    "trace_chunks": {
+      "type": "array",
+      "maxItems": 99999,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "records",
+          "first_trace_id",
+          "last_trace_id",
+          "sha256"
+        ],
+        "properties": {
+          "records": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "first_trace_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "last_trace_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "sha256 of the chunk file; equal to its entry in brain/SHA256SUMS"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "time_chunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "records",
+        "from_s",
+        "to_s",
+        "sha256"
+      ],
+      "properties": {
+        "records": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "from_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "to_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "sha256 of the chunk file; equal to its entry in brain/SHA256SUMS"
+        }
+      }
+    }
+  }
+}

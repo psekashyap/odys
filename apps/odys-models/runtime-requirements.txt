@@ -1,0 +1,23 @@
+# The model runtime of ODYS: the packages of the environment in which golden-vector parity of M1-M4 was established
+# (apps/odys-models/parity/GOLDEN-PARITY.json, runtime: Python 3.12.3, linux-x86_64). A stream scores only when the
+# installed versions of its pinned packages equal the ones parity was established with (odys_models/trust.py); in any
+# other environment it reports NOT_SCOREABLE with the reason. So these are exact pins, not minimum versions.
+#
+#   python3.12 -m venv ~/odys-venvs/models
+#   ~/odys-venvs/models/bin/pip install -r apps/odys-models/runtime-requirements.txt
+#
+# This list is `pip freeze` of that environment on the development VM (2026-11-21). The seven packages the parity
+# record names are held equal to it by apps/odys-models/tests/test_runtime_requirements.py.
+cloudpickle==3.1.2
+joblib==1.6.0
+narwhals==2.28.0
+numpy==2.5.4
+nvidia-nccl-cu13==2.32.6
+pandas==3.1.0
+python-dateutil==3.0.0
+scikit-learn==1.9.1
+scipy==1.18.1
+six==1.17.0
+threadpoolctl==3.7.0
+tzdata==2026.5
+xgboost==3.4.1

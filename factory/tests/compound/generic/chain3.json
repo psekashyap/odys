@@ -1,0 +1,156 @@
+{
+ "case": "chain3",
+ "composition": "multiplicative",
+ "plan_causes": [
+  "shared_budget"
+ ],
+ "planning": {
+  "a": {
+   "contaminated_by": [],
+   "judged_window_s": 105.0,
+   "removal_guard_s": 15.0,
+   "separation": "TARGET_DISJOINT"
+  },
+  "b": {
+   "contaminated_by": [
+    "a"
+   ],
+   "judged_window_s": 25.0,
+   "removal_guard_s": 15.0,
+   "separation": "TEMPORAL_ALONE"
+  },
+  "c": {
+   "contaminated_by": [
+    "a",
+    "b"
+   ],
+   "judged_window_s": 45.0,
+   "removal_guard_s": 15.0,
+   "separation": "TEMPORAL_ALONE"
+  }
+ },
+ "spec": {
+  "attribution_plan": {
+   "interaction_metrics": [
+    "compound_overlap_error_ratio_excess",
+    "compound_overlap_slow_fraction_excess",
+    "compound_member_attribution"
+   ],
+   "member_metrics": {
+    "a": "slot_queue_depth_growth",
+    "b": "slot_datastore_p95_delta_s",
+    "c": "target_non2xx_ratio_delta"
+   },
+   "method": "each member's own-target signal over its attributable window (TARGET_DISJOINT: whole effect interval; otherwise its ALONE windows) vs the in-episode baseline; interaction on OVERLAP vs the additive expectation",
+   "rule": "compound_spec.acceptance_plan (Holm across members) + compound.py"
+  },
+  "content_sha256": "e11478b554a3a54a5377e726a8806cd9328b03917dad50f9efdf8d3235159cc1",
+  "declared_at": "2026-11-04T11:00:00Z",
+  "declared_by": "ops/factory/v2/tests/compound/generic",
+  "members": [
+   {
+    "family": "F07",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "min_growth": 20,
+    "schedule": {
+     "at_s": 0,
+     "clear": "by_end",
+     "duration_s": 120
+    },
+    "signal": "queue_backlog",
+    "step_id": "a",
+    "target": {
+     "service": "svc-w",
+     "slot": "q0"
+    }
+   },
+   {
+    "family": "F04",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "schedule": {
+     "after": {
+      "delay_s": 60,
+      "edge": "start",
+      "step": "a"
+     },
+     "clear": "by_end",
+     "duration_s": 180
+    },
+    "signal": "datastore_latency",
+    "slow_threshold_s": 0.25,
+    "step_id": "b",
+    "target": {
+     "service": "svc-o",
+     "slot": "d0"
+    }
+   },
+   {
+    "family": "F03",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "schedule": {
+     "after": {
+      "delay_s": 100,
+      "edge": "start",
+      "step": "b"
+     },
+     "clear": "by_end",
+     "duration_s": 140
+    },
+    "signal": "error_ratio",
+    "step_id": "c",
+    "target": {
+     "service": "svc-f",
+     "slot": null
+    }
+   }
+  ],
+  "observation_window_s": 400,
+  "propagation_edges": [
+   {
+    "call_slot": "c1",
+    "from_step": "a",
+    "metric": "compound_propagation_edge_error_ratio",
+    "service": "svc-o",
+    "to_step": "b"
+   },
+   {
+    "call_slot": "c0",
+    "from_step": "b",
+    "metric": "compound_propagation_edge_error_ratio",
+    "service": "svc-f",
+    "to_step": "c"
+   }
+  ],
+  "relationship": "causal_chain",
+  "remediation": {
+   "mode": false
+  },
+  "schema": "odys.factory.v2.compound-spec.v1",
+  "shared_budget": {
+   "basis": "overlapping or unproven closures: amplification on a shared path compounds (multiplicative)",
+   "composition": "multiplicative",
+   "disjoint_targets": false
+  },
+  "spec_id": "generic-chain3",
+  "timing": {
+   "tolerance_s": 2
+  },
+  "world_profile": {
+   "schema": "odys.factory.v2.world-profile.v2",
+   "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+ },
+ "timing": {
+  "first_onset_s": 240,
+  "observation_window_s": 720
+ }
+}

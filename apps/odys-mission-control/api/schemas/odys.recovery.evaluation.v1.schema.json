@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.recovery.evaluation.v1",
+  "title": "Recovery evaluation (Brain side)",
+  "description": "Observed recovery after an approved action; truth-scored evaluation lives in odys.decision.evaluation.v1.",
+  "x-odys-contract": "odys.recovery.evaluation.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_sha256",
+    "observed_recovery_refs"
+  ],
+  "properties": {
+    "decision_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "observed_recovery_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brainview_sha256",
+          "json_pointer"
+        ],
+        "properties": {
+          "brainview_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "json_pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        }
+      }
+    }
+  }
+}

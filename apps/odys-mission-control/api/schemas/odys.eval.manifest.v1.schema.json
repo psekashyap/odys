@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.eval.manifest.v1",
+  "title": "Evaluator partition manifest",
+  "description": "evaluator/EVAL-MANIFEST.json: cases and their episodes (slot, arm). A FACTORY_V2_EPISODE export (Phase H) has no case: export_kind and factory place its one episode and name its evaluator-private sources.",
+  "x-odys-contract": "odys.eval.manifest.v1",
+  "x-odys-plane": "evaluator",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "synthetic",
+    "cases"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.eval.manifest.v1"
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case_id",
+          "family_code",
+          "actuator_id",
+          "release",
+          "episodes"
+        ],
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "family_code": {
+            "type": "string"
+          },
+          "actuator_id": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "episode_id",
+                "slot",
+                "arm"
+              ],
+              "properties": {
+                "episode_id": {
+                  "type": "string",
+                  "pattern": "^ep-[0-9a-f]{20}$"
+                },
+                "slot": {
+                  "type": "string",
+                  "pattern": "^P[0-9]{6}$"
+                },
+                "arm": {
+                  "type": "string",
+                  "enum": [
+                    "HEALTHY",
+                    "CONTROLLED_FAULT"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "export_kind": {
+      "const": "FACTORY_V2_EPISODE"
+    },
+    "factory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "episode_id",
+        "arena_episode_id",
+        "archive_sha256",
+        "brainview_sha256",
+        "truth_seal",
+        "sources"
+      ],
+      "properties": {
+        "episode_id": {
+          "type": "string",
+          "pattern": "^ep-[0-9a-f]{20}$"
+        },
+        "arena_episode_id": {
+          "type": "string",
+          "pattern": "^ep-[0-9a-f]{20}$"
+        },
+        "archive_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "brainview_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "truth_seal": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "sources": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(factory|odys)/[A-Za-z0-9._/-]+$"
+          }
+        },
+        "brainview_5s_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "episode_id_5s": {
+          "type": "string",
+          "pattern": "^ep-[0-9a-f]{20}$"
+        },
+        "evidence_label": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "evidence_class": {
+          "const": "RESHAPED_QUALIFICATION_STORE"
+        },
+        "brainview_5s_withheld": {
+          "type": "string",
+          "enum": [
+            "PACK_REFUSED",
+            "PACK_NOT_NAMED_BY_RECORD",
+            "PACK_NO_5S_VIEW",
+            "POST_SEAL_NOT_VERIFIED"
+          ]
+        },
+        "brainview_5s_withheld_reason": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "dependentRequired": {
+    "export_kind": [
+      "factory"
+    ],
+    "factory": [
+      "export_kind"
+    ]
+  }
+}

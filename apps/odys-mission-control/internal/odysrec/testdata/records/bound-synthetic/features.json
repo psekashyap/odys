@@ -1,0 +1,132 @@
+{
+ "data_quality": {
+  "max_gap_s": 15,
+  "sample_coverage": 1.0,
+  "source_completeness": "COMPLETE"
+ },
+ "data_state": "SYNTHETIC",
+ "feature_contract": {
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "n_features": 9,
+  "names": [
+   "downstream_retry_rps",
+   "queue_depth_max",
+   "inflight_max",
+   "http_p95_causal_s",
+   "http_latency_mean_s",
+   "http_busy_concurrency",
+   "downstream_retry_ratio",
+   "http_p95_causal_s__ratio_60s_120s",
+   "queue_depth_max__slope_60s"
+  ],
+  "names_sha256": "0984be92f88177c388f30a854aab83d67a3cc0ab99f8129623617673497e50d3",
+  "required_interval_s": 5
+ },
+ "feature_record_id": "fr-test-bound-synthetic-0001",
+ "features": [
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "downstream_retry_rps",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "queue_depth_max",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "inflight_max",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "http_p95_causal_s",
+   "value": null
+  },
+  {
+   "inputs": [
+    "/metrics/0/samples",
+    "/metrics/1/samples"
+   ],
+   "missing": false,
+   "missing_reason": null,
+   "name": "http_latency_mean_s",
+   "value": 0.0123
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "http_busy_concurrency",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "downstream_retry_ratio",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "http_p95_causal_s__ratio_60s_120s",
+   "value": null
+  },
+  {
+   "inputs": [],
+   "missing": true,
+   "missing_reason": "NOT_IN_SOURCE",
+   "name": "queue_depth_max__slope_60s",
+   "value": null
+  }
+ ],
+ "leakage": {
+  "label_aligned": false,
+  "scan": {
+   "method": "truth-token-scan.v1",
+   "result": "PASS"
+  },
+  "truth_inputs_read": false,
+  "window_phase_aligned": false
+ },
+ "missingness": {
+  "missing_fraction": 0.8888888888888888,
+  "n_missing": 8
+ },
+ "provenance": {
+  "produced_at": "2026-11-14T10:02:01Z",
+  "producer": "example-feature-builder",
+  "producer_version": "0",
+  "source_git_sha": "0000000000000000000000000000000000000000"
+ },
+ "schema": "odys.model.features.v1",
+ "seal": {
+  "content_sha256": "a967e56498c629bd5fb07ebd107b77a5c89c41f232e0e74237bcdaa11b1f9cc6",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "source": {
+  "cadence_ok": false,
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "sample_interval_s": 15,
+  "schema_version": "arena.brainview.v1",
+  "sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330"
+ },
+ "window": {
+  "alignment": "FIXED_GRID_FROM_SOURCE_START",
+  "from": "2026-01-01T00:04:50Z",
+  "index": 19,
+  "length_s": 15,
+  "to": "2026-01-01T00:05:05Z"
+ }
+}

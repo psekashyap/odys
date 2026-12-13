@@ -1,0 +1,81 @@
+{
+ "note": "TEST FIXTURE (C-F04, SYNTHETIC): an I3 science-policy.v1 with minimum_effect.F04 entries for the three bounded-wait measures (relative_to_baseline 0.5 x mechanism.nominal_effect.<metric>), alpha 0.05, power 0.8. Not a proposal of the values: they are Workstream A's to declare. Tests vary it (power, entries) by re-stamping a copy.",
+ "policy": {
+  "alpha": 0.05,
+  "content_sha256": "fbe955c90fb9f0677414468efdccfcd75c4ca60ce0c8f8d54f3a9840199280f1",
+  "declared_at": "2026-11-03T12:00:00Z",
+  "declared_by": "C-F04 test fixture (SYNTHETIC; not an adopted policy)",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+  },
+  "minimum_effect": {
+   "F04": {
+    "ns_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.ns_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T12:00:00Z",
+     "declared_by": "C-F04 test fixture (SYNTHETIC; not an adopted policy)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy baseline of the same world",
+      "evidence_ids": [],
+      "formula": "0.5 x nominal",
+      "mechanism": "F04 nominal mechanism effect (families/f04.py _checks)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "slot_lock_timeout_rate": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_lock_timeout_rate",
+     "declared_at": "2026-11-03T12:00:00Z",
+     "declared_by": "C-F04 test fixture (SYNTHETIC; not an adopted policy)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy baseline of the same world",
+      "evidence_ids": [],
+      "formula": "0.5 x nominal",
+      "mechanism": "F04 nominal mechanism effect (families/f04.py _checks)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "slot_lock_wait_fraction": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_lock_wait_fraction",
+     "declared_at": "2026-11-03T12:00:00Z",
+     "declared_by": "C-F04 test fixture (SYNTHETIC; not an adopted policy)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy baseline of the same world",
+      "evidence_ids": [],
+      "formula": "0.5 x nominal",
+      "mechanism": "F04 nominal mechanism effect (families/f04.py _checks)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "policy_id": "c-f04-test-policy",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "DRAFT",
+  "v1_defaults_used": false,
+  "version": 1
+ }
+}

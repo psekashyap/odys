@@ -1,0 +1,38 @@
+# DEF-010 F-BAD-DEPLOY faulty variant "bad-v1" -- a DERIVED image.
+#
+# It adds NO layer and NO file: it is the good arena-runtime image, built from
+# this same source revision by ./Dockerfile, with one baked-in environment
+# variable that selects the closed, versioned faulty behaviour of the SAME
+# arena-node binary (internal/deployvariant): 25% of ordinary business request
+# attempts answer the generic 500, while /health, /ready and /metrics stay
+# healthy, so the rollout completes and the regression is observable.
+#
+# Build inputs (all local; nothing is pulled; build with DOCKER_BUILDKIT=0
+# --network none, from a context directory holding only this file):
+#   GOOD_IMAGE      the LOCAL TAG of the good image built from the same
+#                   revision by ./Dockerfile (e.g. <repo>:<tag>). A
+#                   <repo>@sha256:<id> reference is not used here: the local
+#                   docker store does not necessarily resolve it. The tag is
+#                   mutable, so the commander proves, before AND after the
+#                   build, that it resolves to the pinned good image ID, and
+#                   verify_bad_image_v1.py proves the result was derived from
+#                   exactly that image (identical layers, one env delta).
+#   ARENA_REVISION  the same 40-hex source revision as the good image.
+#
+# Identity predicate verified (day8eng/def010/verify_bad_image_v1.py images)
+# before the bad digest is registered anywhere:
+#   rootfs.diff_ids(bad) == rootfs.diff_ids(good), manifest layers identical
+#   env(bad) == env(good) + [ARENA_DEPLOY_VARIANT=bad-v1]
+#   labels(bad) == labels(good) + {arena.aiops/deploy-variant=bad-v1}, same revision
+#   entrypoint/cmd/user/workdir/ports/volumes/platform unchanged
+#   added history entries are all empty_layer
+# No syntax directive: the default frontend needs no network.
+ARG GOOD_IMAGE
+FROM ${GOOD_IMAGE}
+
+ARG ARENA_REVISION
+
+LABEL org.opencontainers.image.revision="${ARENA_REVISION}"
+LABEL arena.aiops/deploy-variant="bad-v1"
+
+ENV ARENA_DEPLOY_VARIANT=bad-v1

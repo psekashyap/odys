@@ -1,0 +1,46 @@
+{
+ "cases": {
+  "dc1v2_neg_cause_not_removed": "the same gated run with the cause actuator never reporting its removal (stuckCause)",
+  "dc1v2_neg_gate_absent": "the same E4/v11 F02 > F01 run without any gate (no pre_injection_gate record)",
+  "dc1v2_neg_gate_refused": "the gate screen refused before injection (B 40 rps: 643 >= 300, ErrScreenRefused): no journals, no phases",
+  "dc1v2_neg_premature": "the same gated run with F01 evidence RECOVERED only while the cause is active (post-cause reads see no traffic)",
+  "dc1v2_neg_wrong_token_e4v4": "the version-4 E4 F02 > F01 run (the V2-DC-1:F02>F01/v1 shape), ungated",
+  "dc1v2_pos": "E4/v11 F-SERVICE-LATENCY > F-POD-CRASH behind an admitted gate (K=2, B 10 rps: 10 x 6.43 x 2 x 1.25 = 160.75 < 300); pre-cause F01 reads see no traffic, post-cause reads RECOVERED"
+ },
+ "class": "REAL (release candidate af2ad14 harness output); tests apply DERIVED provider-ref substitutions and SYNTHETIC edits in memory",
+ "files": {
+  "dc1v2_neg_cause_not_removed/run/dataset/ep-cre-dc1v2-stuck-0001.json": "11e32de6a38d352650f79b686e69c1beeb65e5b855bcbea2f7933d7f523505da",
+  "dc1v2_neg_cause_not_removed/run/journal/ep-cre-dc1v2-stuck-0001/F-POD-CRASH.json": "486a87d11dbf86883d5712cb82e529a4d6cd13c9cc2b44ce73eb614efb6d5168",
+  "dc1v2_neg_cause_not_removed/run/journal/ep-cre-dc1v2-stuck-0001/F-SERVICE-LATENCY.json": "52eb3c30fe69f8b2b09cad498626649908e2eae4b7d2ad4a75406fce0bbeffe7",
+  "dc1v2_neg_gate_absent/run/dataset/ep-cre-dc1v2-nogate-0001.json": "b02b3ca6643087ffcc176abee2590a7b1cc178b67b1dff000ec72e26216310a0",
+  "dc1v2_neg_gate_absent/run/journal/ep-cre-dc1v2-nogate-0001/F-POD-CRASH.json": "88f391cbad295110aec8ca3efc352860f21b92bcc12c3b17fbd40eae17c7b1a6",
+  "dc1v2_neg_gate_absent/run/journal/ep-cre-dc1v2-nogate-0001/F-SERVICE-LATENCY.json": "af5b17a07cfa3d1df09f30aaeefbbbc6f1e08bb3a9e68a162cf233f2746d0f7e",
+  "dc1v2_neg_gate_refused/run/dataset/ep-cre-dc1v2-refused-0001.json": "03b9b8d696923b9fa504c203225ab2c38ee4026e1d769536072ce4b55cd3747f",
+  "dc1v2_neg_premature/run/dataset/ep-cre-dc1v2-premature-0001.json": "2a8a2c20ba030ac46490f9223b9e9a42ab2d4bf4219f3d48abc2a1d5e975bbe8",
+  "dc1v2_neg_premature/run/journal/ep-cre-dc1v2-premature-0001/F-POD-CRASH.json": "e753e865cefeb8542ad72e7781e64bc5953190f0991b1f590d021e028f3bf032",
+  "dc1v2_neg_premature/run/journal/ep-cre-dc1v2-premature-0001/F-SERVICE-LATENCY.json": "cd417f6ba34574e35108d16fa283211a30d8c4a7e2de28d53791877802b90e22",
+  "dc1v2_neg_wrong_token_e4v4/run/dataset/ep-cre-dc1v2-e4v4-0001.json": "6449e05e49531157ed66b969e5a1cf8844d35e7980313df949b1a0043971d8cb",
+  "dc1v2_neg_wrong_token_e4v4/run/journal/ep-cre-dc1v2-e4v4-0001/F-POD-CRASH.json": "3581c4cfea7ac660f156ab92bc2d1bb6c79fc7a28d85e951a6050b1cf6134771",
+  "dc1v2_neg_wrong_token_e4v4/run/journal/ep-cre-dc1v2-e4v4-0001/F-SERVICE-LATENCY.json": "02f94b18d54ca174510eede626d5e88812c5cf38efbef92f68918bbdeb64a78e",
+  "dc1v2_pos/run/dataset/ep-cre-dc1v2-pos-0001.json": "b59d8095eb2f5bc1968ae162dcbf9332d91e8d15d33f65598cc10f7e42dd75f1",
+  "dc1v2_pos/run/journal/ep-cre-dc1v2-pos-0001/F-POD-CRASH.json": "5963ba2b4547678ed42819774b753fea72c836e22c41da5209e475a1298b8322",
+  "dc1v2_pos/run/journal/ep-cre-dc1v2-pos-0001/F-SERVICE-LATENCY.json": "e9c191b78d9972799892f7cd80957269f2a893b3915bf3f02f46bdcdf60dedf6"
+ },
+ "gate_file": {
+  "generator": "executor_config.write_gate(executor_config.pre_injection_gate({amplification 6.43, stress 1.25, ceiling_rps 300}))",
+  "path": "pre-injection-gate.json",
+  "sha256": "23f14579b4862dd444f9cea6bd125bef0abbdb1993485d43507af948ade29275"
+ },
+ "generator": {
+  "command": "cd arena && CRE_OUT=<dir> GOCACHE=<scratch> GOPROXY=off GOFLAGS=-mod=readonly GOMODCACHE=~/factory-work/gomod-build go test -count=1 -run TestScratchDC1V2Fixtures -v ./internal/episodeharness/",
+  "result": "PASS (6 subtests); every manifest was written through the release dataset.Write (dataset.Manifest.Validate, including validatePreInjectionGate, accepted it)",
+  "scratch_test": "zz_scratch_dc1v2_fixture_test.go.txt (copied into arena/internal/episodeharness as a _test.go file)",
+  "scratch_test_sha256": "7d26ee253f9b42b64594f281532e6a7dc0bfba7b1be0fc0772a8d01302d53ba2",
+  "source": "an archive of af2ad14 arena/ (branch release-candidate-pathA) extracted into a scratch directory; nothing committed there",
+  "source_revision": "af2ad14de90c1f50373dfe4e690ef00fc12aecec",
+  "toolchain": "go1.22.12 linux/amd64 (local go), read-only module cache, no network",
+  "what_is_assembled": "manifest header and decision as arena-gate dataset.go assemble() does, BrainView facts set true, provenance source_revision marked -SCRATCH-HARNESS, brainview_sha256 zeros; pre_injection_gate as arena-gate gateManifest (pre_injection_gate.go) builds it from Result.Screen with the gate file sha256",
+  "what_is_real": "phases (runner.go, adaptive phases, anchors, confirmations, deferral), the pre-injection screen record (runner PreInjectionGate.screen) and journals (controller + FSStore files)"
+ },
+ "schema": "odys.factory.v2.compound-recovery.dc1v2.v1.fixtures"
+}

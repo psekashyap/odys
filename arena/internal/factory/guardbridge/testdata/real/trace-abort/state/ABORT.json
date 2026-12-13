@@ -1,0 +1,42 @@
+{
+  "schema": "day8-live02.abort.v1",
+  "step": "D8LV3-BSD-H0-A1",
+  "at": "2026-10-13T11:29:59.861284+00:00",
+  "breaches": {
+    "trace_capacity": {
+      "received": 334981,
+      "dropped": 0,
+      "rejected": 0,
+      "retained": 334981
+    }
+  },
+  "observed": {
+    "disk_free_gib": 51.74,
+    "mem_available_gib": 55.53,
+    "elapsed_s": 705.0,
+    "worlds": [
+      "arena-d8lv3-3d54cbe6b47d"
+    ],
+    "running_runtime_containers": 32,
+    "metrics": {
+      "ingress_rps": 2.0,
+      "internal_http_rps": 132.52,
+      "attempt_rps": 130.52,
+      "retry_rps": null,
+      "queue_depth_max": 1.0,
+      "queue_depth_unknown": null,
+      "cumulative_http_requests": 87038.01489779989,
+      "targets_up": 30.0
+    },
+    "trace": {
+      "received": 334981,
+      "dropped": 0,
+      "rejected": 0,
+      "retained": 334981
+    }
+  },
+  "policy": {
+    "interval_s": 15,
+    "consecutive": 2
+  }
+}

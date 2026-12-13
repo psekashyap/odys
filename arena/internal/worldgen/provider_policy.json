@@ -1,0 +1,142 @@
+{
+  "allowed_providers": {
+    "async_transport": [
+      "kafka",
+      "rabbitmq",
+      "redis_streams"
+    ],
+    "key_value_cache": [
+      "redis"
+    ],
+    "object_store": [
+      "minio"
+    ],
+    "relational_store": [
+      "postgres"
+    ]
+  },
+  "catalogue_version": "v2.2-day4b",
+  "qualification_snapshot": {
+    "kafka": {
+      "capabilities": [
+        "async_transport"
+      ],
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "propagation": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "propagation",
+        "telemetry"
+      ],
+      "status": "qualified"
+    },
+    "minio": {
+      "capabilities": [
+        "object_store"
+      ],
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "telemetry"
+      ],
+      "status": "qualified"
+    },
+    "opensearch": {
+      "capabilities": [],
+      "qualification": {},
+      "required_qualification": [],
+      "status": "disabled"
+    },
+    "postgres": {
+      "capabilities": [
+        "relational_store"
+      ],
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "telemetry"
+      ],
+      "status": "qualified"
+    },
+    "rabbitmq": {
+      "capabilities": [
+        "async_transport"
+      ],
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "propagation": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "propagation",
+        "telemetry"
+      ],
+      "status": "qualified"
+    },
+    "redis": {
+      "capabilities": [
+        "key_value_cache"
+      ],
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "telemetry"
+      ],
+      "status": "qualified"
+    },
+    "redis_streams": {
+      "capabilities": [
+        "async_transport"
+      ],
+      "physical_provider": "redis",
+      "qualification": {
+        "connectivity": "green",
+        "healthy_baseline": "green",
+        "operations": "green",
+        "propagation": "green",
+        "telemetry": "green"
+      },
+      "required_qualification": [
+        "connectivity",
+        "healthy_baseline",
+        "operations",
+        "propagation",
+        "telemetry"
+      ],
+      "status": "qualified"
+    }
+  }
+}

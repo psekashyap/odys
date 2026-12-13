@@ -1,0 +1,77 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "d8lv3-3d54cbe6b47d",
+  "catalogue_id": "S-HEALTHY",
+  "catalogue_version": 2,
+  "scenario_shape": "E1",
+  "scenario_version": 4,
+  "scenario_digest": "sha256:d3967be65e83b11f463d2c049fcf4d570f73b1185ae2931b1fc0f67399b63d83",
+  "episode_seed": 91000001,
+  "window_start": "2026-10-13T11:23:06.750696403Z",
+  "window_end": "2026-10-13T11:35:06.750696403Z",
+  "provenance": {
+    "source_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "source_modified": false,
+    "gate_sha256": "7fa79e2b9df5e00f6cd64adeb6ce0aa98c83982d9938f5ea839f649dba1ef5cf",
+    "go_version": "go1.22.12",
+    "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+    "runtime_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "world_seed": 482302501,
+    "world_profile": "kind-local",
+    "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "config_sha256": "5b2323cdb793b19989ac41ee6eb79a7a2a06fff12dbc867038fa34c6ac05d94a"
+  },
+  "archive_complete": false,
+  "episode_state": "ABORTED",
+  "cleanup_state": "DESTROYED_NO_ENVELOPE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-10-13T11:20:25.693806081Z",
+    "episode_end": "2026-10-13T11:29:59.865870965Z",
+    "episode_duration_ns": 574172064884,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-10-13T11:20:25.693806081Z",
+      "end": "2026-10-13T11:22:25.694024495Z",
+      "duration_ns": 120000218414,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-10-13T11:23:06.750696403Z",
+      "end": "2026-10-13T11:29:59.865870965Z",
+      "duration_ns": 413115174562,
+      "stop_reason": "CANCELLED",
+      "samples": 0,
+      "consecutive": 0
+    }
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "ARCHIVE_INCOMPLETE",
+      "EPISODE_FAILED"
+    ]
+  },
+  "diagnostics": [
+    "run: episodeharness: run failed: episode ABORTED: traffic: context canceled",
+    "traffic_throttled\tplanned_rps=10\teffective_rps=2\tlimited_by=queue-012\treason=episode traffic bounded by serialized async consumer continuation capacity"
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "d8lv3-b9c9ecac97fb",
+  "catalogue_id": "E2",
+  "catalogue_version": 0,
+  "scenario_shape": "E2",
+  "scenario_version": 4,
+  "scenario_digest": "sha256:b333aea60eff26619a2920ece1c326ad61102799fcc43826a64f29674531be4d",
+  "episode_seed": 91000001,
+  "window_start": "2026-10-13T09:26:23.099339976Z",
+  "window_end": "2026-10-13T09:38:23.099339976Z",
+  "provenance": {
+    "source_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "source_modified": false,
+    "gate_sha256": "7fa79e2b9df5e00f6cd64adeb6ce0aa98c83982d9938f5ea839f649dba1ef5cf",
+    "go_version": "go1.22.12",
+    "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+    "runtime_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "world_seed": 91000001,
+    "world_profile": "kind-local",
+    "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "config_sha256": "378bd901b423a061845c8922fe5fe37a6951d47120bfa811ab6c0f509e392598"
+  },
+  "brainview_sha256": "a4d9f64a6de048988c01fe57072bdb327548a7bafeafe6ea196b54f2241964c6",
+  "truth_seal": "sha256:fbf5914525c1375af7f1b8457197ee6763c9ff8a2b31ce3f45f8541e275ba734",
+  "archive_sha256": "829e2fb61d2a0d0ecadfed946cc76a195fca756b8e50f22637fe68465e7f2252",
+  "archive_complete": true,
+  "episode_state": "ARCHIVED",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-10-13T09:23:46.394134606Z",
+    "episode_end": "2026-10-13T09:33:46.159169714Z",
+    "episode_duration_ns": 599765035108,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-10-13T09:23:46.394134606Z",
+      "end": "2026-10-13T09:25:46.394406356Z",
+      "duration_ns": 120000271750,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-10-13T09:26:23.099339976Z",
+      "end": "2026-10-13T09:33:46.159169714Z",
+      "duration_ns": 443059829738,
+      "stop_reason": "FAULT_PHASES_COMPLETE",
+      "criterion": "FAULT_PHASES_COMPLETE",
+      "samples": 0,
+      "consecutive": 0
+    },
+    "faults": [
+      {
+        "fault_id": "F-MINIO-LATENCY",
+        "applied_at": "2026-10-13T09:29:05.619694529Z",
+        "cleared_at": "2026-10-13T09:33:05.099339976Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-10-13T09:29:05.619694529Z",
+          "end": "2026-10-13T09:30:20.620319789Z",
+          "duration_ns": 75000625260,
+          "stop_reason": "EFFECT_ESTABLISHED",
+          "criterion": "OBSERVED",
+          "samples": 2,
+          "consecutive": 2
+        },
+        "recovery": {
+          "phase": "RECOVERY",
+          "start": "2026-10-13T09:33:05.099339976Z",
+          "end": "2026-10-13T09:33:45.100830383Z",
+          "duration_ns": 40001490407,
+          "stop_reason": "RECOVERY_ESTABLISHED",
+          "criterion": "RECOVERED",
+          "samples": 3,
+          "consecutive": 3
+        }
+      }
+    ]
+  },
+  "decision": {
+    "disposition": "TRAINABLE",
+    "reasons": [],
+    "recovery_class": "RECOVERED"
+  },
+  "diagnostics": [
+    "traffic_throttled\tplanned_rps=10\teffective_rps=1\tlimited_by=queue-004\treason=episode traffic bounded by serialized async consumer continuation capacity"
+  ]
+}

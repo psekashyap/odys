@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.model.lineage.v1",
+  "title": "Historical model lineage",
+  "description": "Optional read-only adapter over operator-supplied, sha-pinned descriptors. Never presents a historical artifact as deployed.",
+  "x-odys-contract": "odys.model.lineage.v1",
+  "x-odys-plane": "evaluator",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "status",
+    "artifact_sha256",
+    "training_catalogue_version",
+    "source_ref"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "HISTORICAL_NOT_DEPLOYED",
+        "REGISTERED",
+        "DEPLOYED"
+      ]
+    },
+    "artifact_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "training_catalogue_version": {
+      "type": "string"
+    },
+    "source_ref": {
+      "type": "string"
+    }
+  }
+}

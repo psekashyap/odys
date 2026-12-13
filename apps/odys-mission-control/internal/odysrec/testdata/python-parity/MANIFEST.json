@@ -1,0 +1,1698 @@
+{
+ "cases": [
+  {
+   "file": "ok-features.json",
+   "kind": "problems",
+   "name": "ok-features",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-score.json",
+   "kind": "problems",
+   "name": "ok-score",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-first-decision.json",
+   "kind": "problems",
+   "name": "ok-first-decision",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-reassessment.json",
+   "kind": "problems",
+   "name": "ok-reassessment",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-final-decision.json",
+   "kind": "problems",
+   "name": "ok-final-decision",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-trace.json",
+   "kind": "problems",
+   "name": "ok-trace",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-sequence.json",
+   "kind": "problems",
+   "name": "ok-sequence",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-unbound.json",
+   "kind": "problems",
+   "name": "ok-unbound",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-after-window.json",
+   "kind": "problems",
+   "name": "score-observed-after-window",
+   "problems": [
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-window-inverted.json",
+   "kind": "problems",
+   "name": "score-window-inverted",
+   "problems": [
+    "binding.window: to must be after from",
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-within-tolerance.json",
+   "kind": "problems",
+   "name": "score-observed-within-tolerance",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-beyond-tolerance.json",
+   "kind": "problems",
+   "name": "score-observed-beyond-tolerance",
+   "problems": [
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-nanosecond.json",
+   "kind": "problems",
+   "name": "score-observed-nanosecond",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-ok.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-ok",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-on-m1.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-on-m1",
+   "problems": [
+    "parity_evidence: M5_SHADOW_COMPUTATIONAL_PARITY is defined only for M5-D01 and M5-D02"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-thresholded.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-thresholded",
+   "problems": [
+    "parity_evidence: a score under this class has no threshold and verdict NO_THRESHOLD"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-golden-claim.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-golden-claim",
+   "problems": [
+    "/parity_evidence/historical_golden_parity: must be false"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "score-parity-evidence-no-limitations.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-no-limitations",
+   "problems": [
+    "/parity_evidence/limitations: fewer than 1 items"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "score-parity-evidence-not-scoreable.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-not-scoreable",
+   "problems": [
+    "contributions: values need status SCORED",
+    "parity_evidence: only a SCORED record carries an evidence class",
+    "parity_evidence: a score under this class has no threshold and verdict NO_THRESHOLD"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-other-class.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-other-class",
+   "problems": [
+    "/parity_evidence/class: must be \"M5_SHADOW_COMPUTATIONAL_PARITY\""
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "features-observed-after-window.json",
+   "kind": "problems",
+   "name": "features-observed-after-window",
+   "problems": [
+    "source.observed_through is after window.to (a feature read a sample from after its window)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "features-observed-tolerance.json",
+   "kind": "problems",
+   "name": "features-observed-tolerance",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "features-bad-subject.json",
+   "kind": "problems",
+   "name": "features-bad-subject",
+   "problems": [
+    "/subject/kind: \"POD\" is not one of [\"SERVICE\", \"VIEW\"]"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "reassessment-idempotency-key.json",
+   "kind": "problems",
+   "name": "reassessment-idempotency-key",
+   "problems": [
+    "action a-rollback: idempotency_key is not action_key(incident_id, kind, target)",
+    "sequence.changes.action_after is not the SELECTED action idempotency_key"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "first-decision-expires-set.json",
+   "kind": "problems",
+   "name": "first-decision-expires-set",
+   "problems": [
+    "expires_at must be set exactly when the outcome is RECOMMEND"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-expires-null.json",
+   "kind": "problems",
+   "name": "reassessment-expires-null",
+   "problems": [
+    "expires_at must be set exactly when the outcome is RECOMMEND"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-expires-before-decided.json",
+   "kind": "problems",
+   "name": "reassessment-expires-before-decided",
+   "problems": [
+    "expires_at must be after decided_at"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-no-expires-key.json",
+   "kind": "problems",
+   "name": "reassessment-no-expires-key",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-opened-after-cutoff.json",
+   "kind": "problems",
+   "name": "reassessment-opened-after-cutoff",
+   "problems": [
+    "incident.opened_at is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-no-cutoff.json",
+   "kind": "problems",
+   "name": "reassessment-no-cutoff",
+   "problems": [
+    "sequence needs data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "first-decision-prev-set.json",
+   "kind": "problems",
+   "name": "first-decision-prev-set",
+   "problems": [
+    "sequence: previous_decision_sha256 must be null exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-prev-null.json",
+   "kind": "problems",
+   "name": "reassessment-prev-null",
+   "problems": [
+    "sequence: previous_decision_sha256 must be null exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-trigger-detection.json",
+   "kind": "problems",
+   "name": "reassessment-trigger-detection",
+   "problems": [
+    "sequence: trigger DETECTION exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "final-decision-no-reason.json",
+   "kind": "problems",
+   "name": "final-decision-no-reason",
+   "problems": [
+    "sequence: final_reason must be set exactly when final"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-outcome-after.json",
+   "kind": "problems",
+   "name": "reassessment-outcome-after",
+   "problems": [
+    "sequence.changes.outcome_after is not outcome.kind"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-leading-after.json",
+   "kind": "problems",
+   "name": "reassessment-leading-after",
+   "problems": [
+    "sequence.changes.leading_after is not the LEADING hypothesis"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-diagnosis-flag.json",
+   "kind": "problems",
+   "name": "reassessment-diagnosis-flag",
+   "problems": [
+    "sequence.changes.diagnosis_changed must equal (index > 0 and leading_before != leading_after)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-action-after.json",
+   "kind": "problems",
+   "name": "reassessment-action-after",
+   "problems": [
+    "sequence.changes.action_after is not the SELECTED action idempotency_key"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "first-decision-before-state.json",
+   "kind": "problems",
+   "name": "first-decision-before-state",
+   "problems": [
+    "sequence: index 0 has no \"before\" state"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-no-reasons.json",
+   "kind": "problems",
+   "name": "reassessment-no-reasons",
+   "problems": [
+    "sequence: a changed diagnosis, outcome or action needs at least one reason"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-reason-unknown-evidence.json",
+   "kind": "problems",
+   "name": "reassessment-reason-unknown-evidence",
+   "problems": [
+    "sequence.changes.reasons cite unknown evidence"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-used-and-rejected.json",
+   "kind": "problems",
+   "name": "reassessment-used-and-rejected",
+   "problems": [
+    "inputs: a score is both used and rejected"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-tampered-seal.json",
+   "kind": "problems",
+   "name": "reassessment-tampered-seal",
+   "problems": [
+    "explanation.bundle.confidence.value is not confidence.value",
+    "seal: content_sha256 does not match the record (edited after sealing, or never sealed)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-no-bundle.json",
+   "kind": "problems",
+   "name": "reassessment-no-bundle",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-unknown-evidence.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-unknown-evidence",
+   "problems": [
+    "explanation.bundle cites unknown evidence: ev-10, ev-9",
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-confidence-value.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-confidence-value",
+   "problems": [
+    "explanation.bundle.confidence.value is not confidence.value"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-evidence-only-no-reason.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-evidence-only-no-reason",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_ONLY needs model_part null, an evidence_only_reason and value = evidence_part"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-ok.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-ok",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-arithmetic.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-arithmetic",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and value = (1 - model_weight) x evidence_part + model_weight x model_part"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-weight.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-weight",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and value = (1 - model_weight) x evidence_part + model_weight x model_part",
+    "explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-no-models.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-no-models",
+   "problems": [
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per counted model",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-none-counted.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-none-counted",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs at least one counted M1/M3/M4 contribution",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-model-part.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-model-part",
+   "problems": [
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per counted model",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-status-contradicts.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-status-contradicts",
+   "problems": [
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-fused-one-advise-model.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-fused-one-advise-model",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-shadow-counted.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-shadow-counted",
+   "problems": [
+    "explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW (SHADOW is recorded only)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-authority-missing-stream.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-authority-missing-stream",
+   "problems": [
+    "explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in authority.streams"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-authority-duplicate.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-authority-duplicate",
+   "problems": [
+    "explanation.bundle.authority: duplicate stream M1"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-evidence-only-weight.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-evidence-only-weight",
+   "problems": [
+    "explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-evidence-only-counted.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-evidence-only-counted",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)",
+    "explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in authority.streams"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-none-with-action.json",
+   "kind": "problems",
+   "name": "reassessment-basis-none-with-action",
+   "problems": [
+    "explanation.bundle.action_basis: NONE exactly when no non-escalate action is SELECTED",
+    "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-rules-weak-grade.json",
+   "kind": "problems",
+   "name": "reassessment-basis-rules-weak-grade",
+   "problems": [
+    "explanation.bundle.action_basis: RULE_EVIDENCE needs evidence_grade STRONG or MODERATE"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-model-for-rollback.json",
+   "kind": "problems",
+   "name": "reassessment-basis-model-for-rollback",
+   "problems": [
+    "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-streams-without-model.json",
+   "kind": "problems",
+   "name": "reassessment-basis-streams-without-model",
+   "problems": [
+    "explanation.bundle.action_basis: stream_ids name the ACT_LOW streams of MODEL_AUTHORITY only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-act-low-restart.json",
+   "kind": "problems",
+   "name": "reassessment-basis-act-low-restart",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-basis-advise-restart.json",
+   "kind": "problems",
+   "name": "reassessment-basis-advise-restart",
+   "problems": [
+    "explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW scoring the subject ANOMALOUS, and model_health CORROBORATES"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-risk-no-evidence.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-risk-no-evidence",
+   "problems": [
+    "explanation.bundle.deploy_risk: HIGH or MEDIUM needs evidence_ids, rollout_at and seconds_before_onset",
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-rollout-pass-level-none.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-rollout-pass-level-none",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-rollout-pass-foreign-evidence.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-rollout-pass-foreign-evidence",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-rollout-pass-no-evidence.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-rollout-pass-no-evidence",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-effect-not-selected.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-effect-not-selected",
+   "problems": [
+    "explanation.bundle.expected_effect does not name the SELECTED action"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "first-decision-bundle-effect-nothing-selected.json",
+   "kind": "problems",
+   "name": "first-decision-bundle-effect-nothing-selected",
+   "problems": [
+    "explanation.bundle.expected_effect does not name the SELECTED action"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-rollout-after-cutoff.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-rollout-after-cutoff",
+   "problems": [
+    "explanation.bundle: deploy_risk.rollout_at is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-window-after-cutoff.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-window-after-cutoff",
+   "problems": [
+    "explanation.bundle: evidence_window.to is after data_cutoff",
+    "explanation.bundle: evidence_window.onset is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-evaluation-not-at-cutoff.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-evaluation-not-at-cutoff",
+   "problems": [
+    "explanation.bundle: evaluation_window.from is not data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-windows-unordered.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-windows-unordered",
+   "problems": [
+    "explanation.bundle: evidence_window.from is after evidence_window.to",
+    "explanation.bundle: evaluation_window.to is not after evaluation_window.from"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-unused-score.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-unused-score",
+   "problems": [
+    "/explanation/bundle/confidence/contributions/1: missing required 'level'",
+    "/explanation/bundle/confidence/contributions/1: missing required 'model_version'"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "reassessment-bundle-duplicate-gate.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-duplicate-gate",
+   "problems": [
+    "explanation.bundle.gates: duplicate gate TELEMETRY_HEALTH"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-failed-gates.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-failed-gates",
+   "problems": [
+    "SELECTED action a-rollback past failed gate(s): ROLLOUT, TELEMETRY_HEALTH",
+    "SELECTED rollback a-rollback needs the ROLLOUT gate PASS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-rollout-not-passed.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-rollout-not-passed",
+   "problems": [
+    "SELECTED rollback a-rollback needs the ROLLOUT gate PASS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "reassessment-bundle-bad-image-id.json",
+   "kind": "problems",
+   "name": "reassessment-bundle-bad-image-id",
+   "problems": [
+    "/explanation/bundle/deploy_risk/image_id: matches 0 of the oneOf alternatives (exactly 1 required)"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "sequence-index-gap.json",
+   "kind": "problems",
+   "name": "sequence-index-gap",
+   "problems": [
+    "decisions: must be indexed 0..n-1 in order"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-cutoff-order.json",
+   "kind": "problems",
+   "name": "sequence-cutoff-order",
+   "problems": [
+    "decisions: data_cutoff must strictly increase"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-cutoff-nanosecond.json",
+   "kind": "problems",
+   "name": "sequence-cutoff-nanosecond",
+   "problems": [
+    "decisions: data_cutoff must strictly increase"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-trigger-order.json",
+   "kind": "problems",
+   "name": "sequence-trigger-order",
+   "problems": [
+    "decisions: the first is DETECTION, every later one SCHEDULED_REASSESSMENT"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-too-many.json",
+   "kind": "problems",
+   "name": "sequence-too-many",
+   "problems": [
+    "decisions: more reassessments than schedule.max_reassessments"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-horizon.json",
+   "kind": "problems",
+   "name": "sequence-horizon",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-horizon-beyond.json",
+   "kind": "problems",
+   "name": "sequence-horizon-beyond",
+   "problems": [
+    "decisions: a reassessment cutoff lies beyond schedule.horizon_s after detection"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-no-incident-final.json",
+   "kind": "problems",
+   "name": "sequence-no-incident-final",
+   "problems": [
+    "incident_id is null exactly when final_reason is NO_INCIDENT",
+    "a sequence without an incident lists no decisions"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-no-incident-empty.json",
+   "kind": "problems",
+   "name": "sequence-no-incident-empty",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-incident-empty.json",
+   "kind": "problems",
+   "name": "sequence-incident-empty",
+   "problems": [
+    "a sequence with an incident lists its detection decision"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "sequence-tampered.json",
+   "kind": "problems",
+   "name": "sequence-tampered",
+   "problems": [
+    "seal: content_sha256 does not match the record (edited after sealing, or never sealed)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-admitted.json",
+   "kind": "admission",
+   "name": "admitted",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-at-cutoff.json",
+   "kind": "admission",
+   "name": "at-cutoff",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:06Z",
+   "detail_exact": true,
+   "file": "adm-future.json",
+   "kind": "admission",
+   "name": "future",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-future-nanosecond.json",
+   "kind": "admission",
+   "name": "future-nanosecond",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21.000000999Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-future-within-tolerance.json",
+   "kind": "admission",
+   "name": "future-within-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:20.9999995Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:20.999998Z",
+   "detail_exact": true,
+   "file": "adm-future-just-beyond-tolerance.json",
+   "kind": "admission",
+   "name": "future-just-beyond-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:20.999998Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21.000002Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:21Z",
+   "detail_exact": true,
+   "file": "adm-future-beyond-tolerance.json",
+   "kind": "admission",
+   "name": "future-beyond-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": "score record has no binding (revision 2)",
+   "detail_exact": true,
+   "file": "adm-unbound.json",
+   "kind": "admission",
+   "name": "unbound",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "UNBOUND"
+  },
+  {
+   "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+   "detail_exact": true,
+   "file": "adm-view-mismatch.json",
+   "kind": "admission",
+   "name": "view-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "VIEW_MISMATCH"
+  },
+  {
+   "detail": "bound to episode ep-other",
+   "detail_exact": true,
+   "file": "adm-episode-mismatch.json",
+   "kind": "admission",
+   "name": "episode-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EPISODE_MISMATCH"
+  },
+  {
+   "detail": "score under an experimental evidence class (M5_SHADOW_COMPUTATIONAL_PARITY): recorded for observation only, never evidence for a decision",
+   "detail_exact": true,
+   "file": "adm-experimental-shadow.json",
+   "kind": "admission",
+   "name": "experimental-shadow",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EXPERIMENTAL_SHADOW_NOT_DECISION_EVIDENCE"
+  },
+  {
+   "detail": "bound to episode ep-other",
+   "detail_exact": true,
+   "file": "adm-experimental-shadow-wrong-episode.json",
+   "kind": "admission",
+   "name": "experimental-shadow-wrong-episode",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EPISODE_MISMATCH"
+  },
+  {
+   "detail": "describes SERVICE svc-001, not SERVICE svc-002",
+   "detail_exact": true,
+   "file": "adm-subject-mismatch.json",
+   "kind": "admission",
+   "name": "subject-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": {
+     "id": "svc-002",
+     "kind": "SERVICE"
+    },
+    "view_window": null
+   },
+   "reason": "SUBJECT_MISMATCH"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-subject-match.json",
+   "kind": "admission",
+   "name": "subject-match",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": {
+     "id": "svc-001",
+     "kind": "SERVICE"
+    },
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window is not inside the view window",
+   "detail_exact": true,
+   "file": "adm-outside-view.json",
+   "kind": "admission",
+   "name": "outside-view",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": {
+     "end": "2026-01-01T00:12:00Z",
+     "start": "2026-01-01T00:05:11Z"
+    }
+   },
+   "reason": "WINDOW_OUTSIDE_VIEW"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-inside-view.json",
+   "kind": "admission",
+   "name": "inside-view",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": {
+     "end": "2026-01-01T00:12:00.987654321Z",
+     "start": "2026-01-01T00:00:00.987654321Z"
+    }
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ended 525.0 s before the cutoff (max 60.0 s)",
+   "detail_exact": true,
+   "file": "adm-stale.json",
+   "kind": "admission",
+   "name": "stale",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:14:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 60,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "STALE"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-stale-boundary.json",
+   "kind": "admission",
+   "name": "stale-boundary",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 60,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ended 61.2 s before the cutoff (max 61.2 s)",
+   "detail_exact": true,
+   "file": "adm-stale-fraction.json",
+   "kind": "admission",
+   "name": "stale-fraction",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:22.25Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 61.2,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "STALE"
+  },
+  {
+   "detail": "score data_state SYNTHETIC, decision data_state REPLAY",
+   "detail_exact": true,
+   "file": "adm-replay-into-synthetic.json",
+   "kind": "admission",
+   "name": "replay-into-synthetic",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "REPLAY",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "DATA_STATE_INCOMPATIBLE"
+  },
+  {
+   "detail": "score data_state SYNTHETIC, decision data_state LIVE",
+   "detail_exact": true,
+   "file": "adm-synthetic-into-live.json",
+   "kind": "admission",
+   "name": "synthetic-into-live",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "LIVE",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "DATA_STATE_INCOMPATIBLE"
+  },
+  {
+   "detail": "SCORED needs artifact.hash_verified true",
+   "detail_exact": false,
+   "file": "adm-artifact-unverified.json",
+   "kind": "admission",
+   "name": "artifact-unverified",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-not-scoreable-unverified.json",
+   "kind": "admission",
+   "name": "not-scoreable-unverified",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "seal does not match the record content",
+   "detail_exact": true,
+   "file": "adm-tampered.json",
+   "kind": "admission",
+   "name": "tampered",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SEAL_INVALID"
+  },
+  {
+   "detail": "seal does not match the record content",
+   "detail_exact": true,
+   "file": "adm-rebound-after-seal.json",
+   "kind": "admission",
+   "name": "rebound-after-seal",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SEAL_INVALID"
+  },
+  {
+   "detail": "binding.observed_through is after binding.window.to",
+   "detail_exact": false,
+   "file": "adm-rules-invalid.json",
+   "kind": "admission",
+   "name": "rules-invalid",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": "/binding: missing required 'observed_through'",
+   "detail_exact": false,
+   "file": "adm-schema-invalid.json",
+   "kind": "admission",
+   "name": "schema-invalid",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": "not an odys.model.score.v1 record",
+   "detail_exact": false,
+   "file": "adm-not-a-score.json",
+   "kind": "admission",
+   "name": "not-a-score",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-m1-svc-001-w1",
+    "M1|SERVICE|svc-002": "sc-test-m1-svc-002-w1",
+    "M5-D01|SERVICE|svc-001": "sc-test-m5d01-svc-001-w1",
+    "M5-D01|SERVICE|svc-002": "sc-test-m5d01-svc-002-w1"
+   },
+   "name": "select-d0",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "a7b227deacf144206b2c704b4f1218334876dab70530dc78c3eb7c97ffb1bdd1"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "29eabb05216af5964d12d7cd9d176a0184a87c293eb31908c390b8f0c86259c8"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "de0709c236e29e23fb235345fd4149c1e5caeb37803a5aac70a95dd6dfd505f6"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "3e1d90a01a77c17e54540183ee67652ab31211115796723cc45496647d03f2f0"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "092251ea4135ec8e2a4d91ec1e89af2dbf4449e0eec44d778cfd2d1e0f12bd29"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "62df45fce2735ed7d471364a5767db6c2bf76094d036a73003891c0d30a03768"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "185ae847dfbaa012a6460c2ca9400fa0cc0ac305f1520acc1891ccafb500216c"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "36e9ba6b59c034d1bd30e72cf889a54d43abbcaadd9587b0fe4e2e89161f5339"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "6469c2da8f7922afe97d1626ae89c4096956662144cdf40cc4c96c8575820749"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "441cf4ce5959ea3b571aee877cb53cfeb5fa61fdf5d71aec1b4c6008eb3d05a2"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "a655d5be5f90b2f894a2278196a47e45059d5d2d64022f82f22c1f745d242ddc"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "05d1f71dcc6a17bc8dd664e99b4e6c7476d612a27530e16fed0e567b319e366f"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "3f0adb9ab9e61a47457b3db4188b44e27bc5889c1819eb3e3b80a2f6e8b0fdc9"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "06bac9f3973e5366bd46340a5f5234f288964b7802b2b99acd67383dd20037e2"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "9ed505f75d2c60da9cacaecc82df3532397de5ce16d79de08b033e4a30dc6389"
+    },
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
+    }
+   ]
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-m1-svc-001-w3",
+    "M1|SERVICE|svc-002": "sc-test-m1-svc-002-w3",
+    "M5-D01|SERVICE|svc-001": "sc-test-m5d01-svc-001-w3",
+    "M5-D01|SERVICE|svc-002": "sc-test-m5d01-svc-002-w3"
+   },
+   "name": "select-d1",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "092251ea4135ec8e2a4d91ec1e89af2dbf4449e0eec44d778cfd2d1e0f12bd29"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "62df45fce2735ed7d471364a5767db6c2bf76094d036a73003891c0d30a03768"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "185ae847dfbaa012a6460c2ca9400fa0cc0ac305f1520acc1891ccafb500216c"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "05d1f71dcc6a17bc8dd664e99b4e6c7476d612a27530e16fed0e567b319e366f"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "3f0adb9ab9e61a47457b3db4188b44e27bc5889c1819eb3e3b80a2f6e8b0fdc9"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "06bac9f3973e5366bd46340a5f5234f288964b7802b2b99acd67383dd20037e2"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "9ed505f75d2c60da9cacaecc82df3532397de5ce16d79de08b033e4a30dc6389"
+    },
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
+    }
+   ]
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-m1-svc-001-w5",
+    "M1|SERVICE|svc-002": "sc-test-m1-svc-002-w5",
+    "M5-D01|SERVICE|svc-001": "sc-test-m5d01-svc-001-w5",
+    "M5-D01|SERVICE|svc-002": "sc-test-m5d01-svc-002-w5"
+   },
+   "name": "select-d2",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
+    }
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-valid-0.json",
+    "sequence-decision-valid-1.json",
+    "sequence-decision-valid-2.json"
+   ],
+   "file": "sequence-valid.json",
+   "kind": "sequence",
+   "name": "valid",
+   "problems": []
+  },
+  {
+   "decisions": [
+    "sequence-decision-missing-decision-0.json",
+    "sequence-decision-missing-decision-1.json"
+   ],
+   "file": "sequence-missing-decision.json",
+   "kind": "sequence",
+   "name": "missing-decision",
+   "problems": [
+    "sequence lists 3 decisions, 2 given"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-swapped-0.json",
+    "sequence-decision-swapped-1.json",
+    "sequence-decision-swapped-2.json"
+   ],
+   "file": "sequence-swapped.json",
+   "kind": "sequence",
+   "name": "swapped",
+   "problems": [
+    "decision 0 does not carry sequence.index 0",
+    "decision 1 does not carry sequence.index 1",
+    "decision 2: previous_decision_sha256 does not name decision 1"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-invalid-decision-0.json",
+    "sequence-decision-invalid-decision-1.json",
+    "sequence-decision-invalid-decision-2.json"
+   ],
+   "file": "sequence-invalid-decision.json",
+   "kind": "sequence",
+   "name": "invalid-decision",
+   "problems": [
+    "decision 1 is not a valid sealed record",
+    "decision 2: previous_decision_sha256 does not name decision 1",
+    "decision 2: \"before\" state is not decision 1's \"after\" state"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-foreign-decision-0.json",
+    "sequence-decision-foreign-decision-1.json",
+    "sequence-decision-foreign-decision-2.json"
+   ],
+   "file": "sequence-foreign-decision.json",
+   "kind": "sequence",
+   "name": "foreign-decision",
+   "problems": [
+    "decision 2: seal or id differs from the sequence entry",
+    "decision 2: episode, data_state or mode differs from the sequence"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-final-reason-differs-0.json",
+    "sequence-decision-final-reason-differs-1.json",
+    "sequence-decision-final-reason-differs-2.json"
+   ],
+   "file": "sequence-final-reason-differs.json",
+   "kind": "sequence",
+   "name": "final-reason-differs",
+   "problems": [
+    "decision 2: only the last decision is final, with the sequence final_reason"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-entry-cutoff-differs-0.json",
+    "sequence-decision-entry-cutoff-differs-1.json",
+    "sequence-decision-entry-cutoff-differs-2.json"
+   ],
+   "file": "sequence-entry-cutoff-differs.json",
+   "kind": "sequence",
+   "name": "entry-cutoff-differs",
+   "problems": [
+    "decision 1: cutoff, trigger or outcome differs from the sequence entry"
+   ]
+  },
+  {
+   "decisions": [
+    "sequence-decision-broken-chain-0.json",
+    "sequence-decision-broken-chain-1.json",
+    "sequence-decision-broken-chain-2.json"
+   ],
+   "file": "sequence-broken-chain.json",
+   "kind": "sequence",
+   "name": "broken-chain",
+   "problems": [
+    "decision 1: seal or id differs from the sequence entry",
+    "decision 1: previous_decision_sha256 does not name decision 0",
+    "decision 2: previous_decision_sha256 does not name decision 1"
+   ]
+  }
+ ],
+ "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_incident_records.py)"
+}

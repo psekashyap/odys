@@ -1,0 +1,300 @@
+package episodeharness_test
+
+// SCRATCH (not part of any release): writes the release candidate af2ad14 (Path A) own
+// harness output (manifest + journal) for the compound-recovery evaluator v1
+// fixtures. Phases/journals are the real runner's; the manifest header (label,
+// provenance) and the decision are assembled as arena-gate dataset.go assemble()
+// does, with the BrainView facts set true (no BrainView inspection here).
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/psekashyap/odys/arena/internal/dataset"
+	"github.com/psekashyap/odys/arena/internal/episode"
+	"github.com/psekashyap/odys/arena/internal/episodeharness"
+	"github.com/psekashyap/odys/arena/internal/episodeharness/harnesstest"
+	"github.com/psekashyap/odys/arena/internal/fault"
+	"github.com/psekashyap/odys/arena/internal/fault/actuator"
+)
+
+func creNanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// crePhaseManifest is arena-gate dataset.go phaseManifest (dd843a6), copied (DC-1 records omitted: nil here).
+func crePhaseManifest(r episodeharness.PhaseReport, p episodeharness.PhasePolicy) *dataset.Phases {
+	if r.PolicyDigest == "" {
+		return nil
+	}
+	if p == (episodeharness.PhasePolicy{}) {
+		p = episodeharness.DefaultPhasePolicy
+	}
+	out := &dataset.Phases{
+		PolicyVersion: r.PolicyVersion,
+		PolicyDigest:  r.PolicyDigest,
+		Policy: dataset.PhasePolicy{
+			BaselineConsecutive: p.BaselineConsecutive, BaselinePollNS: int64(p.BaselinePoll),
+			BaselineTimeoutNS: int64(p.BaselineTimeout), HealthyMinObservationNS: int64(p.HealthyMinObservation),
+			EffectMinEvidenceNS: int64(p.EffectMinEvidence), EffectConsecutive: p.EffectConsecutive,
+			EffectPollNS: int64(p.EffectPoll), RecoveryMinEvidenceNS: int64(p.RecoveryMinEvidence),
+			RecoveryConsecutive: p.RecoveryConsecutive, RecoveryPollNS: int64(p.RecoveryPoll),
+		},
+		Baseline:    crePhaseRecord(r.Baseline),
+		Observation: crePhaseRecord(r.Observation),
+	}
+	if r.Baseline != nil {
+		out.EpisodeStart = r.Baseline.Start.UTC()
+		out.EpisodeEnd = out.EpisodeStart
+		if !r.Baseline.End.IsZero() {
+			out.EpisodeEnd = r.Baseline.End.UTC()
+		}
+	}
+	if r.Observation != nil && !r.Observation.End.IsZero() {
+		out.EpisodeEnd = r.Observation.End.UTC()
+	}
+	out.EpisodeDurationNS = int64(out.EpisodeEnd.Sub(out.EpisodeStart))
+	for _, f := range r.Faults {
+		out.Faults = append(out.Faults, dataset.FaultPhases{
+			FaultID: f.FaultID, AppliedAt: f.AppliedAt.UTC(), ClearedAt: f.ClearedAt.UTC(),
+			Effect: crePhaseRecord(f.Effect), Recovery: crePhaseRecord(f.Recovery),
+			RecoveryAnchor: f.RecoveryAnchor, RecoveryMode: string(f.RecoveryMode), RecoveryTailNS: f.RecoveryTailNS,
+			RecoveryConfirmation: creConfirmation(f.RecoveryConfirmation),
+			RecoveryDeferral:     f.RecoveryDeferral,
+		})
+	}
+	return out
+}
+
+func creConfirmation(c *episodeharness.RecoveryConfirmation) *dataset.RecoveryConfirmation {
+	if c == nil {
+		return nil
+	}
+	out := &dataset.RecoveryConfirmation{ConfirmationRead: creConfirmationRead(c.ConfirmationRead), AfterVerdictAt: c.AfterVerdictAt.UTC(),
+		TargetClearedAt: c.TargetClearedAt.UTC(), Confirmed: c.Confirmed, TailAffected: c.TailAffected, InflightBound: c.InflightBound}
+	if a := c.Attribution; a != nil {
+		r := creConfirmationRead(*a)
+		out.Attribution = &r
+	}
+	return out
+}
+
+func creConfirmationRead(r episodeharness.ConfirmationRead) dataset.ConfirmationRead {
+	return dataset.ConfirmationRead{WindowStart: r.WindowStart.UTC(), WindowEnd: r.WindowEnd.UTC(), Outcome: r.Outcome, NaturalEvidence: r.NaturalEvidence,
+		TargetReplaced: r.TargetReplaced, Observations: r.Observations, Reason: r.Reason}
+}
+
+func crePhaseRecord(r *episodeharness.PhaseRecord) *dataset.PhaseRecord {
+	if r == nil || r.StopReason == "" {
+		return nil
+	}
+	return &dataset.PhaseRecord{
+		Phase: r.Phase, Start: r.Start.UTC(), End: r.End.UTC(), DurationNS: r.DurationNS,
+		StopReason: string(r.StopReason), Criterion: r.Criterion, Samples: r.Samples, Consecutive: r.Consecutive,
+	}
+}
+
+// creDump writes <CRE_OUT>/<name>/run/dataset/<ep>.json (through the release's dataset.Write, which validates)
+// and copies the real FS journal <journalRoot>/<ep>/*.json to <name>/run/journal/<ep>/.
+
+// ---- DC-1 v2 (V2-DC-1:F02>F01/v2, E4/v11 F-SERVICE-LATENCY > F-POD-CRASH) behind the Path A pre-injection gate ----
+
+// dc1GateSHA256 is the sha256 of the canonical gate file bytes the Python compiler writes for the F02-MTA-1 floor
+// screen (executor_config.pre_injection_gate {A 6.43, stress 1.25, ceiling 300}); the fixture ships that file.
+const dc1GateSHA256 = "23f14579b4862dd444f9cea6bd125bef0abbdb1993485d43507af948ade29275"
+
+func dc1Gate(k int) *episodeharness.PreInjectionGate {
+	return &episodeharness.PreInjectionGate{Screen: episodeharness.ExperimentScreen{
+		Metric: episodeharness.ScreenMetric, Amplification: 6.43, Stress: 1.25, CeilingRPS: 300}, RetryBound: k}
+}
+
+// dc1Rig is causalRig with the cause f2 (F-SERVICE-LATENCY) instead of f3.
+func dc1Rig(t *testing.T, wrapCause func(harnesstest.Inner) fault.Actuator,
+	wrapEffect func(harnesstest.Inner, *rig) fault.Actuator) *rig {
+	t.Helper()
+	clock := harnesstest.NewScaledClock(scale)
+	env := harnesstest.NewEnvironment(clock)
+	reg := fault.NewRegistry()
+	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}
+	r := newRigWith(t, clock, env, reg)
+	for _, x := range actuator.Registrations() {
+		d := x.Descriptor()
+		a := x.New(aenv)
+		switch d.ID {
+		case f1:
+			d.Qualification = fault.Qualified
+			a = wrapEffect(a.(harnesstest.Inner), r)
+		case f2:
+			d.Qualification = fault.Qualified
+			if wrapCause != nil {
+				a = wrapCause(a.(harnesstest.Inner))
+			}
+		}
+		if err := reg.Register(d, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return r
+}
+
+func dc1Run(t *testing.T, sc episodeharness.Scenario, episodeID string, pre, post verifyAnswer,
+	wrapCause func(harnesstest.Inner) fault.Actuator, gate *episodeharness.PreInjectionGate, probeRPS float64) (*rig, episodeharness.Result, error) {
+	t.Helper()
+	r := dc1Rig(t, wrapCause, func(in harnesstest.Inner, r *rig) fault.Actuator {
+		return &gatedCrash{Inner: in, pre: pre, post: post, causeRemoved: journalInstant(r, episodeID, f2, true)}
+	})
+	rn := r.runner()
+	if gate != nil {
+		rn.PreInjectionGate = gate
+		rn.Screen = func(context.Context, time.Time, time.Time) (float64, bool, error) { return probeRPS, true, nil }
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res, err := rn.Run(ctx, sc, episodeharness.RunInput{EpisodeID: episodeID, EpisodeSeed: episodeSeed})
+
+	return r, res, err
+}
+
+// dc1Dump is creDump plus the manifest pre_injection_gate record exactly as arena-gate gateManifest (af2ad14
+// pre_injection_gate.go:177-193) builds it; journals copied only when the run created any (a refused screen creates none).
+func dc1Dump(t *testing.T, r *rig, sc episodeharness.Scenario, label string, res episodeharness.Result, runErr error, name string,
+	gate *episodeharness.PreInjectionGate) {
+	t.Helper()
+	root := os.Getenv("CRE_OUT")
+	if root == "" {
+		t.Skip("CRE_OUT not set")
+	}
+	ev := dataset.Evidence{
+		FactoryEpisode: true, EpisodeState: string(res.State), Validity: string(res.Verdict.Validity), RunFailed: runErr != nil,
+		BaselineObservedRPS: res.Traffic.ObservedBaselineRPS, EffectiveRPS: res.Traffic.EffectiveRPS, EffectiveMilliRPS: res.Traffic.EffectiveMilliRPS,
+		ObservationStart: creNanos(res.Window.Start), ObservationEnd: creNanos(res.Window.End),
+		ForeignJournalRecords: len(res.ForeignJournalRecords), ArchiveFinalized: res.Finalized(),
+		CleanupState: dataset.CleanupStateComplete,
+	}
+	var diags []string
+	if runErr != nil {
+		diags = append(diags, "run: "+runErr.Error())
+	}
+	for _, f := range res.Faults {
+		ev.Faults = append(ev.Faults, dataset.FaultFacts{Actuation: string(f.Outcome.Actuation), Effect: string(f.Outcome.Effect), Recovery: string(f.Outcome.Recovery),
+			AppliedAt: creNanos(f.AppliedAt), RemovedAt: creNanos(f.RemovedAt), Expected: string(episode.ExpectedRequired)})
+	}
+	if res.Finalized() {
+		ev.ArchiveReadable, ev.TruthPresent, ev.BrainViewValid, ev.RequiredPlanesComplete = true, !res.TruthSeal.IsZero(), true, true
+		if verr := episodeharness.Verify(r.store, sc, res); verr != nil {
+			ev.ExpectationErrors = append(ev.ExpectationErrors, verr.Error())
+			diags = append(diags, "verify: "+verr.Error())
+		}
+	}
+	m := dataset.Manifest{
+		Schema: dataset.ManifestSchema, EpisodeID: res.EpisodeID, CatalogueID: label,
+		ScenarioShape: string(sc.ID), ScenarioVersion: sc.Version, ScenarioDigest: res.ScenarioDigest,
+		EpisodeSeed: episodeSeed, WindowStart: res.Window.Start.UTC(), WindowEnd: res.Window.End.UTC(),
+		Provenance:    dataset.Provenance{SourceRevision: "af2ad14de90c1f50373dfe4e690ef00fc12aecec-SCRATCH-HARNESS"},
+		ArchiveSHA256: res.Archive.ArchiveSHA256, ArchiveComplete: res.Finalized(),
+		EpisodeState: string(res.State), CleanupState: dataset.CleanupStateComplete,
+		Phases: crePhaseManifest(res.Phases, r.phases),
+	}
+	if res.Finalized() {
+		m.TruthSeal = res.TruthSeal.String()
+		m.BrainViewSHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
+	}
+	if gate != nil {
+		g := &dataset.PreInjectionGate{Schema: episodeharness.PreInjectionGateSchema, SHA256: dc1GateSHA256, RetryBound: gate.RetryBound}
+		if s := res.Screen; s != nil {
+			g.Record = &dataset.ScreenFacts{
+				Metric: s.Metric, BaselineStart: s.BaselineStart.UTC(), BaselineEnd: s.BaselineEnd.UTC(), BaselineMedianB: s.BaselineMedianB,
+				Amplification: s.Amplification, Stress: s.Stress, ProjectedRPS: s.ProjectedRPS, CeilingRPS: s.CeilingRPS,
+				Verdict: s.Verdict, UnavailableCause: s.UnavailableCause, RetryBound: s.RetryBound,
+			}
+		}
+		m.PreInjectionGate = g
+	}
+	m.Decision = dataset.Decide(ev)
+	m.Diagnostics = diags
+	dir := filepath.Join(root, name)
+	if _, err := dataset.Write(filepath.Join(dir, "run", "dataset"), m); err != nil {
+		t.Fatalf("%s: the release's manifest validator refused the manifest: %v", name, err)
+	}
+	jd := filepath.Join(r.journalRoot, res.EpisodeID)
+	ents, err := os.ReadDir(jd)
+	if err != nil {
+		t.Logf("%s: no journal directory (%v)", name, err)
+		return
+	}
+	out := filepath.Join(dir, "run", "journal", res.EpisodeID)
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		b, err := os.ReadFile(filepath.Join(jd, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, e.Name()), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%s: wrote %s (%d journal files) run err %v screen %+v", name, dir, len(ents), runErr, res.Screen)
+}
+
+func TestScratchDC1V2Fixtures(t *testing.T) {
+	// K = 2 and a 10 rps baseline: projected 10 x 6.43 x 2 x 1.25 = 160.75 < 300 (admitted)
+	t.Run("dc1v2_pos", func(t *testing.T) {
+		sc, g := e4v11(t, f2, f1), dc1Gate(2)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-pos-0001", noTraffic, recovered, nil, g, 10)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		dc1Dump(t, r, sc, "E4/v11", res, err, "dc1v2_pos", g)
+	})
+	t.Run("dc1v2_neg_premature", func(t *testing.T) {
+		sc, g := e4v11(t, f2, f1), dc1Gate(2)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-premature-0001", recovered, noTraffic, nil, g, 10)
+		dc1Dump(t, r, sc, "E4/v11", res, err, "dc1v2_neg_premature", g)
+	})
+	t.Run("dc1v2_neg_cause_not_removed", func(t *testing.T) {
+		sc, g := e4v11(t, f2, f1), dc1Gate(2)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-stuck-0001", recovered, recovered,
+			func(in harnesstest.Inner) fault.Actuator { return stuckCause{in} }, g, 10)
+		if err != nil && !errors.Is(err, episodeharness.ErrRunner) {
+			t.Logf("run: %v", err)
+		}
+		dc1Dump(t, r, sc, "E4/v11", res, err, "dc1v2_neg_cause_not_removed", g)
+	})
+	// 40 rps: 40 x 6.43 x 2 x 1.25 = 643 >= 300: ErrScreenRefused, nothing injected
+	t.Run("dc1v2_neg_gate_refused", func(t *testing.T) {
+		sc, g := e4v11(t, f2, f1), dc1Gate(2)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-refused-0001", noTraffic, recovered, nil, g, 40)
+		if !errors.Is(err, episodeharness.ErrScreenRefused) {
+			t.Fatalf("want ErrScreenRefused, got %v", err)
+		}
+		dc1Dump(t, r, sc, "E4/v11", res, err, "dc1v2_neg_gate_refused", g)
+	})
+	// the same E4/v11 F02 > F01 run without any gate (no pre_injection_gate record)
+	t.Run("dc1v2_neg_gate_absent", func(t *testing.T) {
+		sc := e4v11(t, f2, f1)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-nogate-0001", noTraffic, recovered, nil, nil, 0)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		dc1Dump(t, r, sc, "E4/v11", res, err, "dc1v2_neg_gate_absent", nil)
+	})
+	// the wrong token: the version-4 E4 F02 > F01 (V2-DC-1:F02>F01/v1 shape), ungated (the gate refuses v4)
+	t.Run("dc1v2_neg_wrong_token_e4v4", func(t *testing.T) {
+		sc := e4(t, f2, f1)
+		r, res, err := dc1Run(t, sc, "ep-cre-dc1v2-e4v4-0001", noTraffic, recovered, nil, nil, 0)
+		if err != nil {
+			t.Logf("run: %v", err)
+		}
+		dc1Dump(t, r, sc, "E4", res, err, "dc1v2_neg_wrong_token_e4v4", nil)
+	})
+}

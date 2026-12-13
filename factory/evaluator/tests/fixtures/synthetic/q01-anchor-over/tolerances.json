@@ -1,0 +1,146 @@
+{
+ "baseline": {
+  "max_non2xx_ratio": 0.05,
+  "max_queue_depth": 5,
+  "min_requests_per_second": 0.5,
+  "require_targets_up": true
+ },
+ "baseline_reference": "EPISODE_INTERNAL_V1",
+ "campaign_id": "V2-SYNTHETIC-FIXTURES",
+ "cluster_uid": "00000000-0000-4000-8000-000000000001",
+ "content_sha256": "bc7069066a72efb910c4b6636c9f46199f59ffabbd06d7bc8032e761c4be7dc7",
+ "contract": "arena.d9.q01.v4",
+ "derivation": {
+  "derivation_sha256": "e367817adbd7f7a7d768507f7cdbfabe31897604360c40fcd97f034a28a1401e",
+  "frozen_at": "2027-01-15T08:05:00Z",
+  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8"
+ },
+ "families": {
+  "F-SERVICE-LATENCY": {
+   "effect": [
+    {
+     "check": {
+      "alpha_allocated": {
+       "design_alpha": 0.05,
+       "family_alpha": 0.05,
+       "holm_family": "thr",
+       "m": 1,
+       "rank_rule": "bonferroni"
+      },
+      "direction": "increase",
+      "h0": "H0 of f02_p95",
+      "h1": "H1 of f02_p95",
+      "histogram_resolution": {
+       "applies": true,
+       "bounds_s": [
+        0.04,
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1.0
+       ]
+      },
+      "id": "f02_p95",
+      "n_effective_inflation": 1.4,
+      "n_required": {
+       "unit": "observations",
+       "value": 100
+      },
+      "test": "threshold"
+     },
+     "metric": "target_http_p95_delta_s",
+     "op": ">=",
+     "value": 0.1
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "check": {
+      "alpha_allocated": {
+       "design_alpha": 0.05,
+       "family_alpha": 0.05,
+       "holm_family": "rec",
+       "m": 1,
+       "rank_rule": "bonferroni"
+      },
+      "direction": "decrease",
+      "h0": "H0 of f02_p95_ratio",
+      "h1": "H1 of f02_p95_ratio",
+      "histogram_resolution": {
+       "applies": true,
+       "bounds_s": [
+        0.04,
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1.0
+       ]
+      },
+      "id": "f02_p95_ratio",
+      "n_effective_inflation": 1.4,
+      "n_required": {
+       "unit": "observations",
+       "value": 100
+      },
+      "test": "threshold"
+     },
+     "metric": "target_http_p95_ratio",
+     "op": "<=",
+     "value": 2.0
+    }
+   ]
+  }
+ },
+ "post_recovery": {
+  "non2xx_abs_delta": 0.01,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "pre_injection": {
+  "non2xx_abs_delta": 0.005,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "preregistered_at": "2027-01-15T07:00:00Z",
+ "preregistered_by": "Synthetic Fixture Author",
+ "recovery_anchor": {
+  "max_inflight_provenance": "MEASURED",
+  "max_inflight_s": 20.0,
+  "mode": "AFTER_RESTORE_TAIL",
+  "tail_s": 20
+ },
+ "recovery_observation": {
+  "start_offset_seconds": 20
+ },
+ "schema": "arena.d9.q01-tolerances.v4",
+ "shape": {
+  "fault_count": 1,
+  "scenario_shape": "E2"
+ },
+ "status": "PREREGISTERED",
+ "telemetry": {
+  "max_gap_seconds": 15,
+  "min_samples": 4
+ },
+ "timing": {
+  "max_clock_skew_seconds": 1,
+  "min_baseline_seconds": 120,
+  "min_effect_seconds": 20,
+  "min_gate_a_gap_seconds": 120,
+  "min_pre_injection_seconds": 60,
+  "min_recovery_seconds": 20,
+  "pre_injection_seconds": 180
+ }
+}

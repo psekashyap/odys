@@ -1,0 +1,36 @@
+{
+ "schema": "odys.factory.v2.tests.generalization.topology.v1",
+ "fixture_id": "gh-unseen-settlement-mesh",
+ "note": "SYNTHETIC, never evidence. A non-preset topology written for the G/H 3 generalization test only: no worldgen regime, no svc-NNN names, names no family module or fixture world uses; a two-level fan-out with a PostgreSQL ledger, a MinIO blob store, a Redis cache, a RabbitMQ settlement queue and a Kafka event stream.",
+ "topology": {
+  "source": "SYNTHETIC G/H 3 fixture tests/fixtures/generalization/unseen-topology.json",
+  "services": [
+   {"name": "edge-gw", "role": "front_door", "replicas": 1, "technology": []},
+   {"name": "quote-api", "role": "internal", "replicas": 1, "technology": []},
+   {"name": "risk-engine", "role": "internal", "replicas": 1, "technology": []},
+   {"name": "ledger-api", "role": "internal", "replicas": 2, "technology": []},
+   {"name": "settle-worker", "role": "internal", "replicas": 1, "technology": []},
+   {"name": "audit-sink", "role": "internal", "replicas": 1, "technology": []},
+   {"name": "pg-ledger", "role": "datastore", "replicas": 1, "technology": ["postgres"]},
+   {"name": "blob-vault", "role": "datastore", "replicas": 1, "technology": ["minio"]},
+   {"name": "risk-cache", "role": "datastore", "replicas": 1, "technology": ["redis"]}
+  ],
+  "edges": [
+   {"caller": "edge-gw", "callee": "quote-api", "kind": "sync", "rps": 2.4, "timeout_ms": 2500, "ops_per_request": 1.0},
+   {"caller": "quote-api", "callee": "risk-engine", "kind": "sync", "rps": 2.4, "timeout_ms": 1200, "ops_per_request": 1.0},
+   {"caller": "quote-api", "callee": "ledger-api", "kind": "sync", "rps": 1.6, "timeout_ms": 1500, "ops_per_request": 1.0},
+   {"caller": "ledger-api", "callee": "audit-sink", "kind": "sync", "rps": 1.6, "timeout_ms": 800, "ops_per_request": 1.0}
+  ],
+  "datastores": [
+   {"name": "pg-ledger", "kind": "postgres", "users": ["ledger-api"], "ops_per_request": 2.0},
+   {"name": "blob-vault", "kind": "minio", "users": ["quote-api"], "ops_per_request": 1.0},
+   {"name": "risk-cache", "kind": "redis", "users": ["risk-engine"], "ops_per_request": 3.0}
+  ],
+  "queues": [
+   {"name": "settlements", "provider": "rabbitmq", "producer": "ledger-api", "consumer": "settle-worker", "arrival_rps": 1.6, "consumer_rps": 40.0, "consumer_concurrency": 1},
+   {"name": "risk-events", "provider": "kafka", "producer": "risk-engine", "consumer": "audit-sink", "arrival_rps": 2.4, "consumer_rps": 60.0, "consumer_concurrency": 1}
+  ],
+  "traffic": {"front_door_milli_rps": 2400},
+  "telemetry": {"scrape_interval_s": 10, "measured": false, "source": "declared by the SYNTHETIC topology (not measured)"}
+ }
+}

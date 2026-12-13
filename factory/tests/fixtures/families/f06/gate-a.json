@@ -1,0 +1,56 @@
+{
+ "p00-19svc": {
+  "gate_a": {
+   "crash_to_ready_s": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#crash_to_ready_s",
+    "provenance": "MEASURED",
+    "source": "Gate-A pod delete -> replacement Ready (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 8.903
+   },
+   "harness_check_latency_s": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#harness_check_latency_s",
+    "provenance": "MEASURED",
+    "source": "max Gate-A recovery-check latency, issue to result (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 2.769
+   },
+   "kube_state_scrape_gaps_s": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#kube_state_scrape_gaps_s",
+    "provenance": "MEASURED",
+    "source": "max kube-state-metrics scrape gap (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 15.0
+   },
+   "pod_churn_per_min": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#pod_churn_per_min",
+    "provenance": "MEASURED",
+    "source": "healthy Gate-A segment pod events (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 0.0
+   },
+   "rollout_s": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#rollout_s",
+    "provenance": "MEASURED",
+    "source": "Gate-A RollingUpdate of an eligible target to completion (updated == ready == available, old ReplicaSet 0) (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 17.733
+   },
+   "undo_s": {
+    "at": "2026-11-03T23:41:00Z",
+    "evidence_id": "fixture-p00-19svc/gate-a#undo_s",
+    "provenance": "MEASURED",
+    "source": "Gate-A kubectl rollout undo to completion (SYNTHETIC test fixture (C-F06): not measured, never evidence)",
+    "value": 17.01
+   }
+  },
+  "release_runtime": {
+   "bad_reference": "arena-node@sha256:fa3cb4e6839e999c231f1d2dc60db65b7582f8926c7d7b07d161ccdac86301b8",
+   "good_digest": "sha256:a6a138335ef77e69b79df6d923046d0da20de750ce31fd7db2af6f9cbe217b18",
+   "image_repository": "arena-node",
+   "provenance": "SYNTHETIC test fixture (C-F06): not measured, never evidence",
+   "recipe_sha256": "29eb14a8c9881eff469ca3c3bfebf7aae4aa191aa2766d4b66b2d3d10e73ab7e",
+   "schema": "odys.factory.v2.release-runtime.v1"
+  }
+ }
+}

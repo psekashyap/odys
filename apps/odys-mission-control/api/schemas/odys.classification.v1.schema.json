@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.classification.v1",
+  "title": "Source classification",
+  "description": "CLASSIFICATION.json: ordered default-deny rules; exactly one BRAIN rule. Phase H adds the factory:, odys: and pack: namespaces and BRAIN_DERIVED (odys: and pack: only): a Brain-plane file re-verified at export before it may enter the Brain partition.",
+  "x-odys-contract": "odys.classification.v1",
+  "x-odys-plane": "both",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "default",
+    "note",
+    "rules"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.classification.v1"
+    },
+    "default": {
+      "const": "DENY"
+    },
+    "note": {
+      "type": "string"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pattern",
+          "class",
+          "why"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "pattern": "^(archive|case|record|factory|odys|pack):.+"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "BRAIN",
+              "EVAL",
+              "CONTAINER",
+              "EXCLUDED",
+              "BRAIN_DERIVED"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

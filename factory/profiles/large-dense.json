@@ -1,0 +1,168 @@
+{
+ "baseline": {
+  "min_duration_s": 300,
+  "min_requests": 500,
+  "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+ },
+ "contracts": {
+  "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+  "evidence_schema": "odys.factory.v2.episode.v1",
+  "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+ },
+ "dependencies": {
+  "edges": [],
+  "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
+  "source": "declared"
+ },
+ "description": "Arena worldgen regime large_dense expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no large_dense-specific code path.",
+ "durations": {
+  "baseline_s": 300,
+  "fault_s": 240,
+  "observation_s": 240,
+  "recovery_timeout_s": 600
+ },
+ "envelope_evidence": {
+  "derived_by": "arena/internal/liveworld/scale_test.go TestEveryGeneratedWorldMaterializesOnA32VCPUHost (SCALE_ENVELOPES_OUT)",
+  "fault_amplification": {
+   "reason": "no live large_dense fault episode; the scalar 1.5 is an ESTIMATE kept from profile v1 (it exceeds the small_sparse measured pooled p95)",
+   "status": "NO_EVIDENCE",
+   "value": 1.5
+  },
+  "percentile": "max",
+  "percentile_method": "requests and pods use the max over the generated worlds; the statistics use linear interpolation between order statistics",
+  "requests": {
+   "cpu_cores": {
+    "max": 23.5,
+    "median": 17.5,
+    "min": 11.5,
+    "p95": 21.65
+   },
+   "infeasible_seeds": 0,
+   "memory_bytes": {
+    "max": 35030827008,
+    "median": 27044872192,
+    "min": 19528679424,
+    "p95": 32212254720
+   },
+   "method": "materialize.Materialize requested cpu_milli / memory_mib / pods per world (arena-node, traffic, datastores, brokers, OTel collector and trace sink), default deployment profile of arena/internal/liveworld/deploy_cli.go",
+   "n": 96,
+   "pods": {
+    "max": 283,
+    "median": 221.5,
+    "min": 159,
+    "p95": 268.5
+   },
+   "services": {
+    "max": 201,
+    "median": 162.5,
+    "min": 121,
+    "p95": 196.5
+   },
+   "status": "DERIVED_OFFLINE",
+   "unit": "distinct generated worlds (generation config v4, seeds 1-96)"
+  },
+  "sample_count": {
+   "fault_episodes_v1": 0,
+   "requests_worlds": 96,
+   "usage_cases_v1": 0,
+   "usage_episodes_v1": 0
+  },
+  "sources": [
+   "arena/internal/liveworld/scale_test.go",
+   "docs/SCALE.md"
+  ],
+  "status": "PARTIAL (requests DERIVED_OFFLINE; usage CALIBRATED_EXTRAPOLATED; fault amplification NO_EVIDENCE)",
+  "usage": {
+   "method": "usage = services_max x the largest measured per-service usage of the 2026-12-09 24-vCPU sweep x 1.5 headroom: CPU 0.0739 cores/service (worker-node docker stats p95, hc-1.6 ep-598f565c612db9e74762, 38 services: 2.81 cores; hc-1.62 ep-f4efa96301c1575c141c, 55 services: 3.55 cores, 0.0645/service), memory 0.1587 GiB/service (host MemAvailable drop at the world peak, capacity/CALIBRATION.json: 6.03 GiB at 38 services; 5.19 GiB at 55). Node totals include datastores, brokers, the OTel collector, the trace sink, kubelet and containerd, so the per-service figure over-counts a service; requests and their prior floor are unchanged (docs/SCALE.md Measured)",
+   "reason": "no live large_dense world has run: the per-service calibration of the 38- and 55-service worlds is extrapolated to 201 services",
+   "status": "CALIBRATED_EXTRAPOLATED",
+   "services_max": 201
+  }
+ },
+ "profile_id": "large-dense",
+ "recovery": {
+  "fallback": "fault_removal_only",
+  "recovered_when": "baseline band for 3 consecutive scrapes",
+  "strategy": "factory_remediation"
+ },
+ "resource_envelope": {
+  "cpu_cores": 23.5,
+  "envelope_source": "requests: the largest of 96 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
+  "fault_amplification": 1.5,
+  "memory_bytes": 35030827008,
+  "pods": 283,
+  "prior": {
+   "cpu_cores": 23.5,
+   "fault_amplification": 1.0,
+   "memory_bytes": 35030827008,
+   "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
+  },
+  "safety_margin": 0.25,
+  "usage_cpu_cores": 22.2951,
+  "usage_memory_bytes": 51371340906
+ },
+ "scheduling": {
+  "max_concurrent_worlds": 1,
+  "node_selector": {},
+  "spread": "any",
+  "tolerations": []
+ },
+ "schema": "odys.factory.v2.world-profile.v1",
+ "telemetry": {
+  "max_ingestion_lag_s": 30,
+  "metrics": [
+   "http_requests_total",
+   "http_request_duration_seconds_bucket",
+   "up"
+  ],
+  "optional": [
+   "logs",
+   "kube_events"
+  ],
+  "required": [
+   "metrics",
+   "kube_state",
+   "traces"
+  ],
+  "scrape_interval_s": 5
+ },
+ "topology": {
+  "async_components": [
+   "queue.kafka",
+   "cache.redis",
+   "objectstore.s3"
+  ],
+  "async_ratio": 0.35,
+  "bounded_sync_depth": 6,
+  "class": "dense",
+  "components_max": 3,
+  "components_min": 2,
+  "fanout_s": 1.3,
+  "generator": {
+   "kind": "arena-worldgen",
+   "regime": "large_dense"
+  },
+  "services_max": 200,
+  "services_min": 120,
+  "shared_datastore_ratio": 0.45
+ },
+ "traffic": {
+  "baseline_utilization": 0.6,
+  "entry_rps_max": null,
+  "entry_rps_min": 0.5,
+  "model": "open_loop_poisson",
+  "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+ },
+ "version": 2,
+ "workloads": {
+  "entry": {
+   "role": "front_door"
+  },
+  "namespace_selector": {
+   "name_regex": "^arena-(d6|ep)-"
+  },
+  "workload_selector": {
+   "labels": {}
+  }
+ }
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-GUARD-ERROR",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "GUARD_ERROR_ABORT",
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "6d0d96aff836fc04b303fb3f309729f8d0f71c828069e2555539a6082fee5c1b"
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.model.health.v1",
+  "title": "Model health",
+  "description": "Per-model input completeness, drift and serving latency over a window.",
+  "x-odys-contract": "odys.model.health.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "window_rel",
+    "input_completeness",
+    "feature_drift",
+    "latency_ms",
+    "error_rate"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "window_rel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_s",
+        "to_s"
+      ],
+      "properties": {
+        "from_s": {
+          "type": "number"
+        },
+        "to_s": {
+          "type": "number"
+        }
+      }
+    },
+    "input_completeness": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "feature_drift": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "feature",
+          "stat",
+          "value",
+          "ref"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string"
+          },
+          "stat": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "ref": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "latency_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "p50",
+        "p95"
+      ],
+      "properties": {
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        }
+      }
+    },
+    "error_rate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  }
+}

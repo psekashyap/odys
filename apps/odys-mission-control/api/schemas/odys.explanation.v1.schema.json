@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.explanation.v1",
+  "title": "Explanation",
+  "description": "Attributions for an inference, hypothesis or decision.",
+  "x-odys-contract": "odys.explanation.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "subject_ref",
+    "method",
+    "attributions",
+    "evidence_refs"
+  ],
+  "properties": {
+    "subject_ref": {
+      "type": "string"
+    },
+    "method": {
+      "type": "string"
+    },
+    "attributions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "feature_ref",
+          "weight"
+        ],
+        "properties": {
+          "feature_ref": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brainview_sha256",
+          "json_pointer"
+        ],
+        "properties": {
+          "brainview_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "json_pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        }
+      }
+    }
+  }
+}

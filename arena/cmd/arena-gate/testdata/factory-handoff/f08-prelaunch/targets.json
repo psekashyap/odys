@@ -1,0 +1,37 @@
+{
+ "episode": {
+  "faults": {
+   "F-RABBIT-CONSUMER-SLOWDOWN": {
+    "params": {
+     "delay_ms": 1000
+    },
+    "ref": "target/svc-001",
+    "service": "svc-001",
+    "slot": "q0"
+   }
+  },
+  "world": {
+   "arena_image_digest": "sha256:c102c6eb847253c17a2919bea5303c5df7d838c99d2012c84023022f14dfb709",
+   "arena_image_repository": "localhost/arena-runtime",
+   "cluster_cpu_milli": 12000,
+   "cluster_memory_mib": 48128,
+   "cluster_pods": 165,
+   "generation_config_version": "v4",
+   "generator_sha": "c4328fd56fb87f304e30cab39689504cfb269969",
+   "load_profile": "HEALTHY_LOW",
+   "profile_name": "kind-local",
+   "regime": "small_sparse",
+   "seed": 1263396412790712422,
+   "world_schema_version": "v1"
+  }
+ },
+ "targets": {
+  "target/svc-001": {
+   "container": "arena-node",
+   "deployment": "svc-001",
+   "kind": "rabbitmq",
+   "scope": "episode",
+   "slot": "q0"
+  }
+ }
+}

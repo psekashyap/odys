@@ -1,0 +1,49 @@
+# Alerts on ODYS itself (job odys-self). Every expression names only metrics of
+# factory/self_metrics.py; factory/tests/test_self_observability.py checks it.
+groups:
+  - name: odys-self
+    rules:
+      - alert: OdysBrainDecisionSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(odys_stage_duration_seconds_bucket{stage="decision"}[15m]))) > 5
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Brain decision p95 is above 5 s (SLO: p95 <= 5 s per decision)"
+      - alert: OdysEveryModelAbstaining
+        expr: sum(increase(odys_model_scored_total[30m])) == 0 and sum(increase(odys_model_abstained_total[30m])) > 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Every model stream is abstaining: the Brain runs on rules only"
+      - alert: OdysApprovalCloseToExpiry
+        expr: odys_approvals_pending > 0 and odys_approval_expires_in_seconds < 120
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "An approval request of a HIGH action expires in less than 2 minutes (LIVE records only; a replay has no expiry sample)"
+      - alert: OdysTokenBucketExhausted
+        expr: min by (action) (odys_token_bucket_tokens) < 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "A governance token bucket is empty: further actions of that kind are refused until it refills"
+      - alert: OdysIncidentReportFallbackHigh
+        expr: |
+          sum(increase(odys_reports_total{result=~"REJECTED|DEADLINE|FAILED|PROMPT_REFUSED"}[1h]))
+            / clamp_min(sum(increase(odys_reports_total{result=~"ACCEPTED|REJECTED|DEADLINE|FAILED|PROMPT_REFUSED"}[1h])), 1) > 0.5
+        for: 30m
+        labels: {severity: info}
+        annotations:
+          summary: "More than half of the incident reports fell back to the template"
+      - alert: OdysGuardEvents
+        expr: sum by (kind) (increase(odys_guard_events_total[15m])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "A safety guard refused something in the last 15 minutes"
+      - alert: OdysConformanceViolation
+        expr: odys_conformance_violations_total > 0 or odys_conformance_status{status="VIOLATION"} == 1
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: "The conformance checker found a violation of the formal safety specification"

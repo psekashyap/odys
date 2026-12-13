@@ -1,0 +1,302 @@
+{
+ "brain": {
+  "name": "example-brain",
+  "source_git_sha": "0000000000000000000000000000000000000000",
+  "version": "0"
+ },
+ "candidate_actions": [
+  {
+   "action_id": "a-rollback",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "kind": "rollback",
+   "params": {},
+   "rejection_reason": null,
+   "reversible": true,
+   "status": "SELECTED",
+   "target": "deployment/svc-001"
+  },
+  {
+   "action_id": "a-restart",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "kind": "restart",
+   "params": {},
+   "rejection_reason": "a restart keeps the faulty revision",
+   "reversible": true,
+   "status": "REJECTED",
+   "target": "deployment/svc-001"
+  }
+ ],
+ "confidence": {
+  "evidence_grade": "MODERATE",
+  "value": 0.85
+ },
+ "data_state": "SYNTHETIC",
+ "decided_at": "2026-11-14T10:11:55Z",
+ "decision_id": "dec-example-0001",
+ "evidence": [
+  {
+   "evidence_id": "ev-1",
+   "json_pointer": "/metrics/4",
+   "kind": "METRIC",
+   "source_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+   "summary": "svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-2",
+   "json_pointer": "/kubernetes/events/0",
+   "kind": "K8S_STATUS",
+   "source_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+   "summary": "Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-3",
+   "json_pointer": "/traces/12",
+   "kind": "TRACE",
+   "source_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+   "summary": "errors originate in svc-001 server spans, not in its downstream calls"
+  },
+  {
+   "evidence_id": "ev-4",
+   "json_pointer": "/metrics/9",
+   "kind": "METRIC",
+   "source_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+   "summary": "datastore d0 latency unchanged across the incident"
+  }
+ ],
+ "explanation": {
+  "bundle": {
+   "action_basis": {
+    "basis": "RULE_EVIDENCE",
+    "reason": "evidence grade MODERATE from Brain-safe telemetry (rule evidence)",
+    "stream_ids": []
+   },
+   "authority": {
+    "file_sha256": "fb6c34de526d6982d793379f3c12e79da09cccc330a6765f0c88bfe05d81e7c1",
+    "streams": [
+     {
+      "level": "ADVISE",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "stream": "M1"
+     }
+    ]
+   },
+   "confidence": {
+    "basis": "EVIDENCE_ONLY",
+    "contributions": [
+     {
+      "counted": true,
+      "level": null,
+      "model_version": null,
+      "reason": "posterior of the leading hypothesis from Brain-safe telemetry",
+      "score_sha256": null,
+      "source": "EVIDENCE",
+      "verdict": null,
+      "weight": 1.0
+     },
+     {
+      "counted": false,
+      "level": "ADVISE",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "reason": "abstained: NOT_SCOREABLE (GOLDEN_VECTOR_PARITY_UNVERIFIED)",
+      "score_sha256": "ec4b30406c5847c4b0fb749c176f2a68551b1b16f80ecc15e32887ae98d9ffca",
+      "source": "M1",
+      "verdict": null,
+      "weight": 0.0
+     }
+    ],
+    "evidence_only_reason": "every model abstained (1 M1/M3/M4 records)",
+    "evidence_part": 0.85,
+    "model_part": null,
+    "model_weight": 0.0,
+    "rule": "confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS (SHADOW models are recorded only)",
+    "value": 0.85
+   },
+   "deploy_risk": {
+    "basis": "EVENTS",
+    "evidence_ids": [
+     "ev-2"
+    ],
+    "image_change": "UNIDENTIFIED",
+    "image_id": null,
+    "level": "MEDIUM",
+    "reason": "a rollout shortly before the onset; its image is not identified: rollout of svc-001 to revision 7 to an unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset",
+    "revision": 7,
+    "rollout_at": "2026-11-14T10:10:44Z",
+    "score": 0.6,
+    "seconds_before_onset": 16.0,
+    "workload": "svc-001"
+   },
+   "evaluation_window": {
+    "from": "2026-11-14T10:11:45Z",
+    "rule": "the expected effect holds when no monitored signal is outside its baseline band at two consecutive reassessment cutoffs (every 30 s) within 360 s of the cutoff",
+    "to": "2026-11-14T10:17:45Z"
+   },
+   "evidence_window": {
+    "from": "2026-11-14T10:00:00Z",
+    "onset": "2026-11-14T10:11:00Z",
+    "to": "2026-11-14T10:11:45Z"
+   },
+   "expected_effect": {
+    "action_id": "a-rollback",
+    "effect": "rollback deployment/svc-001 addresses BAD_DEPLOY at svc-001; expected: HTTP 5xx ratio svc-001 back inside the baseline band",
+    "kind": "rollback",
+    "signals": [
+     "HTTP 5xx ratio svc-001"
+    ]
+   },
+   "gates": [
+    {
+     "evidence_ids": [],
+     "gate": "MODEL_HEALTH",
+     "reason": "every model abstained (1 M1/M3/M4 records)",
+     "result": "NOT_APPLICABLE"
+    },
+    {
+     "evidence_ids": [
+      "ev-1"
+     ],
+     "gate": "TELEMETRY_HEALTH",
+     "reason": "the newest metric sample of svc-001 is 15 s before the cutoff",
+     "result": "PASS"
+    },
+    {
+     "evidence_ids": [
+      "ev-2"
+     ],
+     "gate": "ROLLOUT",
+     "reason": "deploy risk MEDIUM: a rollout shortly before the onset; its image is not identified: rollout of svc-001 to revision 7 to an unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset",
+     "result": "PASS"
+    }
+   ],
+   "model_health": {
+    "abstaining": 1,
+    "counted": 0,
+    "healthy": 0,
+    "reason": "every model abstained (1 M1/M3/M4 records)",
+    "status": "NO_MODEL_EVIDENCE"
+   },
+   "top_signals": [
+    {
+     "evidence_ids": [
+      "ev-2"
+     ],
+     "features": [],
+     "label": "a rollout of svc-001 started within 180s before onset or after it",
+     "source": "TELEMETRY",
+     "stream_id": null,
+     "weight": 6.0
+    },
+    {
+     "evidence_ids": [
+      "ev-1"
+     ],
+     "features": [],
+     "label": "own regression (errors x22 relative to baseline), as a bad rollout would cause",
+     "source": "TELEMETRY",
+     "stream_id": null,
+     "weight": 4.0
+    }
+   ]
+  },
+  "claims": [
+   {
+    "claim": "errors began when the new ReplicaSet started",
+    "evidence_ids": [
+     "ev-1",
+     "ev-2"
+    ]
+   },
+   {
+    "claim": "the datastore is not involved",
+    "evidence_ids": [
+     "ev-4"
+    ]
+   }
+  ],
+  "summary": "svc-001 errors began with its rollout and stay local to it; recommend rollback (SHADOW, not executed)"
+ },
+ "hypotheses": [
+  {
+   "contradicting_evidence_ids": [],
+   "hypothesis_id": "h-deploy",
+   "mechanism": "BAD_DEPLOY",
+   "posterior": 0.85,
+   "prior": 0.4,
+   "statement": "the new svc-001 rollout introduced the errors",
+   "status": "LEADING",
+   "supporting_evidence_ids": [
+    "ev-1",
+    "ev-2",
+    "ev-3"
+   ],
+   "suspected_component": "svc-001"
+  },
+  {
+   "contradicting_evidence_ids": [
+    "ev-4"
+   ],
+   "hypothesis_id": "h-db",
+   "mechanism": "DB_LOCK_CONTENTION",
+   "posterior": 0.05,
+   "prior": 0.3,
+   "statement": "datastore d0 slowness causes the errors",
+   "status": "REFUTED",
+   "supporting_evidence_ids": [],
+   "suspected_component": "datastore d0"
+  }
+ ],
+ "incident": {
+  "episode_ref": "example-episode",
+  "incident_id": "inc-example-0001",
+  "opened_at": "2026-11-14T10:11:15Z",
+  "trigger_evidence_ids": [
+   "ev-1"
+  ]
+ },
+ "inputs": {
+  "brainview_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+  "feature_record_sha256s": [
+   "892d83a705b502c4da67c914abdbe355f36797f4a5dc4ba01f74d7093f722fbd"
+  ],
+  "score_sha256s": [
+   "ec4b30406c5847c4b0fb749c176f2a68551b1b16f80ecc15e32887ae98d9ffca"
+  ],
+  "truth_accessed": false
+ },
+ "investigation": {
+  "queries": 3,
+  "rounds": 2,
+  "termination": "CONFIDENT",
+  "trace_id": "tr-example-0001",
+  "trace_sha256": "1205032a7f37ababff0135cb737a32fd4ad849c95d4e58bda4f729523996db29"
+ },
+ "mode": "SHADOW",
+ "outcome": {
+  "kind": "RECOMMEND",
+  "refusal_reason": null,
+  "selected_action_id": "a-rollback"
+ },
+ "policy": {
+  "policy_id": "example-policy",
+  "policy_sha256": "1be6bebfe92178b25369edaeaab2f73f5383c929b295f2e550cc8b09c4fa9561",
+  "reasons": [],
+  "result": "ALLOWED"
+ },
+ "schema": "odys.decision.v2",
+ "seal": {
+  "content_sha256": "b612e7ac8a605798d811a5ff0ab5efe7a3fee382682dfe55d2a33ae5703b369e",
+  "method": "sha256-canonical-json-without-seal"
+ }
+}

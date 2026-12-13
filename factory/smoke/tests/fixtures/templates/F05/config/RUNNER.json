@@ -1,0 +1,108 @@
+{
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "consecutive": 2,
+  "experiment_argv": [
+    "/usr/bin/python3",
+    "-I",
+    "-B",
+    "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/launch_v2.py",
+    "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/config/LAUNCH.json"
+  ],
+  "experiment_env": {
+    "ARENA_D9_ALLOW_PROVIDER_UNVERIFIED": "",
+    "ARENA_D9_CLUSTER_UID": "5e5e0004-0000-4000-8000-5e5e00000004",
+    "ARENA_D9_PILOT_AUTHORITY": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/authority/lr-case-p25.REDIS_SLOW.json",
+    "ARENA_D9_PILOT_AUTHORITY_SHA256": "06af9501c6d64bd0e357af919928a9050dfbaeffe7d48c3d84fab69c6ff9a5ef",
+    "ARENA_D9_PROVIDER_QUALIFY_OPERATOR": "",
+    "ARENA_D9_SLOT_GATE_A_RECEIPT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/gate-a-receipt-envelope.json",
+    "ARENA_DATASET_DIR": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/dataset",
+    "ARENA_DIAGNOSTIC_MINIO_IMAGE": "",
+    "ARENA_EPISODE_ARCHIVE_DIR": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/archive",
+    "ARENA_EPISODE_JOURNAL_DIR": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/journal",
+    "ARENA_EPISODE_LOG_ROOT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/logs",
+    "ARENA_EPISODE_PG_ROUTE": "",
+    "ARENA_EPISODE_PROOF_ROOT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/proof",
+    "ARENA_EPISODE_TELEMETRY_ROOT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/telemetry",
+    "ARENA_FACTORY_V4_CONTEXT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/plan/context.json",
+    "ARENA_KUBECTL_CONTEXT": "kind-arena-day9",
+    "ARENA_MINIO_IMAGE_CONTRACT": "arena.minio-image.v2",
+    "ARENA_PROMETHEUS_URL": "http://127.0.0.1:19092",
+    "ARENA_QUALIFY_KUBE_CONTEXT": "kind-arena-day9",
+    "ARENA_QUALIFY_TARGETS": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/plan/targets.json",
+    "ARENA_WORLD_ARTIFACT_ROOT": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/run/world-artifacts",
+    "PATH": "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin"
+  },
+  "front_door_service": "svc-000",
+  "guard": "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py",
+  "heartbeat_stale_s": 45,
+  "image_digest": "sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "interval_s": 15,
+  "kube_context": "kind-arena-day9",
+  "kubectl": "/usr/local/bin/kubectl",
+  "live": true,
+  "make_dirs": [],
+  "min_running_containers": 25,
+  "namespace": "arena-ep-5e00001a5e5e5e5e5e5e",
+  "operator_go": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/config/OPERATOR-GO.json",
+  "preflight": {
+    "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+    "disk_free_floor_gib": 50,
+    "file_sha256": {
+      "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/config/LAUNCH.json": "10135303332511f35abdc0b6949ccdb19dd523717621d1f0bbe7794a3aa1c793",
+      "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/credentials/F-REDIS-LATENCY.json": "2ae41f0b6afd8ced085530b78e7b97e81df2a9fc591e77f41e53a21244fbfc21",
+      "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/plan/targets.json": "8ecf57552156d7f14fa43745233bb9e88380dc5f328e4abb97c28f4320802087",
+      "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/authority/lr-case-p25.REDIS_SLOW.json": "06af9501c6d64bd0e357af919928a9050dfbaeffe7d48c3d84fab69c6ff9a5ef",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-ctl": "245ff0824004025e04af70e1b9a9dbc204b69e6719886ff0e420a99751eec543",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-gate": "1d422fd8372cce9f20cdeaeb2f35ef30a39ed44075297f94f4eb5f1d0978b9c6",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/d8lv3-tool": "31d2c700e5a66878de7f752a4b8584639872fb6c8c480ebbd0a20d1cbaa32c6d",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/launch_v2.py": "1e9551e8fd5984d19f0835b608fa549e28ed37fe438f307db540cccede6d4c8b",
+      "/home/odys/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/runner.py": "deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef"
+    },
+    "image_on_nodes": [
+      "arena-day9-control-plane",
+      "arena-day9-worker",
+      "arena-day9-worker2"
+    ],
+    "no_other_arena_processes": false,
+    "nodes": 3
+  },
+  "prometheus_portforward": {
+    "namespace": "arena-observability",
+    "ports": "19092:9090",
+    "service": "svc/arena-prometheus"
+  },
+  "prometheus_url": "http://127.0.0.1:19092",
+  "runtime_containers": [
+    "arena-node",
+    "arena-traffic",
+    "arena-trace-sink"
+  ],
+  "state_dir": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/state",
+  "step": "D9-P000002-EPISODE",
+  "system_namespaces": [
+    "default",
+    "kube-system",
+    "kube-public",
+    "kube-node-lease",
+    "arena-observability",
+    "local-path-storage"
+  ],
+  "thresholds": {
+    "abort_wait_s": 600,
+    "cleanup_wait_s": 600,
+    "cumulative_http_requests_max": 120000,
+    "disk_floor_gib": 12,
+    "downstream_retry_rps_max": 30,
+    "ingress_rps_max": 3,
+    "internal_http_rps_max": 300,
+    "mem_available_floor_gib": 4,
+    "queue_depth_max": 500,
+    "startup_timeout_s": 900,
+    "teardown_timeout_s": 600,
+    "trace_max_spans": 400000,
+    "trace_retained_fraction_max": 0.8,
+    "wall_clock_s": 3599
+  }
+}

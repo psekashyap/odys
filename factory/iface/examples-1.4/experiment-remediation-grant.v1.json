@@ -1,0 +1,34 @@
+{
+ "allowed_lifecycle_states": [
+  "OBSERVATION",
+  "REMEDIATION"
+ ],
+ "budget": {
+  "max_actions": 2,
+  "per_workload_max": 1,
+  "scope": "episode"
+ },
+ "content_sha256": "909fb71729c5a300924e0b7829b96c9ab6b306d5ef7ff348282aa8c58d114c9d",
+ "contract_sha256": "34d0e346a07ef35ef5a22444ec448743670795b25bf5a06c4e1ba296adccfe69",
+ "cooldown_s": 120,
+ "experiment_id": "small-sparse-s4711.f04.c1",
+ "expires_at": "2026-11-04T11:12:00Z",
+ "grant_id": "grant-small-sparse-s4711-f04-c1",
+ "in_episode_auto_remediation": true,
+ "issued_at": "2026-11-04T10:12:00Z",
+ "issued_by": "ops/factory/v2/connector (lead driver)",
+ "max_mode": "SHADOW",
+ "namespace": "arena-ep-0123456789abcdef0123",
+ "schema": "odys.factory.v2.experiment-remediation-grant.v1",
+ "ttl_s": 3600,
+ "verbs": [
+  "restart",
+  "escalate"
+ ],
+ "workloads": [
+  {
+   "kind": "deployment",
+   "name": "svc-orders"
+  }
+ ]
+}

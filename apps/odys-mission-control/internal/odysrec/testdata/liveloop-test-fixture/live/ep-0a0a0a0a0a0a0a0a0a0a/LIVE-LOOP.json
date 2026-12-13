@@ -1,0 +1,74 @@
+{
+ "approvals": [
+  {
+   "answer": "EXPIRED",
+   "answered_at": "2027-01-15T08:10:35Z",
+   "decision_hash": "ac4f5d7f5ca1f7b2a9e8107ca793b5ead43a1d04afdafabc9488e93b5d738b41",
+   "expired_by": "REQUEST_TTL",
+   "expires_at": "2027-01-15T08:10:35Z",
+   "requested_at": "2027-01-15T08:00:35Z"
+  }
+ ],
+ "approvals_root": "/fixture/connector/approvals",
+ "campaign_id": "campaign-test-fixture",
+ "connector_state": "/fixture/connector/state",
+ "decisions": [
+  {
+   "decision_hash": "0657190350cbea662b6c15d703d9c7482308e511504d3308306d0f1ede153a34",
+   "decision_id": "dec-live-loop-0001",
+   "decision_sha256": "9498a5e99dbae0ca0032947c1334ba2094980cf94e43e1ed463d8f5bed32ad9b",
+   "executed": true,
+   "re_governed": false,
+   "seq": 1,
+   "tier": "LOW",
+   "verdict": "ALLOWED",
+   "view_sha256": "929ff50ac256880e6e6a1a8c01df696b834b015894f257893d86e3387e3597a2"
+  },
+  {
+   "decision_hash": "ac4f5d7f5ca1f7b2a9e8107ca793b5ead43a1d04afdafabc9488e93b5d738b41",
+   "decision_id": "dec-live-loop-0002",
+   "decision_sha256": "71eaa12cb5ace0c6cd2c0f20d50069f06e8cfc1e49089cce9f579455f7d2ec68",
+   "executed": false,
+   "re_governed": true,
+   "seq": 2,
+   "tier": "HIGH",
+   "verdict": "PENDING_APPROVAL",
+   "view_sha256": "12fe99a25658d51512d706dc910d80096e283552dd6a5c5f94716678770122f0"
+  }
+ ],
+ "ended_at": "2027-01-15T08:15:00Z",
+ "ended_reason": "LANE_ENDED",
+ "episode_id": "ep-0a0a0a0a0a0a0a0a0a0a",
+ "executions": [
+  {
+   "action": "restart",
+   "connector_decision_id": "gov:dec-live-loop-0001",
+   "connector_status": "ACCEPTED",
+   "decision_id": "dec-live-loop-0001",
+   "finished_at": "2027-01-15T08:00:24Z",
+   "outcome": "SUCCEEDED",
+   "pre_intervention_sha256": "f5169e0700c144dfc36971709be5ea727b5e7ae9193c44fccfaf4451c8b8584c",
+   "started_at": "2027-01-15T08:00:20Z",
+   "target": {
+    "namespace": "arena-ep-0a0a0a0a0a0a0a0a0a0a",
+    "workload": {
+     "kind": "deployment",
+     "name": "checkout"
+    }
+   }
+  }
+ ],
+ "governance_state": "/fixture/connector/governance",
+ "incident_id": "inc-live-loop-1",
+ "intervention_audit_dir": "/fixture/connector/interventions",
+ "ledger": {
+  "from_seq": 1,
+  "head_sha256_after": "9f2e6d33a3717ee826353a404ba4618d1aeeb6879ad7936bce8ed5f46814924d",
+  "head_sha256_before": "0000000000000000000000000000000000000000000000000000000000000000",
+  "to_seq": 4
+ },
+ "mode": "auto",
+ "namespace": "arena-ep-0a0a0a0a0a0a0a0a0a0a",
+ "schema": "odys.live-loop.v1",
+ "started_at": "2027-01-15T08:00:00Z"
+}

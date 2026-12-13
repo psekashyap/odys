@@ -1,0 +1,53 @@
+{
+ "note": "TEST FIXTURE (C-F08, SYNTHETIC DRAFT, never adopted): I3 science-policy.v1 with minimum_effect.F08.slot_queue_consume_rate_ratio as the consume-rate ratio 0.5 at the minimum effect (relative to the measured slot_queue_arrival_rate); family_wise.alpha 0.05, power 0.8. The value is Workstream A's to declare; carries the frozen design note \"design ci_level = 0.95:\" (I3 has no ci field)",
+ "policy": {
+  "alpha": 0.05,
+  "content_sha256": "c434cd69b640ea1b23ed7dc5d65d3bf0a34fe2970703f1271e2e74bd348de1ee",
+  "declared_at": "2026-11-04T00:00:00Z",
+  "declared_by": "C-F08 test fixture (SYNTHETIC, never evidence, never adopted)",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "minimum_effect": {
+   "F08": {
+    "slot_queue_consume_rate_ratio": {
+     "baseline_quantity": "slot_queue_arrival_rate",
+     "declared_at": "2026-11-04T00:00:00Z",
+     "declared_by": "C-F08 test fixture",
+     "direction": "decrease",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy arrival rate of the target queue (pre-injection segment)",
+      "evidence_ids": [],
+      "formula": "mu_f <= 0.5 lambda: the consumer clears at most half of the offered messages, so the backlog grows at >= lambda / 2",
+      "mechanism": "the handler delay throttles the slowed consumer; the queue grows only while its service rate is below the arrival rate (fluid backlog model)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "notes": [
+   "SYNTHETIC test fixture for families/f08.py: the alpha, power and minimum effect are illustrative inputs of the tests, not an adopted policy",
+   "design ci_level = 0.95: measured inputs enter at the end of their CI at this level that makes the requirement more demanding"
+  ],
+  "policy_id": "f08-test-fixture-policy",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "DRAFT",
+  "v1_defaults_used": false,
+  "version": 1
+ }
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "day8-eng.def026.provider-contract-cases.v1",
+  "note": "DEF-026: one case table, evaluated by the REAL provider (def026_pod_binding_test.go -> kubeHandle.Apply) and by the v5 fake (day8eng/def026/fakes/provider_contract_v5.check). Both must produce exactly these outcomes. Fixed (Gate-A) kubernetes target in the simulated world namespace arena-w1, deployment svc-a.",
+  "cases": [
+    {"name": "g3_attempt_1_unnamed_pod_refused", "pod": "", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "INVALID_MUTATION", "detail": "pod crash targets exactly one configured pod"},
+    {"name": "named_ready_pod_crashed_exactly", "pod": "svc-a-0", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "APPLIED", "deleted": "svc-a-0"},
+    {"name": "pod_count_2_refused", "pod": "svc-a-0", "params": {"pod_count": 2}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "INVALID_MUTATION", "detail": "pod crash targets exactly one configured pod"},
+    {"name": "extra_param_refused", "pod": "svc-a-0", "params": {"pod_count": 1, "grace_sec": 1}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "INVALID_MUTATION", "detail": "pod crash targets exactly one configured pod"},
+    {"name": "no_params_refused", "pod": "svc-a-0", "params": {}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "INVALID_MUTATION", "detail": "pod crash targets exactly one configured pod"},
+    {"name": "named_pod_missing_refused", "pod": "svc-a-ghost", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": true}],
+     "expect": "INVALID_MUTATION", "detail": "intended pod is not running"},
+    {"name": "named_pod_terminating_refused", "pod": "svc-a-0", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": true, "terminating": true}],
+     "expect": "INVALID_MUTATION", "detail": "intended pod is not running"},
+    {"name": "named_pod_not_ready_provider_still_applies", "pod": "svc-a-0", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": false}],
+     "expect": "APPLIED", "deleted": "svc-a-0"},
+    {"name": "named_pod_among_two_provider_deletes_only_it", "pod": "svc-a-1", "params": {"pod_count": 1}, "pods": [{"name": "svc-a-0", "ready": true}, {"name": "svc-a-1", "ready": true}],
+     "expect": "APPLIED", "deleted": "svc-a-1"}
+  ]
+}

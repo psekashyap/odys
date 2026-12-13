@@ -1,0 +1,9 @@
+{
+ "provenance": "SYNTHETIC test overlay (C-F02). Never evidence. The r3 shared unseen fixture deliberately leaves the catalog -> pricing sync edge without timeout_ms (a discovered world); the F02 tests set it on a COPY of the unseen profile (re-stamped, still I1-valid) only to exercise the paths past the timeout budget. The r3 fixtures carry edge retries / ops_per_request and per-service latency_windows themselves, so nothing else is overlaid.",
+ "schema": "odys.factory.v2.tests.f02-world-overlay.v3",
+ "edges": {
+  "catalog->pricing": {
+   "timeout_ms": 1000
+  }
+ }
+}

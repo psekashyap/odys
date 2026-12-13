@@ -1,0 +1,41 @@
+{
+  "params": {
+    "F-BAD-DEPLOY": {
+      "bad_variant": 1,
+      "restore_on_recover": 1
+    }
+  },
+  "phase_sec": 30,
+  "qualification_attempt_id": "gatea-0000000000000000000000000000000000000000000000000000000000000000",
+  "qualify": {
+    "F-BAD-DEPLOY": "target/g8-gatea"
+  },
+  "targets": {
+    "target/g8-gatea": {
+      "bad_deploy": {
+        "deployment_uid": "dep-uid-svc-003",
+        "good_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+        "min_replicas": 1,
+        "namespace_uid": "3f0c9a52-1d2e-4b7a-9c11-5e6f7a8b9c0d",
+        "schema": "arena.f6.bad-deploy.v1",
+        "variants": {
+          "1": {
+            "image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+            "recipe_sha256": "b9930cf818306300b59acfe7deec2ea7a9e378af3f7c180014d97dbe7bdbab2c",
+            "source_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+            "variant": "bad-v1"
+          }
+        }
+      },
+      "bad_images": {
+        "1": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+      },
+      "container": "arena-node",
+      "deployment": "svc-003",
+      "kind": "kubernetes",
+      "namespace": "arena-d8lv3-0aab6cac5559",
+      "probe_url": "http://127.0.0.1:1/work",
+      "replacement_timeout_sec": 180
+    }
+  }
+}

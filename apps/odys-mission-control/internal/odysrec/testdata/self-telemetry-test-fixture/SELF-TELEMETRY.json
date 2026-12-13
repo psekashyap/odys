@@ -1,0 +1,419 @@
+{
+ "brain": {
+  "decisions": [
+   {
+    "count": 1,
+    "mode": "OBSERVE",
+    "tier": "HIGH"
+   },
+   {
+    "count": 1,
+    "mode": "OBSERVE",
+    "tier": "NONE"
+   }
+  ],
+  "incidents": [
+   {
+    "count": 1,
+    "severity": "high"
+   }
+  ],
+  "investigation_end": [
+   {
+    "count": 1,
+    "reason": "CONFIDENT"
+   },
+   {
+    "count": 1,
+    "reason": "NO_FURTHER_QUERIES"
+   }
+  ],
+  "queries": {
+   "count": 2,
+   "max": 6.0,
+   "p50": 3.0,
+   "p95": 6.0
+  },
+  "rounds": {
+   "count": 2,
+   "max": 2.0,
+   "p50": 1.0,
+   "p95": 2.0
+  }
+ },
+ "content_sha256": "0b49bfc81a2b22116e0ae6c8dc347e5e9826399b9846589bcdd027704b0a75f5",
+ "data_state": "SYNTHETIC",
+ "episodes": 1,
+ "governance": {
+  "actions": [],
+  "approvals": {
+   "min_expires_in_s": null,
+   "outcomes": [],
+   "pending": 1,
+   "wait_s": null
+  },
+  "cooldowns": [
+   {
+    "action": "rollback",
+    "active": true
+   }
+  ],
+  "recovery_s": null,
+  "token_buckets": [
+   {
+    "action": "global",
+    "tokens": 5.0
+   },
+   {
+    "action": "rollback",
+    "tokens": 2.0
+   }
+  ],
+  "verdicts": [
+   {
+    "count": 1,
+    "reason": "NONE",
+    "verdict": "ALLOWED"
+   },
+   {
+    "count": 1,
+    "reason": "APPROVAL_REQUIRED",
+    "verdict": "REFUSED"
+   },
+   {
+    "count": 1,
+    "reason": "BLAST_RADIUS",
+    "verdict": "REFUSED"
+   }
+  ]
+ },
+ "inference_log": [
+  {
+   "duration_ms": 3.0,
+   "reason": null,
+   "score": 0.1,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:00Z"
+  },
+  {
+   "duration_ms": 3.0,
+   "reason": null,
+   "score": 0.3,
+   "status": "SCORED",
+   "stream": "M3",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:00Z"
+  },
+  {
+   "duration_ms": 1.0,
+   "reason": "INSUFFICIENT_HISTORY",
+   "score": null,
+   "status": "NOT_SCOREABLE",
+   "stream": "M4",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:00Z"
+  },
+  {
+   "duration_ms": 4.0,
+   "reason": null,
+   "score": 0.12,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:15Z"
+  },
+  {
+   "duration_ms": 4.0,
+   "reason": null,
+   "score": 0.31,
+   "status": "SCORED",
+   "stream": "M3",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:15Z"
+  },
+  {
+   "duration_ms": 5.0,
+   "reason": null,
+   "score": 0.11,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:30Z"
+  },
+  {
+   "duration_ms": 3.0,
+   "reason": null,
+   "score": 0.09,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:00:45Z"
+  },
+  {
+   "duration_ms": 4.0,
+   "reason": null,
+   "score": 0.1,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:01:00Z"
+  },
+  {
+   "duration_ms": 5.0,
+   "reason": null,
+   "score": 0.13,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:01:15Z"
+  },
+  {
+   "duration_ms": 3.0,
+   "reason": null,
+   "score": 0.1,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:01:30Z"
+  },
+  {
+   "duration_ms": 4.0,
+   "reason": null,
+   "score": 0.11,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:01:45Z"
+  },
+  {
+   "duration_ms": 5.0,
+   "reason": null,
+   "score": 0.6,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:02:00Z"
+  },
+  {
+   "duration_ms": 3.0,
+   "reason": null,
+   "score": 0.7,
+   "status": "SCORED",
+   "stream": "M1",
+   "subject": "svc-001",
+   "window_to": "2026-01-01T00:02:15Z"
+  }
+ ],
+ "models": [
+  {
+   "abstain_reasons": [],
+   "abstained": 0,
+   "authority_level": "ADVISE",
+   "drift": {
+    "baseline_windows": 8,
+    "current_windows": 2,
+    "statistic": "mean_shift_in_baseline_sd",
+    "value": 45.247628
+   },
+   "inference_ms": {
+    "p50": 4.0,
+    "p95": 5.0,
+    "p99": 5.0
+   },
+   "input_completeness": 0.925,
+   "model_version": "M1-RULES-V2-SC-CORE-N2R",
+   "scored": 10,
+   "scores": {
+    "count": 10,
+    "max": 0.7,
+    "mean": 0.216,
+    "min": 0.09,
+    "p50": 0.11,
+    "p90": 0.6,
+    "p99": 0.7
+   },
+   "stream": "M1"
+  },
+  {
+   "abstain_reasons": [],
+   "abstained": 0,
+   "authority_level": "ADVISE",
+   "drift": {
+    "baseline_windows": 2,
+    "current_windows": 0,
+    "statistic": "mean_shift_in_baseline_sd",
+    "value": null
+   },
+   "inference_ms": {
+    "p50": 3.0,
+    "p95": 4.0,
+    "p99": 4.0
+   },
+   "input_completeness": 0.875,
+   "model_version": "M3-AE-BASE13-N1-W1",
+   "scored": 2,
+   "scores": {
+    "count": 2,
+    "max": 0.31,
+    "mean": 0.305,
+    "min": 0.3,
+    "p50": 0.3,
+    "p90": 0.31,
+    "p99": 0.31
+   },
+   "stream": "M3"
+  },
+  {
+   "abstain_reasons": [
+    {
+     "count": 1,
+     "reason": "INSUFFICIENT_HISTORY"
+    }
+   ],
+   "abstained": 1,
+   "authority_level": "ADVISE",
+   "drift": {
+    "baseline_windows": 0,
+    "current_windows": 0,
+    "statistic": "mean_shift_in_baseline_sd",
+    "value": null
+   },
+   "inference_ms": {
+    "p50": 1.0,
+    "p95": 1.0,
+    "p99": 1.0
+   },
+   "input_completeness": null,
+   "model_version": "M4-XGB-BASE13-W1",
+   "scored": 0,
+   "scores": null,
+   "stream": "M4"
+  }
+ ],
+ "partial": false,
+ "reports": {
+  "acceptance_rate": 0.5,
+  "cost_estimate_usd": 0.0152,
+  "fallback_rate": 0.5,
+  "llm_latency_s": {
+   "count": 2,
+   "max": 2.2,
+   "p50": 2.1,
+   "p95": 2.2
+  },
+  "results": [
+   {
+    "count": 1,
+    "result": "ACCEPTED"
+   },
+   {
+    "count": 1,
+    "result": "REJECTED"
+   }
+  ],
+  "tokens": {
+   "input": 2300,
+   "output": 550
+  }
+ },
+ "safety": {
+  "conformance": {
+   "files": 1,
+   "status": "PASS",
+   "violations": 0
+  },
+  "guard_events": [
+   {
+    "count": 1,
+    "kind": "blast_radius"
+   }
+  ]
+ },
+ "schema": "odys.self-telemetry.v1",
+ "stages": [
+  {
+   "count": 1,
+   "max": 0.3,
+   "p50": 0.3,
+   "p95": 0.3,
+   "stage": "ingest"
+  },
+  {
+   "count": 1,
+   "max": 2.453,
+   "p50": 2.453,
+   "p95": 2.453,
+   "stage": "features"
+  },
+  {
+   "count": 1,
+   "max": 0.047,
+   "p50": 0.047,
+   "p95": 0.047,
+   "stage": "scoring"
+  },
+  {
+   "count": 1,
+   "max": 0.5,
+   "p50": 0.5,
+   "p95": 0.5,
+   "stage": "detection"
+  },
+  {
+   "count": 2,
+   "max": 0.06,
+   "p50": 0.05,
+   "p95": 0.06,
+   "stage": "investigation"
+  },
+  {
+   "count": 2,
+   "max": 0.29,
+   "p50": 0.2,
+   "p95": 0.29,
+   "stage": "decision"
+  },
+  {
+   "count": 1,
+   "max": 0.42,
+   "p50": 0.42,
+   "p95": 0.42,
+   "stage": "governance"
+  },
+  {
+   "count": 0,
+   "max": null,
+   "p50": null,
+   "p95": null,
+   "stage": "execution"
+  },
+  {
+   "count": 0,
+   "max": null,
+   "p50": null,
+   "p95": null,
+   "stage": "verification"
+  },
+  {
+   "count": 1,
+   "max": 1.7,
+   "p50": 1.7,
+   "p95": 1.7,
+   "stage": "evaluation"
+  },
+  {
+   "count": 1,
+   "max": 9.0,
+   "p50": 9.0,
+   "p95": 9.0,
+   "stage": "report"
+  }
+ ],
+ "statement": "ODYS self-telemetry: how ODYS itself ran (stage latencies, decisions, governance, models, reports, safety guards), derived after the fact from its own records. Passive and report-only: never an input of the Brain, the policy, governance or the executor. Span times are reconstructed from recorded durations.",
+ "traces": {
+  "count": 1,
+  "spans": 13
+ }
+}

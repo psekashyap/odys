@@ -1,0 +1,114 @@
+{
+  "bad_deploy_allow": {
+    "container": "arena-node",
+    "deployment": "svc-018",
+    "image_digest": "sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+    "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18"
+  },
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "consecutive": 2,
+  "experiment_argv": [
+    "/usr/bin/python3",
+    "-I",
+    "-B",
+    "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/launch_v2.py",
+    "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/config/LAUNCH.json"
+  ],
+  "experiment_env": {
+    "ARENA_D9_ALLOW_PROVIDER_UNVERIFIED": "",
+    "ARENA_D9_CLUSTER_UID": "5e5e0004-0000-4000-8000-5e5e00000004",
+    "ARENA_D9_PILOT_AUTHORITY": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/factory/FACTORY-PV1-PROD-S05-C12/authority/lr-d4-p14.BAD_DEPLOY.LOW.json",
+    "ARENA_D9_PILOT_AUTHORITY_SHA256": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+    "ARENA_D9_PROVIDER_QUALIFY_OPERATOR": "",
+    "ARENA_D9_SLOT_GATE_A_RECEIPT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/gate-a-receipt-envelope.json",
+    "ARENA_DATASET_DIR": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/dataset",
+    "ARENA_DIAGNOSTIC_MINIO_IMAGE": "",
+    "ARENA_EPISODE_ARCHIVE_DIR": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/archive",
+    "ARENA_EPISODE_JOURNAL_DIR": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/journal",
+    "ARENA_EPISODE_LOG_ROOT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/logs",
+    "ARENA_EPISODE_PG_ROUTE": "",
+    "ARENA_EPISODE_PROOF_ROOT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/proof",
+    "ARENA_EPISODE_TELEMETRY_ROOT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/telemetry",
+    "ARENA_FACTORY_V4_CONTEXT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/plan/context.json",
+    "ARENA_KUBECTL_CONTEXT": "kind-arena-day9",
+    "ARENA_MINIO_IMAGE_CONTRACT": "arena.minio-image.v2",
+    "ARENA_PROMETHEUS_URL": "http://127.0.0.1:19092",
+    "ARENA_QUALIFY_KUBE_CONTEXT": "kind-arena-day9",
+    "ARENA_QUALIFY_TARGETS": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/plan/targets.json",
+    "ARENA_WORLD_ARTIFACT_ROOT": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/run/world-artifacts",
+    "PATH": "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin"
+  },
+  "front_door_service": "svc-000",
+  "guard": "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py",
+  "heartbeat_stale_s": 45,
+  "image_digest": "sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "interval_s": 15,
+  "kube_context": "kind-arena-day9",
+  "kubectl": "/usr/local/bin/kubectl",
+  "live": true,
+  "make_dirs": [],
+  "min_running_containers": 21,
+  "namespace": "arena-ep-5a5a0000000000000001",
+  "operator_go": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/config/OPERATOR-GO.json",
+  "preflight": {
+    "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+    "disk_free_floor_gib": 50,
+    "file_sha256": {
+      "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/config/LAUNCH.json": "6fbf88f58f5aad0fa03d5cf523bb3f92b30e823031a59e7b67ff825d3b629a70",
+      "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/credentials/F-BAD-DEPLOY.json": "7f45e5f56abc004210f7e534cd582f96e04bf10d9d5e9a312e3d6da999d82205",
+      "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/plan/targets.json": "b55272eeb4c2455768a3aaee531d50b72742ed34e8c586028a90bc04b2edd72e",
+      "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/factory/FACTORY-PV1-PROD-S05-C12/authority/lr-d4-p14.BAD_DEPLOY.LOW.json": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-ctl": "245ff0824004025e04af70e1b9a9dbc204b69e6719886ff0e420a99751eec543",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-gate": "1d422fd8372cce9f20cdeaeb2f35ef30a39ed44075297f94f4eb5f1d0978b9c6",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/d8lv3-tool": "31d2c700e5a66878de7f752a4b8584639872fb6c8c480ebbd0a20d1cbaa32c6d",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/launch_v2.py": "1e9551e8fd5984d19f0835b608fa549e28ed37fe438f307db540cccede6d4c8b",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/runner.py": "deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef"
+    },
+    "image_on_nodes": [
+      "arena-day9-control-plane",
+      "arena-day9-worker",
+      "arena-day9-worker2"
+    ],
+    "no_other_arena_processes": false,
+    "nodes": 3
+  },
+  "prometheus_portforward": {
+    "namespace": "arena-observability",
+    "ports": "19092:9090",
+    "service": "svc/arena-prometheus"
+  },
+  "prometheus_url": "http://127.0.0.1:19092",
+  "runtime_containers": [
+    "arena-node",
+    "arena-traffic",
+    "arena-trace-sink"
+  ],
+  "state_dir": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/state",
+  "step": "D9-P000002-EPISODE",
+  "system_namespaces": [
+    "default",
+    "kube-system",
+    "kube-public",
+    "kube-node-lease",
+    "arena-observability",
+    "local-path-storage"
+  ],
+  "thresholds": {
+    "abort_wait_s": 600,
+    "cleanup_wait_s": 600,
+    "cumulative_http_requests_max": 120000,
+    "disk_floor_gib": 12,
+    "downstream_retry_rps_max": 30,
+    "ingress_rps_max": 3,
+    "internal_http_rps_max": 300,
+    "mem_available_floor_gib": 4,
+    "queue_depth_max": 500,
+    "startup_timeout_s": 900,
+    "teardown_timeout_s": 600,
+    "trace_max_spans": 400000,
+    "trace_retained_fraction_max": 0.8,
+    "wall_clock_s": 3599
+  }
+}

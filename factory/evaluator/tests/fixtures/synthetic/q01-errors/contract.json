@@ -1,0 +1,321 @@
+{
+ "acceptance": {
+  "checks": [
+   {
+    "alpha_allocated": {
+     "design_alpha": 0.05,
+     "family_alpha": 0.05,
+     "holm_family": "binom",
+     "m": 1,
+     "rank_rule": "holm_stepdown"
+    },
+    "criterion": {
+     "op": ">=",
+     "unit": "probability",
+     "value": 0.1
+    },
+    "direction": "increase",
+    "disposition_rules": {
+     "INCONCLUSIVE": "after the run, when the judged window holds fewer than n_required x inflation operations or a telemetry gap exceeds the tolerance",
+     "INFEASIBLE": "refuse before the run when no observation window within the class-S bounds reaches n_required x inflation at the measured slot op rate",
+     "inconclusive": {
+      "max_gap_s": 15,
+      "n_below": "n_required_x_inflation"
+     }
+    },
+    "h0": "H0 of f03_c4",
+    "h1": "H1 of f03_c4",
+    "histogram_resolution": {
+     "applies": false,
+     "bounds_s": null,
+     "halfwidth_at_criterion": null,
+     "rule": "synthetic fixture"
+    },
+    "id": "f03_c4",
+    "mde_ref": {
+     "family": "F03",
+     "metric": "target_non2xx_exact_binomial",
+     "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
+     "value": 0.2
+    },
+    "member": null,
+    "metric": "target_non2xx_exact_binomial",
+    "n_effective_rule": {
+     "formula": "n_eff = n / (1 + 2 sum rho_k) (initial positive sequence on the measured healthy per-window counts)",
+     "inflation": 1.4,
+     "method": "integrated_autocorrelation"
+    },
+    "n_required": {
+     "formula": "synthetic fixture",
+     "unit": "requests",
+     "value": 100
+    },
+    "power": {
+     "at_mde": 0.9,
+     "target": 0.8
+    },
+    "role": "effect"
+   },
+   {
+    "alpha_allocated": {
+     "design_alpha": 0.05,
+     "family_alpha": 0.05,
+     "holm_family": "thr",
+     "m": 1,
+     "rank_rule": "bonferroni"
+    },
+    "criterion": {
+     "op": ">=",
+     "unit": "ratio",
+     "value": 0.2
+    },
+    "direction": "increase",
+    "disposition_rules": {
+     "INCONCLUSIVE": "after the run, when the judged window holds fewer than n_required x inflation operations or a telemetry gap exceeds the tolerance",
+     "INFEASIBLE": "refuse before the run when no observation window within the class-S bounds reaches n_required x inflation at the measured slot op rate",
+     "inconclusive": {
+      "max_gap_s": 15,
+      "n_below": "n_required_x_inflation"
+     }
+    },
+    "h0": "H0 of f03_delta",
+    "h1": "H1 of f03_delta",
+    "histogram_resolution": {
+     "applies": false,
+     "bounds_s": null,
+     "halfwidth_at_criterion": null,
+     "rule": "synthetic fixture"
+    },
+    "id": "f03_delta",
+    "mde_ref": {
+     "family": "F03",
+     "metric": "target_non2xx_ratio_delta",
+     "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
+     "value": 0.25
+    },
+    "member": null,
+    "metric": "target_non2xx_ratio_delta",
+    "n_effective_rule": {
+     "formula": "n_eff = n / (1 + 2 sum rho_k) (initial positive sequence on the measured healthy per-window counts)",
+     "inflation": 1.4,
+     "method": "integrated_autocorrelation"
+    },
+    "n_required": {
+     "formula": "synthetic fixture",
+     "unit": "requests",
+     "value": 100
+    },
+    "power": {
+     "at_mde": 0.9,
+     "target": 0.8
+    },
+    "role": "effect"
+   },
+   {
+    "alpha_allocated": {
+     "design_alpha": 0.05,
+     "family_alpha": 0.05,
+     "holm_family": "rec",
+     "m": 1,
+     "rank_rule": "bonferroni"
+    },
+    "criterion": {
+     "op": "<=",
+     "unit": "probability",
+     "value": 0.02
+    },
+    "direction": "decrease",
+    "disposition_rules": {
+     "INCONCLUSIVE": "after the run, when the judged window holds fewer than n_required x inflation operations or a telemetry gap exceeds the tolerance",
+     "INFEASIBLE": "refuse before the run when no observation window within the class-S bounds reaches n_required x inflation at the measured slot op rate",
+     "inconclusive": {
+      "max_gap_s": 15,
+      "n_below": "n_required_x_inflation"
+     }
+    },
+    "h0": "H0 of f03_band",
+    "h1": "H1 of f03_band",
+    "histogram_resolution": {
+     "applies": false,
+     "bounds_s": null,
+     "halfwidth_at_criterion": null,
+     "rule": "synthetic fixture"
+    },
+    "id": "f03_band",
+    "mde_ref": {
+     "family": "F03",
+     "metric": "target_non2xx_exact_binomial",
+     "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
+     "value": 0.0
+    },
+    "member": null,
+    "metric": "target_non2xx_exact_binomial",
+    "n_effective_rule": {
+     "formula": "n_eff = n / (1 + 2 sum rho_k) (initial positive sequence on the measured healthy per-window counts)",
+     "inflation": 1.4,
+     "method": "integrated_autocorrelation"
+    },
+    "n_required": {
+     "formula": "synthetic fixture",
+     "unit": "requests",
+     "value": 100
+    },
+    "power": {
+     "at_mde": 0.9,
+     "target": 0.8
+    },
+    "role": "recovery"
+   }
+  ],
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Bonferroni over the m checks of one family: each check is judged at the fixed per-check level design_alpha = family_wise.alpha / m, so P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any dependence between the checks. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a true-null check is falsely rejected with probability at most alpha / m.",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "1282815c794206589f2b36650d401c177500300468eb31a0b58828bb1dc86596"
+  },
+  "tolerances": {
+   "derivation_sha256": "e367817adbd7f7a7d768507f7cdbfabe31897604360c40fcd97f034a28a1401e",
+   "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
+   "schema": "arena.d9.q01-tolerances.v4",
+   "sha256": "1ac21d6534686dfe3af49b99ff969b8a59f4fb2724714ed2994c7bc53da7ff4a"
+  }
+ },
+ "adoption": "none: a DRAFT record (effective=false) binds nothing; only build_v2 + attach_executor freeze a contract, and no review or approval record is read (Rule 4)",
+ "amplification": {},
+ "at_rate": null,
+ "binding": null,
+ "capacity": {},
+ "causes": [],
+ "conditions": [],
+ "content_sha256": "84ce08178a5d42335e2cf7803d2c778207b3ecfbda15945697b459ac3206fe0b",
+ "contract_id": "synthetic-q01-errors",
+ "effective": false,
+ "envelope": {},
+ "evaluation": {
+  "evaluator_id": "odys-v2-independent-evaluator",
+  "version": "1"
+ },
+ "executor": {
+  "schema": "odys.factory.v2.executor-config.v1",
+  "sha256": "6834c3ed5cc3b358e052b681ca249ebff7312f3d63766844e8d2860fe20a31e8"
+ },
+ "freeze_at": "2027-01-15T08:05:00Z",
+ "lifecycle": {
+  "admission": null,
+  "derivation": {
+   "at": "2027-01-15T07:00:00Z",
+   "by": "ops/factory/v2/acceptance.py",
+   "inputs": {
+    "derivation_input_sha256": "40de8de2f3ffb4f2cdab4b224e4d710ea0cdf4e2795f5bffef64e22091bbea86",
+    "fault_requirements_sha256": "072430db16cbb5bcecc50d6b5dded7446098c9e9d735d25a2bbc812b72641855",
+    "science_policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8"
+   }
+  },
+  "discovery": {
+   "at": "2027-01-15T06:00:00Z",
+   "by": "ops/factory/v2/world_planner.py",
+   "inputs": {
+    "world_profile_sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+   }
+  },
+  "freeze": {
+   "at": "2027-01-15T08:05:00Z",
+   "by": "ops/factory/v2/tools/contract_cli.py",
+   "inputs": {
+    "derivation_sha256": "e367817adbd7f7a7d768507f7cdbfabe31897604360c40fcd97f034a28a1401e",
+    "tolerances_sha256": "1ac21d6534686dfe3af49b99ff969b8a59f4fb2724714ed2994c7bc53da7ff4a"
+   }
+  },
+  "pre_injection_measurement": {
+   "at": "2027-01-15T06:30:00Z",
+   "by": "ops/factory/v2/measure_export.py",
+   "evidence_ids": [
+    "small-sparse-s4711/gate-a#healthy"
+   ],
+   "inputs": {
+    "stage_sha256sums_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "world_measurement_sha256": "feb368e2236cd2de0870a807634fd205d628386ad89e085113e112bd37420121"
+   }
+  }
+ },
+ "measurement_seal": {
+  "sealed_at": "2027-01-15T06:53:20Z",
+  "stage_id": "synthetic-q01-errors.gate-a",
+  "stage_sums_sha256": "a0fa565c528a69fa06e1dbe7b742fbc0500dadb91417e0edd8c1303e8f6eb5e6"
+ },
+ "members": {
+  "by_step": {
+   "m1": {
+    "actuator": "F-ERROR-RATE",
+    "derivation_input": {
+     "schema": "odys.factory.v2.derivation-input.v1",
+     "sha256": "40de8de2f3ffb4f2cdab4b224e4d710ea0cdf4e2795f5bffef64e22091bbea86"
+    },
+    "family": "F03",
+    "fault_requirements": {
+     "schema": "odys.factory.v2.fault-requirements.v1",
+     "sha256": "072430db16cbb5bcecc50d6b5dded7446098c9e9d735d25a2bbc812b72641855"
+    },
+    "planning": {
+     "actuator_params": {
+      "contention_rows": 1,
+      "lock_hold_s": 180
+     },
+     "schedule": {
+      "at_s": 420,
+      "clear": "by_end",
+      "duration_s": 180
+     }
+    },
+    "target": {
+     "service": "svc-001",
+     "slot": null
+    }
+   }
+  },
+  "compound_spec": null
+ },
+ "power": {
+  "alpha": 0.05,
+  "power": 0.8
+ },
+ "provenance": {},
+ "safety": {},
+ "schedule": {
+  "steps": [
+   {
+    "family": "F03",
+    "offset_s": 400,
+    "step_id": "m1",
+    "ttl_s": 120
+   }
+  ]
+ },
+ "schema": "odys.factory.v2.experiment-contract.v2",
+ "scientific_sha256": "506cfedefe475d7dd7cac8a0618e5093dd63126d8c128beea057e994b2c6bf77",
+ "scope": {
+  "environment_sha256": null,
+  "families": [
+   "F03"
+  ],
+  "profile_id": "small-sparse",
+  "regime": "small_sparse",
+  "relationship": "single",
+  "world_profile": {
+   "schema": "odys.factory.v2.world-profile.v2",
+   "sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+  }
+ },
+ "status": "FROZEN",
+ "v1_reference": {
+  "envelope_rule": null,
+  "governing": false,
+  "labels": {},
+  "source": "synthetic fixture: no V1 reference"
+ },
+ "verdict": "ADMISSIBLE_CANDIDATE",
+ "workload": {}
+}

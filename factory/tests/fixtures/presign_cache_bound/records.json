@@ -1,0 +1,3960 @@
+{
+ "eligible_candidate": {
+  "amplification": {
+   "calls": [
+    {
+     "caller": "svc-000",
+     "route": true,
+     "target": "svc-001",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 227
+    },
+    {
+     "caller": "svc-000",
+     "route": true,
+     "target": "svc-002",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 88
+    },
+    {
+     "caller": "svc-001",
+     "route": false,
+     "target": "svc-007",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 221
+    },
+    {
+     "caller": "svc-002",
+     "route": false,
+     "target": "svc-012",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 80
+    },
+    {
+     "caller": "svc-003",
+     "route": false,
+     "target": "svc-006",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 80
+    },
+    {
+     "caller": "svc-004",
+     "route": false,
+     "target": "svc-008",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 70
+    },
+    {
+     "caller": "svc-006",
+     "route": false,
+     "target": "svc-004",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 77
+    },
+    {
+     "caller": "svc-007",
+     "route": false,
+     "target": "svc-002",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 88
+    },
+    {
+     "caller": "svc-007",
+     "route": false,
+     "target": "svc-008",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 70
+    },
+    {
+     "caller": "svc-008",
+     "route": false,
+     "target": "svc-015",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 66
+    },
+    {
+     "caller": "svc-010",
+     "route": false,
+     "target": "svc-003",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 85
+    },
+    {
+     "caller": "svc-011",
+     "route": false,
+     "target": "svc-018",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 13
+    },
+    {
+     "caller": "svc-012",
+     "route": false,
+     "target": "svc-016",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 77
+    },
+    {
+     "caller": "svc-013",
+     "route": false,
+     "target": "svc-011",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 18
+    },
+    {
+     "caller": "svc-013",
+     "route": false,
+     "target": "svc-008",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 70
+    },
+    {
+     "caller": "svc-014",
+     "route": false,
+     "target": "svc-013",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 91
+    },
+    {
+     "caller": "svc-014",
+     "route": false,
+     "target": "svc-008",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 70
+    },
+    {
+     "caller": "svc-015",
+     "route": false,
+     "target": "svc-005",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 7
+    },
+    {
+     "caller": "svc-016",
+     "route": false,
+     "target": "svc-009",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 70
+    },
+    {
+     "caller": "svc-017",
+     "route": false,
+     "target": "svc-014",
+     "timeout_ms": 1000,
+     "worst_latency_ms": 168
+    }
+   ],
+   "datastores": [
+    {
+     "kind": "postgres",
+     "name": "ds-001",
+     "services": [
+      "svc-004",
+      "svc-010"
+     ]
+    },
+    {
+     "kind": "redis",
+     "name": "ds-002",
+     "services": [
+      "svc-002",
+      "svc-001"
+     ]
+    },
+    {
+     "kind": "postgres",
+     "name": "ds-003",
+     "services": [
+      "svc-008"
+     ]
+    },
+    {
+     "kind": "minio",
+     "name": "ds-004",
+     "services": [
+      "svc-009"
+     ]
+    },
+    {
+     "kind": "minio",
+     "name": "ds-005",
+     "services": [
+      "svc-015"
+     ]
+    },
+    {
+     "kind": "redis",
+     "name": "ds-006",
+     "services": [
+      "svc-017"
+     ]
+    },
+    {
+     "kind": "minio",
+     "name": "ds-007",
+     "services": [
+      "svc-007"
+     ]
+    }
+   ],
+   "http_multiplicity": {
+    "svc-000": 1,
+    "svc-001": 0.5,
+    "svc-002": 1,
+    "svc-003": 0.09999999999999998,
+    "svc-004": 0.09999999999999998,
+    "svc-005": 0.7999999999999999,
+    "svc-006": 0.09999999999999998,
+    "svc-007": 0.5,
+    "svc-008": 0.7999999999999999,
+    "svc-009": 1,
+    "svc-010": 0,
+    "svc-011": 0.09999999999999998,
+    "svc-012": 1,
+    "svc-013": 0.09999999999999998,
+    "svc-014": 0.09999999999999998,
+    "svc-015": 0.7999999999999999,
+    "svc-016": 1,
+    "svc-017": 0,
+    "svc-018": 0.09999999999999998
+   },
+   "http_per_request": 9.099999999999998,
+   "queue_links": [
+    {
+     "consumer": "svc-017",
+     "producer": "svc-009",
+     "queue": "queue-001"
+    },
+    {
+     "consumer": "svc-010",
+     "producer": "svc-018",
+     "queue": "queue-002"
+    }
+   ],
+   "queues": {
+    "queue-001": {
+     "consumer": "svc-017",
+     "records_per_request": 1,
+     "service_ms": 180
+    },
+    "queue-002": {
+     "consumer": "svc-010",
+     "records_per_request": 0.09999999999999998,
+     "service_ms": 92
+    }
+   },
+   "slot_queues": {
+    "svc-009": {
+     "q0": "queue-001"
+    },
+    "svc-010": {
+     "q0": "queue-002"
+    },
+    "svc-017": {
+     "q0": "queue-001"
+    },
+    "svc-018": {
+     "q0": "queue-002"
+    }
+   },
+   "traffic_entries": [
+    "svc-000"
+   ],
+   "world_edges": [
+    {
+     "backoff_ms": 10,
+     "from": "svc-001",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-007"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-007",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-002"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-007",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-008"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-002",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-012"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-012",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-016"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-016",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-009"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-009",
+     "kind": "async",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-017"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-017",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-014"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-014",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-013"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-014",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-008"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-013",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-011"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-013",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-008"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-011",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-018"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-018",
+     "kind": "async",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-010"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-010",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-003"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-003",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-006"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-006",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-004"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-004",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-008"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-008",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-015"
+    },
+    {
+     "backoff_ms": 10,
+     "from": "svc-015",
+     "kind": "sync",
+     "retry_count": 1,
+     "timeout_ms": 1000,
+     "to": "svc-005"
+    }
+   ]
+  },
+  "cause": "svc-007",
+  "effect": "svc-002",
+  "front_door_rps": 1.0,
+  "key": "dc-1v2.176",
+  "retry_bound": 3,
+  "seed": 3572359036028233971
+ },
+ "measured": [
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 23
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 243
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-021",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 239
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 243
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-023",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 474
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-020",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 262
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 479
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 399
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 402
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 396
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-022",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 336
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 273
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-025",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 146
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-024",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 79
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 63
+     },
+     {
+      "caller": "svc-017",
+      "route": false,
+      "target": "svc-019",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 252
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 266
+     },
+     {
+      "caller": "svc-019",
+      "route": false,
+      "target": "svc-003",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 249
+     },
+     {
+      "caller": "svc-020",
+      "route": false,
+      "target": "svc-017",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 255
+     },
+     {
+      "caller": "svc-021",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 230
+     },
+     {
+      "caller": "svc-022",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 333
+     },
+     {
+      "caller": "svc-023",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 412
+     },
+     {
+      "caller": "svc-024",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 72
+     },
+     {
+      "caller": "svc-025",
+      "route": false,
+      "target": "svc-024",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 79
+     },
+     {
+      "caller": "svc-025",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 63
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-020",
+       "svc-018"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-016",
+       "svc-002",
+       "svc-009"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-003",
+      "services": [
+       "svc-023"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-004",
+      "services": [
+       "svc-021"
+      ]
+     },
+     {
+      "kind": "postgres",
+      "name": "ds-005",
+      "services": [
+       "svc-024"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-006",
+      "services": [
+       "svc-008"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-007",
+      "services": [
+       "svc-012"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-008",
+      "services": [
+       "svc-013"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 1,
+     "svc-002": 0.5,
+     "svc-003": 0.5,
+     "svc-004": 0.5,
+     "svc-005": 0.5,
+     "svc-006": 0,
+     "svc-007": 0.5,
+     "svc-008": 0.29999999999999993,
+     "svc-009": 0.5,
+     "svc-010": 0.5,
+     "svc-011": 0.5,
+     "svc-012": 0.5,
+     "svc-013": 0.5,
+     "svc-014": 0,
+     "svc-015": 0.09999999999999998,
+     "svc-016": 0.19999999999999996,
+     "svc-017": 0.5,
+     "svc-018": 0.5,
+     "svc-019": 0.5,
+     "svc-020": 0.5,
+     "svc-021": 1,
+     "svc-022": 0.5,
+     "svc-023": 0.5,
+     "svc-024": 0.19999999999999996,
+     "svc-025": 0.09999999999999998
+    },
+    "http_per_request": 11.899999999999999,
+    "queue_links": [
+     {
+      "consumer": "svc-014",
+      "producer": "svc-002",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-006",
+      "producer": "svc-014",
+      "queue": "queue-002"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-014",
+      "records_per_request": 0.5,
+      "service_ms": 17
+     },
+     "queue-002": {
+      "consumer": "svc-006",
+      "records_per_request": 0.5,
+      "service_ms": 485
+     }
+    },
+    "slot_queues": {
+     "svc-002": {
+      "q0": "queue-001"
+     },
+     "svc-006": {
+      "q0": "queue-002"
+     },
+     "svc-014": {
+      "q0": "queue-002",
+      "q1": "queue-001"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-023"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-023",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-022"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-022",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-020"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-020",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-017"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-019",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-021"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-021",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-025"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-024"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-025",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-024"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-025",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-024",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1001",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T201730Z",
+   "key": "f02a.5",
+   "measured_baseline_internal_rps": 11.8,
+   "regime": "small_sparse",
+   "seed": 1353421748676326144
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 495
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 8
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-003",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 93
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 14
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 8
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 71
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 70
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 21
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 50
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 66
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 87
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 78
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 471
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 410
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-017",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 490
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 50
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-006",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 475
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 14
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 8
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 66
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 14
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 71
+     },
+     {
+      "caller": "svc-017",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 480
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 84
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-012",
+       "svc-002"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-017",
+       "svc-016"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-003",
+      "services": [
+       "svc-009"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-004",
+      "services": [
+       "svc-015"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-005",
+      "services": [
+       "svc-007"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-006",
+      "services": [
+       "svc-004"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 7.75,
+     "svc-002": 0.5,
+     "svc-003": 0.5,
+     "svc-004": 10.25,
+     "svc-005": 0.5,
+     "svc-006": 0.5,
+     "svc-007": 0.5,
+     "svc-008": 2.75,
+     "svc-009": 0.5,
+     "svc-010": 0.5,
+     "svc-011": 1.5,
+     "svc-012": 0.5,
+     "svc-013": 2,
+     "svc-014": 1,
+     "svc-015": 0.5,
+     "svc-016": 0.5,
+     "svc-017": 0.5,
+     "svc-018": 0.5
+    },
+    "http_per_request": 32.25,
+    "queue_links": [
+     {
+      "consumer": "svc-008",
+      "producer": "svc-011",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-015",
+      "producer": "svc-013",
+      "queue": "queue-002"
+     },
+     {
+      "consumer": "svc-009",
+      "producer": "svc-008",
+      "queue": "queue-003"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-008",
+      "records_per_request": 1.5,
+      "service_ms": 17
+     },
+     "queue-002": {
+      "consumer": "svc-015",
+      "records_per_request": 2,
+      "service_ms": 24
+     },
+     "queue-003": {
+      "consumer": "svc-009",
+      "records_per_request": 4.25,
+      "service_ms": 73
+     }
+    },
+    "slot_queues": {
+     "svc-008": {
+      "q0": "queue-003",
+      "q1": "queue-001"
+     },
+     "svc-009": {
+      "q0": "queue-003"
+     },
+     "svc-011": {
+      "q0": "queue-001"
+     },
+     "svc-013": {
+      "q0": "queue-002"
+     },
+     "svc-015": {
+      "q0": "queue-002"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-017"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1002",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T203900Z",
+   "key": "f02a.8",
+   "measured_baseline_internal_rps": 32.44,
+   "regime": "small_sparse",
+   "seed": 5893082834659426323
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 112
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 21
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 17
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-006",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 115
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 99
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 7
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 104
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 7
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-003",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 124
+     },
+     {
+      "caller": "svc-008",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 104
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 77
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 7
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 92
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 88
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 71
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 17
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 21
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 71
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-009",
+       "svc-016",
+       "svc-001"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-003"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-003",
+      "services": [
+       "svc-013"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-004",
+      "services": [
+       "svc-002"
+      ]
+     },
+     {
+      "kind": "postgres",
+      "name": "ds-005",
+      "services": [
+       "svc-008"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 1,
+     "svc-002": 0.6499999999999999,
+     "svc-003": 1.5,
+     "svc-004": 0.14999999999999997,
+     "svc-005": 0.6499999999999999,
+     "svc-006": 0.14999999999999997,
+     "svc-007": 0,
+     "svc-008": 0.5,
+     "svc-009": 0.14999999999999997,
+     "svc-010": 0.14999999999999997,
+     "svc-011": 0.14999999999999997,
+     "svc-012": 0.5,
+     "svc-013": 1.5,
+     "svc-014": 0,
+     "svc-015": 0.14999999999999997,
+     "svc-016": 0.9499999999999998
+    },
+    "http_per_request": 9.149999999999999,
+    "queue_links": [
+     {
+      "consumer": "svc-014",
+      "producer": "svc-012",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-007",
+      "producer": "svc-013",
+      "queue": "queue-002"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-014",
+      "records_per_request": 0.5,
+      "service_ms": 30
+     },
+     "queue-002": {
+      "consumer": "svc-007",
+      "records_per_request": 1.5,
+      "service_ms": 133
+     }
+    },
+    "slot_queues": {
+     "svc-007": {
+      "q0": "queue-002"
+     },
+     "svc-012": {
+      "q0": "queue-001"
+     },
+     "svc-013": {
+      "q0": "queue-002"
+     },
+     "svc-014": {
+      "q0": "queue-001"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1003",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T210123Z",
+   "key": "f02a.27",
+   "measured_baseline_internal_rps": 9.2,
+   "regime": "small_sparse",
+   "seed": 8149955797435435782
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 52
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 24
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 17
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 33
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 148
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 28
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 17
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 5
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 33
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 16
+     },
+     {
+      "caller": "svc-008",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 28
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 52
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 57
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 52
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 33
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 24
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 13
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 21
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-005",
+       "svc-004",
+       "svc-001"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-003"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-003",
+      "services": [
+       "svc-013"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-004",
+      "services": [
+       "svc-002"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 1,
+     "svc-002": 0.29999999999999993,
+     "svc-003": 0,
+     "svc-004": 0.5,
+     "svc-005": 0.7499999999999998,
+     "svc-006": 0,
+     "svc-007": 0.7499999999999998,
+     "svc-008": 0.7499999999999998,
+     "svc-009": 0.14999999999999997,
+     "svc-010": 0.7499999999999998,
+     "svc-011": 0.14999999999999997,
+     "svc-012": 0.5,
+     "svc-013": 1.5,
+     "svc-014": 0.7499999999999998,
+     "svc-015": 0.7499999999999998
+    },
+    "http_per_request": 9.6,
+    "queue_links": [
+     {
+      "consumer": "svc-003",
+      "producer": "svc-013",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-006",
+      "producer": "svc-002",
+      "queue": "queue-002"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-003",
+      "records_per_request": 1.5,
+      "service_ms": 160
+     },
+     "queue-002": {
+      "consumer": "svc-006",
+      "records_per_request": 0.29999999999999993,
+      "service_ms": 43
+     }
+    },
+    "slot_queues": {
+     "svc-002": {
+      "q0": "queue-002"
+     },
+     "svc-003": {
+      "q0": "queue-001"
+     },
+     "svc-006": {
+      "q0": "queue-002"
+     },
+     "svc-013": {
+      "q0": "queue-001"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1004",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T212310Z",
+   "key": "f02a.28",
+   "measured_baseline_internal_rps": 8.88,
+   "regime": "small_sparse",
+   "seed": 6962265039230302809
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 474
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 410
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 467
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 307
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 69
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-019",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 9
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 427
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 422
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 73
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 5
+     },
+     {
+      "caller": "svc-008",
+      "route": false,
+      "target": "svc-003",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 431
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 69
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 410
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-019",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 9
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 244
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 10
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 15
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 69
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 73
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 10
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 5
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-019",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 9
+     },
+     {
+      "caller": "svc-017",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 434
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-017",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 441
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-019",
+       "svc-011"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-018",
+       "svc-005"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-003",
+      "services": [
+       "svc-014"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-004",
+      "services": [
+       "svc-016"
+      ]
+     },
+     {
+      "kind": "postgres",
+      "name": "ds-005",
+      "services": [
+       "svc-002"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-006",
+      "services": [
+       "svc-001"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-007",
+      "services": [
+       "svc-013"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 0.5,
+     "svc-002": 0.55,
+     "svc-003": 0.04999999999999999,
+     "svc-004": 0.04999999999999999,
+     "svc-005": 1.1500000000000001,
+     "svc-006": 0,
+     "svc-007": 0.55,
+     "svc-008": 0.04999999999999999,
+     "svc-009": 2.8500000000000005,
+     "svc-010": 0.04999999999999999,
+     "svc-011": 3.9500000000000006,
+     "svc-012": 5.050000000000001,
+     "svc-013": 0.55,
+     "svc-014": 3.9500000000000006,
+     "svc-015": 1.1500000000000001,
+     "svc-016": 0.55,
+     "svc-017": 0.04999999999999999,
+     "svc-018": 0.04999999999999999,
+     "svc-019": 1.1500000000000001
+    },
+    "http_per_request": 23.250000000000004,
+    "queue_links": [
+     {
+      "consumer": "svc-019",
+      "producer": "svc-005",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-006",
+      "producer": "svc-019",
+      "queue": "queue-002"
+     },
+     {
+      "consumer": "svc-007",
+      "producer": "svc-011",
+      "queue": "queue-003"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-019",
+      "records_per_request": 1.1500000000000001,
+      "service_ms": 9
+     },
+     "queue-002": {
+      "consumer": "svc-006",
+      "records_per_request": 2.3000000000000003,
+      "service_ms": 78
+     },
+     "queue-003": {
+      "consumer": "svc-007",
+      "records_per_request": 3.9500000000000006,
+      "service_ms": 10
+     }
+    },
+    "slot_queues": {
+     "svc-005": {
+      "q0": "queue-001"
+     },
+     "svc-006": {
+      "q0": "queue-002"
+     },
+     "svc-007": {
+      "q0": "queue-003"
+     },
+     "svc-011": {
+      "q0": "queue-003"
+     },
+     "svc-019": {
+      "q0": "queue-002",
+      "q1": "queue-001"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-017"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-019",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1005",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T214508Z",
+   "key": "f02a.33",
+   "measured_baseline_internal_rps": 24.32,
+   "regime": "small_sparse",
+   "seed": 7195953672176281892
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 25
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 32
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 28
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 147
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 32
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 136
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 28
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 142
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 62
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 45
+     },
+     {
+      "caller": "svc-004",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 142
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 62
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 54
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-017",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 20
+     },
+     {
+      "caller": "svc-008",
+      "route": false,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 62
+     },
+     {
+      "caller": "svc-009",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 54
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 136
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 20
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 38
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 16
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 32
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 45
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 66
+     },
+     {
+      "caller": "svc-017",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 3
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-006",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 129
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-016",
+       "svc-013"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-015",
+       "svc-017"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-003",
+      "services": [
+       "svc-009"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-004",
+      "services": [
+       "svc-011"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-005",
+      "services": [
+       "svc-005"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 3.3499999999999996,
+     "svc-002": 0.5,
+     "svc-003": 0,
+     "svc-004": 0.5,
+     "svc-005": 3.8499999999999996,
+     "svc-006": 1.5,
+     "svc-007": 0.5,
+     "svc-008": 1.5,
+     "svc-009": 3.5,
+     "svc-010": 1,
+     "svc-011": 3.8499999999999996,
+     "svc-012": 2.3499999999999996,
+     "svc-013": 3.8499999999999996,
+     "svc-014": 2.3499999999999996,
+     "svc-015": 1.8499999999999999,
+     "svc-016": 0,
+     "svc-017": 0.5,
+     "svc-018": 1.5
+    },
+    "http_per_request": 33.45,
+    "queue_links": [
+     {
+      "consumer": "svc-003",
+      "producer": "svc-017",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-016",
+      "producer": "svc-006",
+      "queue": "queue-002"
+     },
+     {
+      "consumer": "svc-002",
+      "producer": "svc-005",
+      "queue": "queue-003"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-003",
+      "records_per_request": 0.5,
+      "service_ms": 602
+     },
+     "queue-002": {
+      "consumer": "svc-016",
+      "records_per_request": 1.5,
+      "service_ms": 75
+     },
+     "queue-003": {
+      "consumer": "svc-002",
+      "records_per_request": 3.8499999999999996,
+      "service_ms": 6
+     }
+    },
+    "slot_queues": {
+     "svc-002": {
+      "q0": "queue-003"
+     },
+     "svc-003": {
+      "q0": "queue-001"
+     },
+     "svc-005": {
+      "q0": "queue-003"
+     },
+     "svc-006": {
+      "q0": "queue-002"
+     },
+     "svc-016": {
+      "q0": "queue-002"
+     },
+     "svc-017": {
+      "q0": "queue-001"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-017"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-004",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-009"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1006",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T220558Z",
+   "key": "f02a.50",
+   "measured_baseline_internal_rps": 33.8,
+   "regime": "small_sparse",
+   "seed": 832333271981670330
+  },
+  {
+   "amplification": {
+    "calls": [
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-009",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 17
+     },
+     {
+      "caller": "svc-000",
+      "route": true,
+      "target": "svc-001",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 472
+     },
+     {
+      "caller": "svc-001",
+      "route": false,
+      "target": "svc-002",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 409
+     },
+     {
+      "caller": "svc-002",
+      "route": false,
+      "target": "svc-003",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 402
+     },
+     {
+      "caller": "svc-003",
+      "route": false,
+      "target": "svc-013",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 395
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-018",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 333
+     },
+     {
+      "caller": "svc-005",
+      "route": false,
+      "target": "svc-022",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 41
+     },
+     {
+      "caller": "svc-006",
+      "route": false,
+      "target": "svc-014",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 160
+     },
+     {
+      "caller": "svc-007",
+      "route": false,
+      "target": "svc-023",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-008",
+      "route": false,
+      "target": "svc-016",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 169
+     },
+     {
+      "caller": "svc-010",
+      "route": false,
+      "target": "svc-015",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 28
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-017",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 53
+     },
+     {
+      "caller": "svc-011",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     },
+     {
+      "caller": "svc-012",
+      "route": false,
+      "target": "svc-021",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 93
+     },
+     {
+      "caller": "svc-013",
+      "route": false,
+      "target": "svc-005",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 388
+     },
+     {
+      "caller": "svc-014",
+      "route": false,
+      "target": "svc-019",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 157
+     },
+     {
+      "caller": "svc-015",
+      "route": false,
+      "target": "svc-007",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 19
+     },
+     {
+      "caller": "svc-016",
+      "route": false,
+      "target": "svc-006",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 166
+     },
+     {
+      "caller": "svc-017",
+      "route": false,
+      "target": "svc-020",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 48
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-008",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 229
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 34
+     },
+     {
+      "caller": "svc-018",
+      "route": false,
+      "target": "svc-023",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 11
+     },
+     {
+      "caller": "svc-019",
+      "route": false,
+      "target": "svc-012",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 153
+     },
+     {
+      "caller": "svc-020",
+      "route": false,
+      "target": "svc-022",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 41
+     },
+     {
+      "caller": "svc-021",
+      "route": false,
+      "target": "svc-011",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 87
+     },
+     {
+      "caller": "svc-022",
+      "route": false,
+      "target": "svc-010",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 34
+     },
+     {
+      "caller": "svc-023",
+      "route": false,
+      "target": "svc-004",
+      "timeout_ms": 1000,
+      "worst_latency_ms": 7
+     }
+    ],
+    "datastores": [
+     {
+      "kind": "postgres",
+      "name": "ds-001",
+      "services": [
+       "svc-023",
+       "svc-009"
+      ]
+     },
+     {
+      "kind": "redis",
+      "name": "ds-002",
+      "services": [
+       "svc-013",
+       "svc-015",
+       "svc-021"
+      ]
+     },
+     {
+      "kind": "postgres",
+      "name": "ds-003",
+      "services": [
+       "svc-007"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-004",
+      "services": [
+       "svc-001"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-005",
+      "services": [
+       "svc-018"
+      ]
+     },
+     {
+      "kind": "postgres",
+      "name": "ds-006",
+      "services": [
+       "svc-011"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-007",
+      "services": [
+       "svc-008"
+      ]
+     },
+     {
+      "kind": "minio",
+      "name": "ds-008",
+      "services": [
+       "svc-012"
+      ]
+     }
+    ],
+    "http_multiplicity": {
+     "svc-000": 1,
+     "svc-001": 0.5,
+     "svc-002": 1,
+     "svc-003": 1,
+     "svc-004": 0.8999999999999998,
+     "svc-005": 0.09999999999999998,
+     "svc-006": 0.09999999999999998,
+     "svc-007": 0.7999999999999998,
+     "svc-008": 0.09999999999999998,
+     "svc-009": 0.5,
+     "svc-010": 0.3999999999999999,
+     "svc-011": 0.19999999999999996,
+     "svc-012": 0.19999999999999996,
+     "svc-013": 1,
+     "svc-014": 0.19999999999999996,
+     "svc-015": 0.3999999999999999,
+     "svc-016": 0.09999999999999998,
+     "svc-017": 0.19999999999999996,
+     "svc-018": 0.09999999999999998,
+     "svc-019": 0.19999999999999996,
+     "svc-020": 0.19999999999999996,
+     "svc-021": 0.19999999999999996,
+     "svc-022": 0.29999999999999993,
+     "svc-023": 0.8999999999999998
+    },
+    "http_per_request": 10.599999999999998,
+    "queue_links": [
+     {
+      "consumer": "svc-001",
+      "producer": "svc-009",
+      "queue": "queue-001"
+     },
+     {
+      "consumer": "svc-006",
+      "producer": "svc-005",
+      "queue": "queue-005"
+     },
+     {
+      "consumer": "svc-015",
+      "producer": "svc-011",
+      "queue": "queue-006"
+     }
+    ],
+    "queues": {
+     "queue-001": {
+      "consumer": "svc-001",
+      "records_per_request": 0.5,
+      "service_ms": 475
+     },
+     "queue-005": {
+      "consumer": "svc-006",
+      "records_per_request": 0.09999999999999998,
+      "service_ms": 169
+     },
+     "queue-006": {
+      "consumer": "svc-015",
+      "records_per_request": 0.19999999999999996,
+      "service_ms": 31
+     }
+    },
+    "slot_queues": {
+     "svc-001": {
+      "q0": "queue-001"
+     },
+     "svc-005": {
+      "q0": "queue-005"
+     },
+     "svc-006": {
+      "q0": "queue-005"
+     },
+     "svc-009": {
+      "q0": "queue-001"
+     },
+     "svc-011": {
+      "q0": "queue-006"
+     },
+     "svc-015": {
+      "q0": "queue-006"
+     }
+    },
+    "traffic_entries": [
+     "svc-000"
+    ],
+    "world_edges": [
+     {
+      "backoff_ms": 10,
+      "from": "svc-009",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-001"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-001",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-002"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-002",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-003"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-003",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-013"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-013",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-005"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-018"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-005",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-022"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-008"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-018",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-023"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-008",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-016"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-016",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-006"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-006",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-014"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-014",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-019"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-019",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-012"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-012",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-021"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-021",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-011"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-017"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-011",
+      "kind": "async",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-017",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-020"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-020",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-022"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-022",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-010"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-010",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-015"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-015",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-007"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-007",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-023"
+     },
+     {
+      "backoff_ms": 10,
+      "from": "svc-023",
+      "kind": "sync",
+      "retry_count": 1,
+      "timeout_ms": 1000,
+      "to": "svc-004"
+     }
+    ]
+   },
+   "episode_id": "ep-00000000000000dc1007",
+   "front_door_rps": 1.0,
+   "invocation": "20261113T222826Z",
+   "key": "dc-1v2.12",
+   "measured_baseline_internal_rps": 15.08,
+   "regime": "small_sparse",
+   "seed": 3372347600427241269
+  }
+ ],
+ "provenance": "REAL (episode ids replaced by synthetic ep-00000000000000dc1NNN ids for publication): planner records regenerated with the installed 72427b7 factory-plan from each sealed episode targets.json world block; measured B = the release gate baseline_median_internal_rps in the sealed experiment.log"
+}

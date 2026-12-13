@@ -1,0 +1,436 @@
+{
+ "observations": [
+  {
+   "B": {
+    "provenance": "MEASURED",
+    "source": "median RUNNING internal_http_rps over [applied - 120 s, applied - 15 s], lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+    "value": 13.520000000000001
+   },
+   "actuator": "F-SERVICE-LATENCY",
+   "amp": {
+    "provenance": "MEASURED",
+    "source": "fault-window max internal / B over [applied, removed + 30 s], lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+    "value": 1.0207100591715976
+   },
+   "applied_at": "2026-10-23T20:20:35.630783461Z",
+   "breaching_ticks": 0,
+   "fault_window_max_internal": 13.8,
+   "id": "lr-case-p22",
+   "interval_s": 15.0,
+   "latency_ms": {
+    "provenance": "MEASURED",
+    "source": "journal params.latency_ms of lr-case-p22 (journal sha256 f028b9b2)",
+    "value": 600
+   },
+   "measured_max": {
+    "cumulative": 13134.174964100397,
+    "ingress": 0.72,
+    "internal": 16.04,
+    "queue": 2.0,
+    "retry": null,
+    "trace": 33228.0
+   },
+   "pre_ticks": 7,
+   "predicted_e2": {
+    "cumulative": 18809.883,
+    "ingress": 0.77,
+    "internal": 29.422,
+    "queue": 188.4,
+    "retry": 3.104,
+    "trace": 67736.27
+   },
+   "ratios": {
+    "cumulative": {
+     "provenance": "MEASURED",
+     "source": "guard max cumulative / signed E2 prediction, lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+     "value": 0.6982592589278942
+    },
+    "ingress": {
+     "provenance": "MEASURED",
+     "source": "guard max ingress / signed E2 prediction, lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+     "value": 0.935064935064935
+    },
+    "internal": {
+     "provenance": "MEASURED",
+     "source": "guard max internal / signed E2 prediction, lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+     "value": 0.5451702807423017
+    },
+    "queue": {
+     "provenance": "MEASURED",
+     "source": "guard max queue / signed E2 prediction, lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+     "value": 0.010615711252653927
+    },
+    "trace": {
+     "provenance": "MEASURED",
+     "source": "guard max trace / signed E2 prediction, lr-case-p22 E2 (ledger 912132a1, preflight 8c363f49)",
+     "value": 0.4905495977265946
+    }
+   },
+   "regime": "small_sparse",
+   "removed_at": "2026-10-23T20:24:35.158200902Z",
+   "sources": {
+    "journal": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p22/episodes/P000002/run/journal/ep-5a5a0000000000000001/F-SERVICE-LATENCY.json",
+     "sha256": "f028b9b28e168655fc77ada1cc1c52d33555dab94687fc48b20ad0e274a660f5"
+    },
+    "ledger": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p22/episodes/P000002/state/GUARD-LEDGER.jsonl",
+     "sha256": "912132a1638f5d54fb79e3e89ed35dec8fa6c6114ea62d1fee51586fa0190bcc"
+    },
+    "preflight": {
+     "path": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/C12/preflight/GO-3A-P.lr-case-p22.preflight.json",
+     "sha256": "8c363f493b963f684210c29eb344a22b3780287f66c61ac084bed119606bfd10"
+    }
+   },
+   "stage": "E2"
+  },
+  {
+   "B": {
+    "provenance": "MEASURED",
+    "source": "median RUNNING internal_http_rps over [applied - 120 s, applied - 15 s], lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+    "value": 27.880000000000003
+   },
+   "actuator": "F-SERVICE-LATENCY",
+   "amp": {
+    "provenance": "MEASURED",
+    "source": "fault-window max internal / B over [applied, removed + 30 s], lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+    "value": 1.8809182209469153
+   },
+   "applied_at": "2026-10-23T14:26:54.025713472Z",
+   "breaching_ticks": 0,
+   "fault_window_max_internal": 52.440000000000005,
+   "id": "lr-case-p24",
+   "interval_s": 15.0,
+   "latency_ms": {
+    "provenance": "MEASURED",
+    "source": "journal params.latency_ms of lr-case-p24 (journal sha256 4a9e5835)",
+    "value": 600
+   },
+   "measured_max": {
+    "cumulative": 34355.42368674182,
+    "ingress": 0.64,
+    "internal": 52.440000000000005,
+    "queue": 5.0,
+    "retry": 0.28,
+    "trace": 96821.0
+   },
+   "pre_ticks": 7,
+   "predicted_e2": {
+    "cumulative": 40332.354,
+    "ingress": 0.702,
+    "internal": 63.088,
+    "queue": 188.4,
+    "retry": 6.655,
+    "trace": 145240.839
+   },
+   "ratios": {
+    "cumulative": {
+     "provenance": "MEASURED",
+     "source": "guard max cumulative / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.8518080468782413
+    },
+    "ingress": {
+     "provenance": "MEASURED",
+     "source": "guard max ingress / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.9116809116809118
+    },
+    "internal": {
+     "provenance": "MEASURED",
+     "source": "guard max internal / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.8312198833375603
+    },
+    "queue": {
+     "provenance": "MEASURED",
+     "source": "guard max queue / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.026539278131634817
+    },
+    "retry": {
+     "provenance": "MEASURED",
+     "source": "guard max retry / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.042073628850488355
+    },
+    "trace": {
+     "provenance": "MEASURED",
+     "source": "guard max trace / signed E2 prediction, lr-case-p24 E2 (ledger 125f2d46, preflight 54289dfc)",
+     "value": 0.6666237999354988
+    }
+   },
+   "regime": "small_sparse",
+   "removed_at": "2026-10-23T14:30:53.480753821Z",
+   "sources": {
+    "journal": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p24/episodes/P000002/run/journal/ep-5a5a0000000000000002/F-SERVICE-LATENCY.json",
+     "sha256": "4a9e5835a5ce744e42bbd1b1d6c06c8dc9ba2280d2831d5cd79260d05974dac1"
+    },
+    "ledger": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p24/episodes/P000002/state/GUARD-LEDGER.jsonl",
+     "sha256": "125f2d4642d921450bc642261bb1877134127e0847e201e1a2a4b65b432cef01"
+    },
+    "preflight": {
+     "path": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/M1/preflight/GO-2M.lr-case-p24.preflight.json",
+     "sha256": "54289dfc1f534ff2cadc602146c7a1fe77fd625caf184b83f164dd7dad09b463"
+    }
+   },
+   "stage": "E2"
+  },
+  {
+   "B": {
+    "provenance": "MEASURED",
+    "source": "median RUNNING internal_http_rps over [applied - 120 s, applied - 15 s], lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+    "value": 25.439999999999998
+   },
+   "actuator": "F-SERVICE-LATENCY",
+   "amp": {
+    "provenance": "MEASURED",
+    "source": "fault-window max internal / B over [applied, removed + 30 s], lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+    "value": 1.2468553459119498
+   },
+   "applied_at": "2026-10-25T23:54:05.847379477Z",
+   "breaching_ticks": 0,
+   "fault_window_max_internal": 31.720000000000002,
+   "id": "lr-d2-p10",
+   "interval_s": 15.0,
+   "latency_ms": {
+    "provenance": "MEASURED",
+    "source": "journal params.latency_ms of lr-d2-p10 (journal sha256 d1a847c0)",
+    "value": 600
+   },
+   "measured_max": {
+    "cumulative": 33019.72404143773,
+    "ingress": 0.32,
+    "internal": 33.24,
+    "queue": 2.0,
+    "retry": null,
+    "trace": 83621.0
+   },
+   "pre_ticks": 7,
+   "predicted_e2": {
+    "cumulative": 39391.859,
+    "ingress": 0.421,
+    "internal": 61.616,
+    "queue": 188.4,
+    "retry": 6.5,
+    "trace": 141854.025
+   },
+   "ratios": {
+    "cumulative": {
+     "provenance": "MEASURED",
+     "source": "guard max cumulative / signed E2 prediction, lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+     "value": 0.838237262207852
+    },
+    "ingress": {
+     "provenance": "MEASURED",
+     "source": "guard max ingress / signed E2 prediction, lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+     "value": 0.7600950118764846
+    },
+    "internal": {
+     "provenance": "MEASURED",
+     "source": "guard max internal / signed E2 prediction, lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+     "value": 0.5394702674629966
+    },
+    "queue": {
+     "provenance": "MEASURED",
+     "source": "guard max queue / signed E2 prediction, lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+     "value": 0.010615711252653927
+    },
+    "trace": {
+     "provenance": "MEASURED",
+     "source": "guard max trace / signed E2 prediction, lr-d2-p10 E2 (ledger f252ac66, preflight 92725a29)",
+     "value": 0.5894862694237968
+    }
+   },
+   "regime": "small_sparse",
+   "removed_at": "2026-10-25T23:58:05.334903724Z",
+   "sources": {
+    "journal": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p10/episodes/P000002/run/journal/ep-5a5a0000000000000003/F-SERVICE-LATENCY.json",
+     "sha256": "d1a847c02256d543cc22ba344d85361853a995f020420f6ed0db8e79593c648d"
+    },
+    "ledger": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p10/episodes/P000002/state/GUARD-LEDGER.jsonl",
+     "sha256": "f252ac668242a382c4c53411072b4c0069cac0609dbaf8162a4a0ca9dd478007"
+    },
+    "preflight": {
+     "path": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/factory/FACTORY-PROD-PILOT-1/preflight/lr-d2-p10.preflight.json",
+     "sha256": "92725a29cabbbe1a268907a541fb22c91323399d8076c5de38aac9b6bfbe1334"
+    }
+   },
+   "stage": "E2"
+  },
+  {
+   "B": {
+    "provenance": "MEASURED",
+    "source": "median RUNNING internal_http_rps over [applied - 120 s, applied - 15 s], lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+    "value": 28.52
+   },
+   "actuator": "F-SERVICE-LATENCY",
+   "amp": {
+    "provenance": "MEASURED",
+    "source": "fault-window max internal / B over [applied, removed + 30 s], lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+    "value": 1.035063113604488
+   },
+   "applied_at": "2026-10-27T04:45:16.796333478Z",
+   "breaching_ticks": 0,
+   "fault_window_max_internal": 29.52,
+   "id": "lr-d2-p51",
+   "interval_s": 15.0,
+   "latency_ms": {
+    "provenance": "MEASURED",
+    "source": "journal params.latency_ms of lr-d2-p51 (journal sha256 5ebbb5f8)",
+    "value": 600
+   },
+   "measured_max": {
+    "cumulative": 28777.59567959214,
+    "ingress": 0.88,
+    "internal": 30.52,
+    "queue": 1.0,
+    "retry": null,
+    "trace": 71998.0
+   },
+   "pre_ticks": 7,
+   "predicted_e2": {
+    "cumulative": 40286.177,
+    "ingress": 0.972,
+    "internal": 63.015,
+    "queue": 188.4,
+    "retry": 6.647,
+    "trace": 145074.552
+   },
+   "ratios": {
+    "cumulative": {
+     "provenance": "MEASURED",
+     "source": "guard max cumulative / signed E2 prediction, lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+     "value": 0.714329276753963
+    },
+    "ingress": {
+     "provenance": "MEASURED",
+     "source": "guard max ingress / signed E2 prediction, lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+     "value": 0.9053497942386831
+    },
+    "internal": {
+     "provenance": "MEASURED",
+     "source": "guard max internal / signed E2 prediction, lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+     "value": 0.4843291279854003
+    },
+    "queue": {
+     "provenance": "MEASURED",
+     "source": "guard max queue / signed E2 prediction, lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+     "value": 0.005307855626326964
+    },
+    "trace": {
+     "provenance": "MEASURED",
+     "source": "guard max trace / signed E2 prediction, lr-d2-p51 E2 (ledger 4fd927b9, preflight 6842b157)",
+     "value": 0.4962827663944811
+    }
+   },
+   "regime": "small_sparse",
+   "removed_at": "2026-10-27T04:49:16.250025379Z",
+   "sources": {
+    "journal": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p51/episodes/P000002/run/journal/ep-5a5a0000000000000004/F-SERVICE-LATENCY.json",
+     "sha256": "5ebbb5f8efd1b2b1877416f8d54f26ce33af3633b9f7acf5c57755c982be14e2"
+    },
+    "ledger": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p51/episodes/P000002/state/GUARD-LEDGER.jsonl",
+     "sha256": "4fd927b91e1ca68cf6fe0f59128af337e53a64086611831379c15362742dc675"
+    },
+    "preflight": {
+     "path": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/factory/FACTORY-PV1-G2-PROD-1-C12/preflight/lr-d2-p51.preflight.json",
+     "sha256": "6842b157ff98f1b51ade6a012c49b6343245c5e38a44332f5d19806506f227e8"
+    }
+   },
+   "stage": "E2"
+  },
+  {
+   "B": {
+    "provenance": "MEASURED",
+    "source": "median RUNNING internal_http_rps over [applied - 120 s, applied - 15 s], lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+    "value": 14.64
+   },
+   "actuator": "F-SERVICE-LATENCY",
+   "amp": {
+    "provenance": "MEASURED",
+    "source": "fault-window max internal / B over [applied, removed + 30 s], lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+    "value": 6.4289617486338795
+   },
+   "applied_at": "2026-10-27T07:21:45.124728542Z",
+   "breaching_ticks": 0,
+   "fault_window_max_internal": 94.12,
+   "id": "lr-d2-p58",
+   "interval_s": 15.0,
+   "latency_ms": {
+    "provenance": "MEASURED",
+    "source": "journal params.latency_ms of lr-d2-p58 (journal sha256 01227547)",
+    "value": 600
+   },
+   "measured_max": {
+    "cumulative": 29095.42817293284,
+    "ingress": 0.52,
+    "internal": 94.12,
+    "queue": 2.0,
+    "retry": 3.4,
+    "trace": 80392.0
+   },
+   "pre_ticks": 7,
+   "predicted_e2": {
+    "cumulative": 21417.518,
+    "ingress": 0.553,
+    "internal": 33.501,
+    "queue": 188.4,
+    "retry": 3.534,
+    "trace": 77126.623
+   },
+   "ratios": {
+    "cumulative": {
+     "provenance": "MEASURED",
+     "source": "guard max cumulative / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 1.3584873920933713
+    },
+    "ingress": {
+     "provenance": "MEASURED",
+     "source": "guard max ingress / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 0.9403254972875226
+    },
+    "internal": {
+     "provenance": "MEASURED",
+     "source": "guard max internal / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 2.809468374078386
+    },
+    "queue": {
+     "provenance": "MEASURED",
+     "source": "guard max queue / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 0.010615711252653927
+    },
+    "retry": {
+     "provenance": "MEASURED",
+     "source": "guard max retry / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 0.9620826259196378
+    },
+    "trace": {
+     "provenance": "MEASURED",
+     "source": "guard max trace / signed E2 prediction, lr-d2-p58 E2 (ledger 61f0ddc9, preflight 75dcc6ab)",
+     "value": 1.0423378708024076
+    }
+   },
+   "regime": "small_sparse",
+   "removed_at": "2026-10-27T07:25:44.638011387Z",
+   "sources": {
+    "journal": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p58/episodes/P000002/run/journal/ep-5a5a0000000000000005/F-SERVICE-LATENCY.json",
+     "sha256": "01227547f69880fe2d17949bcc99a64dd4cee1b340a4db95228c9863e9b59b46"
+    },
+    "ledger": {
+     "path": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p58/episodes/P000002/state/GUARD-LEDGER.jsonl",
+     "sha256": "61f0ddc9f8348b32d1a9468b903ac15f737d8887c48387acec22178e6069b730"
+    },
+    "preflight": {
+     "path": "$HOME/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/approved/factory/FACTORY-PV1-G2-PROD-1-C12/preflight/lr-d2-p58.preflight.json",
+     "sha256": "75dcc6abd20ab0073d37e57d2124b0af6eeb20db9e648834eae06df7032e51d2"
+    }
+   },
+   "stage": "E2"
+  }
+ ],
+ "provenance": "COPY of the 5 sealed V1 F02 E2 amplification observations (rules/f02_mta1.v1_evidence(), read-only over the sealed day9-live-roots stages; each source path + sha256 kept) plus latency_ms read from each sealed journal. Test input only; the sealed stages remain the evidence.",
+ "schema": "odys.factory.v2.tests.f02-amplification-evidence.v1"
+}

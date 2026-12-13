@@ -1,0 +1,17 @@
+# Minimal local Prometheus for Arena Gate-B qualification.
+#
+# Render only:   kubectl kustomize infra/arena-observability
+# Apply:         kubectl --context <kind context> apply -k infra/arena-observability
+#
+# `odys up` applies it to each local kind cluster it creates (factory/lab_env.py,
+# factory/local_env.py; `--no-observability` skips it). It is for local kind
+# clusters only.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml

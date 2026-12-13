@@ -1,0 +1,98 @@
+{
+  "bad_deploy_allow": {
+    "container": "arena-node",
+    "deployment": "svc-018",
+    "image_digest": "sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+    "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18"
+  },
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "consecutive": 2,
+  "experiment_argv": [
+    "/usr/bin/python3",
+    "-I",
+    "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/def010/qual_driver_v6_def010.py",
+    "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/gate-a/config/QUAL-DRIVER.json"
+  ],
+  "experiment_env": {
+    "ARENA_D9_ALLOW_PROVIDER_UNVERIFIED": "",
+    "ARENA_D9_CLUSTER_UID": "",
+    "ARENA_D9_PILOT_AUTHORITY": "",
+    "ARENA_D9_PILOT_AUTHORITY_SHA256": "",
+    "ARENA_D9_PROVIDER_QUALIFY_OPERATOR": "",
+    "ARENA_D9_SLOT_GATE_A_RECEIPT": "",
+    "ARENA_DIAGNOSTIC_MINIO_IMAGE": "",
+    "ARENA_EPISODE_PG_ROUTE": "",
+    "ARENA_MINIO_IMAGE_CONTRACT": "arena.minio-image.v2"
+  },
+  "front_door_service": "svc-000",
+  "guard": "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py",
+  "heartbeat_stale_s": 45,
+  "image_digest": "sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "interval_s": 15,
+  "kube_context": "kind-arena-day9",
+  "kubectl": "/usr/local/bin/kubectl",
+  "live": true,
+  "make_dirs": [],
+  "min_running_containers": 21,
+  "namespace": "arena-ep-5e0000675e5e5e5e5e5e",
+  "operator_go": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/gate-a/config/OPERATOR-GO.json",
+  "preflight": {
+    "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+    "disk_free_floor_gib": 50,
+    "file_sha256": {
+      "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/gate-a/config/QUAL-DRIVER.json": "0008980e1fc4fa9474bedd56d286c95f8c94f9ae962492b2761f2de77b6aa89f",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-ctl": "245ff0824004025e04af70e1b9a9dbc204b69e6719886ff0e420a99751eec543",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/arena-gate": "1d422fd8372cce9f20cdeaeb2f35ef30a39ed44075297f94f4eb5f1d0978b9c6",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/d8lv2-gatea": "7230b2727fe7e292caf97ee85a048870c3655c54a9896f5f1dd9f3badb215e37",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/out-a/bin/d8lv3-tool": "31d2c700e5a66878de7f752a4b8584639872fb6c8c480ebbd0a20d1cbaa32c6d",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/c4-commander/guard_v4_def010.py": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/def010/qual_driver_v6_def010.py": "0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9",
+      "$HOME/day9-ops/nine-family-v1/build/970428482ea6/src/day8eng/regress/cp-prep/tools/runner.py": "deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef"
+    },
+    "image_on_nodes": [
+      "arena-day9-control-plane",
+      "arena-day9-worker",
+      "arena-day9-worker2"
+    ],
+    "no_other_arena_processes": false,
+    "nodes": 3
+  },
+  "prometheus_portforward": {
+    "namespace": "arena-observability",
+    "ports": "19092:9090",
+    "service": "svc/arena-prometheus"
+  },
+  "prometheus_url": "http://127.0.0.1:19092",
+  "runtime_containers": [
+    "arena-node",
+    "arena-traffic",
+    "arena-trace-sink"
+  ],
+  "state_dir": "$HOME/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p14/episodes/P000002/gate-a/state",
+  "step": "D9-P000002-GATE-A",
+  "system_namespaces": [
+    "default",
+    "kube-system",
+    "kube-public",
+    "kube-node-lease",
+    "arena-observability",
+    "local-path-storage"
+  ],
+  "thresholds": {
+    "abort_wait_s": 600,
+    "cleanup_wait_s": 600,
+    "cumulative_http_requests_max": 120000,
+    "disk_floor_gib": 12,
+    "downstream_retry_rps_max": 30,
+    "ingress_rps_max": 3,
+    "internal_http_rps_max": 300,
+    "mem_available_floor_gib": 4,
+    "queue_depth_max": 500,
+    "startup_timeout_s": 900,
+    "teardown_timeout_s": 600,
+    "trace_max_spans": 400000,
+    "trace_retained_fraction_max": 0.8,
+    "wall_clock_s": 4196
+  }
+}

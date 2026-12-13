@@ -1,0 +1,89 @@
+{
+  "generator": "tools/day9/a5/derive_guard_fixtures.py",
+  "guard": "day8eng/c4-commander/guard_v5_def010.py",
+  "guard_sha256": "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69",
+  "label": "DERIVED (guard v5 own code, stubbed observations; NOT live)",
+  "scenarios": {
+    "breach_image_identity": {
+      "breaches": [
+        "image_identity"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "breach_ingress_unobservable": {
+      "breaches": [
+        "ingress_rps"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "breach_internal_rps": {
+      "breaches": [
+        "internal_http_rps"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "breach_queue_depth": {
+      "breaches": [
+        "queue_depth"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "breach_retry_rps": {
+      "breaches": [
+        "retry_rps"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "breach_trace_capacity": {
+      "breaches": [
+        "trace_capacity"
+      ],
+      "cleanup_verified": true,
+      "outcome": "ABORTED",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "exited_cleanup_unverified": {
+      "breaches": [],
+      "cleanup_verified": false,
+      "outcome": "EXPERIMENT_EXITED",
+      "stubbed_signals": []
+    },
+    "guard_error": {
+      "breaches": [],
+      "cleanup_verified": true,
+      "outcome": "GUARD_ERROR_ABORT",
+      "stubbed_signals": [
+        15
+      ]
+    },
+    "pass_exited": {
+      "breaches": [],
+      "cleanup_verified": true,
+      "outcome": "EXPERIMENT_EXITED",
+      "stubbed_signals": []
+    }
+  },
+  "schema": "day9.a5.guard-fixture-derivation.v1"
+}

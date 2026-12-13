@@ -1,0 +1,255 @@
+{
+ "adopted": false,
+ "adoption": {
+  "not_authorized_now": [
+   "adoption",
+   "installation",
+   "any live F01 case",
+   "any grant or seed claim"
+  ],
+  "required": [
+   "independent scientific review of theta, D*, async_mode and the retrospective (SCOPE-DISCREPANCIES D-8)",
+   "an operator decision naming this draft by sha256",
+   "written once, 0444, status ADOPTED, as approved/factory/PV-F01V-1.json with the installed tool bytes"
+  ]
+ },
+ "authorization": {
+  "operator_message": {
+   "path": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/go-inputs/OPERATOR-MESSAGE-COMMAND-CENTER-CAND-AF-1-OFFLINE.verbatim.md",
+   "sha256": "2dc8e68d2ae923c02366dfc976c5c03fb9180b96e102c2388b6f13ab039053cb"
+  },
+  "scope": "CAND-AF-1 item 5 (prospective low-load F01 target observability screening): offline implementation and tests only",
+  "scope_discrepancies": {
+   "item": "D-8",
+   "path": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/AUTONOMY-V1/SCOPE-DISCREPANCIES.md",
+   "sha256": "ea44acf5d73cb2559731e416015b5ca0014e80b55f4d5f3b7fdb3f732b89eb4e"
+  }
+ },
+ "binding": {
+  "plan": "factory_plan.py Builder.evaluate: P9_f01_visibility for every F01 candidate that passes P1 (refuse-and-skip, like P8); in-row in the selection ledger (criteria + f01_visibility)",
+  "sign": "factory_plan.py sign: the selected F01 evaluation must carry P9 PASS under the adopted rule; P9 re-run on the exact bytes before writing and on the signed 0444 bytes before CAMPAIGN.json or any seed claim; CAMPAIGN.json f01_visibility",
+  "supervisor": "arena_factory.validate (also every pre_case_gates): f01v_violations refuses an F01 case that may start without its signed PASS on its exact config bytes or with changed tool / record bytes"
+ },
+ "decision_rule_text": "For an F01 (F-POD-CRASH) candidate, take its one CONTROLLED_FAULT slot as the release's pinned lr-plan derives it from the exact candidate config bytes. Generate the exact arrival.go schedule of target_milli_rps over [0, 7200 s] (a bursty plan is refused) and send every arrival through the single front door: per-service round-robin cursors, every sync call once, the cache-origin call only on a cache miss (seeds 1000-1003), every async publish delivered at once to its queue consumer, whose endpoint's sync calls run with the same cache-origin skip and no routing (Server.Continue). The touch instants are the arrivals that make at least one OBSERVABLE call to the crashed target: a synchronous c<N>-slot call of an in-world caller, the only calls the arena-gate effect observer binds (config/slots.go:50-69, cmd/arena-gate/run.go:424-441, fault/live/episode_binding.go:104-118 and :345-379). A round-robin routing (r<N>) call to the target never counts, and a target with no c-slot sync caller is REFUSED. For each measured outage D in the outage set, P_obs(D) is the exact share of crash instants phi uniform on [600 s, 7200 s - D] with a touch instant in (phi, phi + D], averaged over the four seeds; P_obs is the minimum of P_obs(D - 0.5 s) over the outage set (draft 3); the draft-2 mean is reported beside it and never decides. The rule is void if any sealed 32-vCPU F01 E2 outage is below 1.30 s. PASS iff P_obs >= theta = 0.95; otherwise REFUSE. Every missing or malformed input, binary pin mismatch, lr-plan error, schedule without exactly one F-POD-CRASH slot, replica count other than 1, call cycle, unpinned or wrong rule sha256 and model exception is REFUSE. A non-F01 family is NOT_APPLICABLE (never a PASS for F01). The sync-only lower bound (async messages ignored) is reported beside P_obs and never decides.",
+ "nature": "A refuse-only PLANNER criterion (factory_plan.py P9_f01_visibility at plan time and twice at sign time; arena_factory.validate re-checks the signed PASS before an F01 case starts). It is NOT a Q01 / DQ threshold: it changes no runtime, gate, guard, Q01, DQ, acceptance or halt rule and no historical record, and it can only refuse more F01 candidates.",
+ "notice": "UNSIGNED DRAFT, NOT ADOPTED. Pre-registered parameters for the scientific reviewer (SCOPE-DISCREPANCIES D-8). It binds nothing until it is reviewed and written once (0444, status ADOPTED) as approved/factory/PV-F01V-1.json under a separate operator decision; until then the patched planner refuses every F01 candidate (P9: rule record not adopted).",
+ "outage_set": {
+  "complete": "Every F-POD-CRASH journal under ~/day9-live-roots/LOCAL-RESEARCH-V1 (5: p09, p29, p43, p61, p13); copies under test caches (day9-c14-cache, testdata) are copies of the p29 journal or Day 8 fixtures and are not measurements. lr-d2-p18 and lr-d2-p20 never ran.",
+  "definition": "D* = every measured F01 E2 outage in the historical evidence: the sealed journal F-POD-CRASH.json of each executed F01 controlled-fault slot (P000002), outage = removed_at - applied_at (pod deletion -> replacement Ready, kube.go :163-228 and :378-414), exact to the nanosecond. removed_at carries whole seconds only (the Ready transition), so each D is a lower bound of the real Ready instant; a shorter D can only lower P_obs (conservative). F01 inject, target and cleanup code is byte-identical in C12 and C13, so the C12 lr-case-p29 outage is a valid measurement.",
+  "measurements": [
+   {
+    "applied_at": "2026-10-13T16:31:52.198292156Z",
+    "campaign": "FACTORY-C13-V1",
+    "case": "lr-d2-p09",
+    "effect": {
+     "criterion": "OBSERVED",
+     "dataset": {
+      "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p09/episodes/P000002/run/dataset/ep-5e0000485e5e5e5e5e5e.json",
+      "sha256": "7b3d65da1bdb61f2186008269bb633a9f17447caa45650f4b9cf2327211bdbf0"
+     },
+     "stop_reason": "EFFECT_ESTABLISHED"
+    },
+    "episode_id": "ep-5e0000485e5e5e5e5e5e",
+    "journal": {
+     "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p09/episodes/P000002/run/journal/ep-5e0000485e5e5e5e5e5e/F-POD-CRASH.json",
+     "sha256": "31f6dd550cc1279b2b69c1595437794f5f07796c6f1f2e8d9f15775c2622573b"
+    },
+    "journal_recovery": "RECOVERY_NOT_OBSERVED",
+    "journal_state": "RECOVERY_VERIFIED",
+    "outage_ns": 1801707844,
+    "outage_s": 1.801707844,
+    "release": "C13",
+    "removed_at": "2026-10-13T16:31:54Z",
+    "slot": "P000002 (E2, CONTROLLED_FAULT)"
+   },
+   {
+    "applied_at": "2026-10-12T17:51:31.940479995Z",
+    "campaign": "GO-3 lr-case-p29 (approved/configs)",
+    "case": "lr-case-p29",
+    "effect": {
+     "criterion": "OBSERVED",
+     "dataset": {
+      "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p29/episodes/P000002/run/dataset/ep-5e0001535e5e5e5e5e5e.json",
+      "sha256": "a1787895854487d6273fa24c0f70d56c59d9bb9b496573199dd7c3cc951717f0"
+     },
+     "stop_reason": "EFFECT_ESTABLISHED"
+    },
+    "episode_id": "ep-5e0001535e5e5e5e5e5e",
+    "journal": {
+     "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p29/episodes/P000002/run/journal/ep-5e0001535e5e5e5e5e5e/F-POD-CRASH.json",
+     "sha256": "6d19988c80b2a17df5ae425b59a2e82cf04b3344fb0dc89af895cbc3b5f90cce"
+    },
+    "journal_recovery": "RECOVERY_NOT_OBSERVED",
+    "journal_state": "RECOVERY_VERIFIED",
+    "outage_ns": 2059520005,
+    "outage_s": 2.059520005,
+    "release": "C12",
+    "removed_at": "2026-10-12T17:51:34Z",
+    "slot": "P000002 (E2, CONTROLLED_FAULT)"
+   },
+   {
+    "applied_at": "2026-10-17T18:57:24.570298035Z",
+    "campaign": "FACTORY-PV1-G3-PROD-1-C13",
+    "case": "lr-d2-p43",
+    "effect": {
+     "criterion": "OBSERVED",
+     "dataset": {
+      "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p43/episodes/P000002/run/dataset/ep-5e0001135e5e5e5e5e5e.json",
+      "sha256": "f02ae6afdc0e22474224e8c366a409538c0fe3934592bfc080dc25e468771da4"
+     },
+     "stop_reason": "EFFECT_ESTABLISHED"
+    },
+    "episode_id": "ep-5e0001135e5e5e5e5e5e",
+    "journal": {
+     "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p43/episodes/P000002/run/journal/ep-5e0001135e5e5e5e5e5e/F-POD-CRASH.json",
+     "sha256": "292d2a2cff5be159e0e25350d98ded2649ba47711f54d60399c61b7160257edd"
+    },
+    "journal_recovery": "RECOVERY_NOT_OBSERVED",
+    "journal_state": "RECOVERY_VERIFIED",
+    "outage_ns": 2429701965,
+    "outage_s": 2.429701965,
+    "release": "C13",
+    "removed_at": "2026-10-17T18:57:27Z",
+    "slot": "P000002 (E2, CONTROLLED_FAULT)"
+   },
+   {
+    "applied_at": "2026-10-17T20:02:47.527337366Z",
+    "campaign": "FACTORY-PV1-G3-PROD-1-C13",
+    "case": "lr-d2-p61",
+    "effect": {
+     "criterion": "NOT_OBSERVED",
+     "dataset": {
+      "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p61/episodes/P000002/run/dataset/ep-5e0000a65e5e5e5e5e5e.json",
+      "sha256": "fb58cb2330fd8b770603c549d2b7b1b186e5949cd5afe60719f5902d17fe1da0"
+     },
+     "stop_reason": "TARGET_CLEARED"
+    },
+    "episode_id": "ep-5e0000a65e5e5e5e5e5e",
+    "journal": {
+     "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p61/episodes/P000002/run/journal/ep-5e0000a65e5e5e5e5e5e/F-POD-CRASH.json",
+     "sha256": "031dc99152a051c9a6c43ed5b3ab7e50e502f6acf4f063115930b150ae13aae0"
+    },
+    "journal_recovery": "RECOVERED",
+    "journal_state": "RECOVERY_VERIFIED",
+    "outage_ns": 2472662634,
+    "outage_s": 2.472662634,
+    "release": "C13",
+    "removed_at": "2026-10-17T20:02:50Z",
+    "slot": "P000002 (E2, CONTROLLED_FAULT)"
+   },
+   {
+    "applied_at": "2026-10-15T00:07:54.990747266Z",
+    "campaign": "FACTORY-PV1-PROD-1-C13",
+    "case": "lr-d2-p13",
+    "effect": {
+     "criterion": "OBSERVED",
+     "dataset": {
+      "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p13/episodes/P000002/run/dataset/ep-5e00012e5e5e5e5e5e5e.json",
+      "sha256": "694c0a4bf4b3ab470af53ca9e99bdb8393fc9e155751150b02757b0c95f72b2a"
+     },
+     "stop_reason": "EFFECT_ESTABLISHED"
+    },
+    "episode_id": "ep-5e00012e5e5e5e5e5e5e",
+    "journal": {
+     "path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d2-p13/episodes/P000002/run/journal/ep-5e00012e5e5e5e5e5e5e/F-POD-CRASH.json",
+     "sha256": "1460a3a6d54a95b70e7180ef1ef5c1f47ef20a42deef233149a2b6acc63c3ce9"
+    },
+    "journal_recovery": "RECOVERED",
+    "journal_state": "RECOVERY_VERIFIED",
+    "outage_ns": 3009252734,
+    "outage_s": 3.009252734,
+    "release": "C13",
+    "removed_at": "2026-10-15T00:07:58Z",
+    "slot": "P000002 (E2, CONTROLLED_FAULT)"
+   }
+  ]
+ },
+ "parameters_for_review": {
+  "aggregate": "min of P_obs(D + outage_shift_s) over the outages (worst case); the mean over the unshifted outages is reported, never decides",
+  "async_mode": "deliver: lr-case-p29 (target reachable only through a Kafka consumer) was OBSERVED with 14 failed calls, which the sync-only bound (P 0) contradicts; the sync-only bound is reported and never decides.",
+  "calibration_choice_for_review": "Resolved by the independent calibration review (REPORTS-X32-CROSS-WORLD/REVIEW-PV-F01V-1-DRAFT2-CALIBRATION-X32.md 4237adee, ACCEPTED VARIANT): draft 3 decides on the MIN over D* of P_obs(D - 0.5 s) at theta 0.95 (rule aggregate / outage_shift_s). The draft-2 mean over the unshifted D* (p09 0.967) and the mean over the shifted D* are reported under informational_never_decides and never decide; under draft 3 every historical F01 case REFUSES (p09 0.618).",
+  "sensitivity": "NOTES.md (theta, D*, async mode, horizon) and RETRO.json (every historical F01 case)",
+  "theta": "Refuse unless the predicted observation probability is >= 0.95 (an F01 E2 then fails NOT_OBSERVED -> INVALID -> H27 HALT with probability <= 0.05 from this cause, the same refuse bound PV11-RSP-1 uses for zero Redis progress)."
+ },
+ "revision": {
+  "change": "X32 independent calibration review (REPORTS-X32-CROSS-WORLD/REVIEW-PV-F01V-1-DRAFT2-CALIBRATION-X32.md 4237adee (sha256 4237adeea81958357e0aab8a58521eae6833df17358394132961ef3f1299a41b), VERDICT BLOCKER on draft 2, ACCEPTED VARIANT): the aggregate becomes the MIN over the outage set of P_obs(D - 0.5 s) (D* was measured on the 16-vCPU host; faster replacement on 32 vCPU can only shorten outages; 1.30 s sits at the readiness-probe floor); the draft-2 mean is reported, never decides; a validity condition voids the rule if a sealed 32-vCPU F01 E2 outage < 1.30 s. Everything else of draft 2 is unchanged. Historical yield: all 7 historical F01 cases REFUSE (p09 0.618, p13 0.195, p18 0.480, p20 0.814, p29 0.868, p43 0.854, p61 0.177).",
+  "draft": 3,
+  "review": {
+   "note": "X32 science review MINOR-14: pinned to the bytes of the review file in LR (the earlier pin named a copy that still carried harness text, since stripped)",
+   "path": "REPORTS-X32-CROSS-WORLD/REVIEW-PV-F01V-1-DRAFT2-CALIBRATION-X32.md",
+   "sha256": "4237adeea81958357e0aab8a58521eae6833df17358394132961ef3f1299a41b"
+  },
+  "superseded_draft_2": {
+   "rule_sha256": "9ae3734b743aa846fc7834631814725786cc595938a5792a20ae36df9a1bc144",
+   "tool_sha256": "96befb0978e8642c3a364d10a2b16974e85c30dd1c218be1f611f582d3f40d25"
+  },
+  "tool_commit_of_draft_1": "a80b965 (rule 9cf5f01f, tool a5ae8cd1)"
+ },
+ "rule": {
+  "actuator": "F-POD-CRASH",
+  "aggregate": "min of P_obs(D + outage_shift_s) over the outages (worst case); the mean over the unshifted outages is reported, never decides",
+  "async_mode": "deliver",
+  "cache_seeds": [
+   1000,
+   1001,
+   1002,
+   1003
+  ],
+  "consumer_continuation": "datastore, then the endpoint calls with the cache-origin skip on a hit; no routing (Server.Continue)",
+  "crash_instant": "uniform over [warm_s, horizon_s - D]",
+  "decision": "PASS iff P_obs >= theta; otherwise REFUSE; every input, pin or model error REFUSE; a non-F01 family NOT_APPLICABLE",
+  "family": "F01",
+  "horizon_s": 7200,
+  "max_call_depth": 64,
+  "min_target_calls_in_outage": 1,
+  "nature": "refuse-only planner and signer criterion P9_f01_visibility; not a Q01 / DQ threshold",
+  "observable_touch": "a synchronous c<N>-slot call of an in-world caller (HTTP endpoint or consumer continuation); a routing r<N> call to the target never counts; a target with no c-slot sync caller is REFUSED",
+  "outage_shift_s": -0.5,
+  "outages": [
+   {
+    "case": "lr-d2-p09",
+    "outage_s": 1.801707844
+   },
+   {
+    "case": "lr-case-p29",
+    "outage_s": 2.059520005
+   },
+   {
+    "case": "lr-d2-p43",
+    "outage_s": 2.429701965
+   },
+   {
+    "case": "lr-d2-p61",
+    "outage_s": 2.472662634
+   },
+   {
+    "case": "lr-d2-p13",
+    "outage_s": 3.009252734
+   }
+  ],
+  "rule_id": "PV-F01V-1",
+  "theta": 0.95,
+  "validity": "void if any sealed 32-vCPU F01 E2 journal shows removed_at - applied_at < 1.30 s: no F01 case is then planned or signed until a superseding PV-F01V-2 whose outage set holds only 32-vCPU outages is reviewed and adopted",
+  "warm_s": 600
+ },
+ "rule_id": "PV-F01V-1",
+ "rule_sha256": "3be76e93b69863602875bd5e55641eeb6244a5f1180aa75c7f863743369afa61",
+ "rule_sha256_derivation": "sha256 of json.dumps(rule, sort_keys=True, separators=(\",\", \":\"), ensure_ascii=True)",
+ "schema": "day9.factory.f01-visibility-rule.v1",
+ "status": "UNSIGNED_DRAFT",
+ "tool": {
+  "name": "lr_f01_visibility.py",
+  "path": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/tools/lr_f01_visibility.py",
+  "schema": "lr-f01-visibility.v1",
+  "sha256": "9f1df158b2e321b7f98a1e2eefb034d5657d17d745abc370c7258e4ad9213990",
+  "staged_path": "ops/factory/records/lr_f01_visibility.py"
+ },
+ "validity_check": {
+  "condition": "rule.validity (unchanged text; rule_sha256 3be76e93)",
+  "fail_closed": "an outage < 1.30 s, an unreadable roots directory, cohort or journal voids the rule: every F01 candidate is REFUSED until a superseding PV-F01V-2 whose outage set holds only 32-vCPU outages is reviewed and adopted",
+  "implementation": "lr_f01_visibility.validity_problems: on every P9 screen (factory_plan plan, and sign before and after writing), every sealed E2 F-POD-CRASH journal (<root>/episodes/P<n>/run/journal/*/F-POD-CRASH.json) of a root whose sealed plan context runtime_cohort_id is not kind-arena-day9-16vcpu (the cohort D* was measured on) must show removed_at - applied_at >= 1.30 s",
+  "mode": "MECHANICAL",
+  "source": "X32 engineering review F-6 / science review MINOR-17",
+  "when": "after every F01 E2 on a non-16-vCPU cohort (its sealed journal is read by the next screen) and before the next F01 plan or sign"
+ }
+}

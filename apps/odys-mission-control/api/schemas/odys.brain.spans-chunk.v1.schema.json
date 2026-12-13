@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.brain.spans-chunk.v1",
+  "title": "Brain span chunk",
+  "description": "brain/episodes/<ep>/spans-NNNNN.json (start, trace, span order) and traces-NNNNN.json (trace, start, span order): up to 5000 spans.",
+  "x-odys-contract": "odys.brain.spans-chunk.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "spans"
+  ],
+  "properties": {
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "trace_id",
+          "span_id",
+          "service",
+          "name",
+          "kind",
+          "start_s",
+          "end_s",
+          "status"
+        ]
+      },
+      "maxItems": 5000
+    }
+  }
+}

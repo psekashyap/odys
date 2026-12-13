@@ -1,0 +1,129 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-RABBIT-CONSUMER-SLOWDOWN",
+  "result": "QUALIFIED",
+  "provider_kind": "rabbitmq",
+  "operation": "rabbitmq.consumer_slowdown",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "0d9c2708ce1a61b15bdbcd51d71e4ea702bacaa9360241c19f1cde54318c5fea",
+  "target_ref": "target/g4-gatea",
+  "qualification_episode_id": "gatea-20c718a0fdc6a15b3115065b613f0e7a8b4aa71fa0034344b4554b2b27bc418b",
+  "params": [
+    {
+      "name": "delay_ms",
+      "value": 3000
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-RABBIT-CONSUMER-SLOWDOWN",
+        "idempotency_key": "gatea-20c718a0fdc6a15b3115065b613f0e7a8b4aa71fa0034344b4554b2b27bc418b/F-RABBIT-CONSUMER-SLOWDOWN",
+        "observed_at": "2026-10-13T07:45:48.826492166Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-RABBIT-CONSUMER-SLOWDOWN",
+        "idempotency_key": "gatea-20c718a0fdc6a15b3115065b613f0e7a8b4aa71fa0034344b4554b2b27bc418b/F-RABBIT-CONSUMER-SLOWDOWN",
+        "observed_at": "2026-10-13T07:46:19.103088883Z",
+        "window_start": "2026-10-13T07:45:48.826495321Z",
+        "window_end": "2026-10-13T07:46:18.864516162Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 8,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "consumer_delayed_messages",
+            "value": 8,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-RABBIT-CONSUMER-SLOWDOWN",
+        "idempotency_key": "gatea-20c718a0fdc6a15b3115065b613f0e7a8b4aa71fa0034344b4554b2b27bc418b/F-RABBIT-CONSUMER-SLOWDOWN",
+        "observed_at": "2026-10-13T07:46:49.997167523Z",
+        "window_start": "2026-10-13T07:46:19.320408346Z",
+        "window_end": "2026-10-13T07:46:49.61369519Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 8,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "consumer_delayed_messages",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "7fa79e2b9df5e00f6cd64adeb6ce0aa98c83982d9938f5ea839f649dba1ef5cf",
+      "go_version": "go1.22.12",
+      "vcs_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-13T07:46:50.082731724Z"
+}

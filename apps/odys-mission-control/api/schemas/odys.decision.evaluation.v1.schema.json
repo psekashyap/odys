@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.decision.evaluation.v1",
+  "title": "Decision scoring",
+  "description": "Evaluator-only scoring of a frozen Brain output against sealed truth (commit-then-reveal). Never flows to the Brain plane.",
+  "x-odys-contract": "odys.decision.evaluation.v1",
+  "x-odys-plane": "evaluator",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "subject_sha256",
+    "truth_seal",
+    "verdict",
+    "measures",
+    "evaluator_tool_sha256"
+  ],
+  "properties": {
+    "subject_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "truth_seal": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "verdict": {
+      "type": "string"
+    },
+    "measures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "evaluator_tool_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

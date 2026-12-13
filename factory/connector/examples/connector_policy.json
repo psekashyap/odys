@@ -1,0 +1,144 @@
+{
+ "actions": {
+  "escalate": {
+   "blast_radius": {
+    "max_pods": 0
+   },
+   "cooldown_s": 0,
+   "required_evidence": [],
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 10,
+    "refill_interval_s": 60,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "load_shed": {
+   "blast_radius": {
+    "max_pods": 0
+   },
+   "bounds": {
+    "annotation_key": "odys.io/load-shed-pct",
+    "max_duration_s": 600,
+    "max_level_pct": 50
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned"
+   ],
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "restart": {
+   "blast_radius": {
+    "max_pods": 3
+   },
+   "cooldown_s": 600,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress"
+   ],
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 2,
+    "refill_interval_s": 900,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "rollback": {
+   "blast_radius": {
+    "max_pods": 3
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress"
+   ],
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "scale": {
+   "blast_radius": {
+    "max_pods": 2
+   },
+   "bounds": {
+    "max_replicas": 5,
+    "max_step": 2,
+    "min_replicas": 1
+   },
+   "cooldown_s": 600,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress",
+    "capacity_headroom"
+   ],
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 2,
+    "refill_interval_s": 900,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "terminate_db_connections": {
+   "blast_radius": {
+    "max_pods": 1
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned"
+   ],
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  }
+ },
+ "global": {
+  "blast_radius": {
+   "max_pods": 6,
+   "max_services": 3,
+   "window_s": 3600
+  },
+  "clock_skew_s": 60,
+  "cooldown_s": 120,
+  "decision_ttl_s": 600,
+  "dedup_window_s": 1800,
+  "executor_timeout_s": 60,
+  "max_actions_per_episode": 1,
+  "min_effect_observed_s": 90,
+  "token_bucket": {
+   "capacity": 6,
+   "refill_interval_s": 600,
+   "refill_tokens": 1
+  }
+ },
+ "high_actions": [
+  "load_shed",
+  "rollback",
+  "terminate_db_connections"
+ ],
+ "mode": "auto",
+ "schema": "odys.remediation-policy.v1",
+ "sha256": "84499f234f30a94b5fdade9ecafa856754609370fadce9cc50fe9c6e555dd8f7"
+}

@@ -1,0 +1,92 @@
+{
+  "schema": "day8-live02.qualification-driver.v1",
+  "steps": [
+    {
+      "name": "PROVIDER_OPT_IN",
+      "at": "2026-10-13T21:20:17.820086+00:00",
+      "required": false,
+      "operator_present": false
+    },
+    {
+      "name": "PREDEPLOY_CONFIG_VALIDATION",
+      "at": "2026-10-13T21:20:17.856895+00:00",
+      "attempt_id": "gatea-1847c7ee5e8e3570b809301fd5624252d0906abf64264a41700c9017827abe29",
+      "config_sha256": "d45e9761e4114643582ed31d9fdb4a7af26990b58333ebc77bb41b54936c98cc",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "WORLD_ARTIFACT_ROOT_READY",
+      "at": "2026-10-13T21:20:17.857667+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D85-G2-attempt-1/qual/world-artifacts",
+      "mode": "0o700"
+    },
+    {
+      "name": "WORLD_DEPLOY_RETURNED",
+      "at": "2026-10-13T21:23:08.798026+00:00",
+      "exit": 0,
+      "seconds": 170.9
+    },
+    {
+      "name": "WORLD_READY",
+      "at": "2026-10-13T21:23:08.987348+00:00",
+      "deployments": 41,
+      "not_ready": []
+    },
+    {
+      "name": "WORLD_IDENTITY",
+      "at": "2026-10-13T21:23:08.989890+00:00",
+      "world_bundle_sha256": "21c96f918e79335b7b6809669f4226c8a137da165e95ac3dc8f9a97313cd26ea",
+      "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "namespace": "arena-d8c2-37546ba49464",
+      "image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+    },
+    {
+      "name": "PROBE_READY",
+      "at": "2026-10-13T21:23:09.195454+00:00",
+      "mode": "pod",
+      "probe_url": "http://127.0.0.1:46513/work",
+      "pod": "svc-023-955c9c5fc-h9557"
+    },
+    {
+      "name": "LIVE_CONFIG_VALIDATION",
+      "at": "2026-10-13T21:23:09.323984+00:00",
+      "attempt_id": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1",
+      "config_sha256": "63b17bf243fa615e2c08ba82385ae06b474efe9401133331905952045f6c58e0",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "QUALIFY_TARGETS",
+      "at": "2026-10-13T21:23:09.324992+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D85-G2-attempt-1/qual/live-qualify-targets.json",
+      "sha256": "63b17bf243fa615e2c08ba82385ae06b474efe9401133331905952045f6c58e0",
+      "pod": "svc-023-955c9c5fc-h9557",
+      "namespace_uid": "61229d3e-4845-4672-a883-153960ac0b7d",
+      "attempt_id": "gatea-52c17bc6bbdf881896409036c055b250834ef1ee2fdf923f4689e7a5524646e1"
+    },
+    {
+      "name": "QUALIFY_RETURNED",
+      "at": "2026-10-13T21:24:11.441860+00:00",
+      "exit": 0
+    },
+    {
+      "name": "RECEIPT",
+      "at": "2026-10-13T21:24:11.443011+00:00",
+      "sha256": "143a8453c98e20c3754c748e65fffba6a43e5c36b38d95a01b2dadc5de4444f4",
+      "result": "QUALIFIED",
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false,
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    },
+    {
+      "name": "WORLD_DESTROY_RETURNED",
+      "at": "2026-10-13T21:24:40.806342+00:00",
+      "exit": 0
+    },
+    {
+      "name": "DONE",
+      "at": "2026-10-13T21:24:40.806901+00:00",
+      "exit": 0
+    }
+  ]
+}

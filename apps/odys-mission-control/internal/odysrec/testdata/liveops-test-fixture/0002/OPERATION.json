@@ -1,0 +1,68 @@
+{
+ "attribution": {
+  "brain_credited_for_recovery": false,
+  "recovery_followed_action": false,
+  "status": "NOT_APPLICABLE_NOT_EXECUTED"
+ },
+ "content_sha256": "c4dc9f55349ee245b7519cf27571ea080d0e62ed5065c5db97e00387c448be69",
+ "data_state": "LIVE",
+ "decision": {
+  "action": {
+   "kind": "restart",
+   "target": "deployment/payments"
+  },
+  "decision_id": "dec-live-0002",
+  "decision_sha256": "ebdca9e0adee21475004fc2a18cafed84845a9024262f4409be11584484d8fd6",
+  "incident_id": "inc-live-2"
+ },
+ "execution": {
+  "connector_rule_codes": [
+   "ACTION_ALLOWED"
+  ],
+  "executed": false,
+  "execution_receipt_sha256": null,
+  "final_outcome": "NOT_EXECUTED",
+  "problems": [],
+  "reconciled": false,
+  "state": "ANSWERED",
+  "status": "REJECTED"
+ },
+ "governance": {
+  "approval_supplied": false,
+  "authorized_by": "test-fixture-operator",
+  "cluster_context": "kind-test-fixture",
+  "effective_mode": "AUTO_RECOVER",
+  "evaluated_at": "2026-11-14T10:12:00Z",
+  "ledger": {
+   "seq": 4,
+   "sha256": "8bd9866d09043e8bef7b4ebaa5b450c891497eab4655c1d980dad476c051be65"
+  },
+  "live_authority_sha256": "016e459fc77ad04d29f78a26a55c67122456f2dd21eaf57fc9cc2c732627b421",
+  "namespace": "shop",
+  "result": "ALLOWED",
+  "verdict_sha256": "b06faa2dc5d78963c3d4c856b1e02bc20ad375690c9e7181567d8a1bd0678070"
+ },
+ "observation": {
+  "episode_ref": "shop",
+  "evidence_cutoff": "2026-11-14T10:11:55Z",
+  "file": "live-0002.brainview.json",
+  "sha256": "f2a29bee0d88f955231c7d7159eb807eb5532560ec46922edacc4b440bd1e78c",
+  "trace_sha256": "27028eaec687b7a2e898614f5d424c75daea4b1ccc8e97e0213a5ec36819aae8",
+  "window": {
+   "end": "2026-11-14T10:11:55Z",
+   "start": "2026-11-14T10:01:55Z"
+  }
+ },
+ "operation_ref": "dec-live-0002",
+ "outcome": {
+  "evidence": null,
+  "measurement_sha256": null,
+  "outcome": null,
+  "reasons": [],
+  "recovery_s": null,
+  "state": "NOT_APPLICABLE"
+ },
+ "schema": "odys.live-operation.v1",
+ "seq": 2,
+ "statement": "Operational record of one governed LIVE decision, projected read-only from the governance state: what was observed, decided, authorized, submitted and measured. A recovery measured after an action is not proof that the action caused it. This is not an evaluator truth record, and it authorizes nothing."
+}

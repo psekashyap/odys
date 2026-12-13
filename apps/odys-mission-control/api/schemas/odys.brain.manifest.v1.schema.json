@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.brain.manifest.v1",
+  "title": "Brain partition manifest",
+  "description": "brain/BRAIN-MANIFEST.json: sorted episode ids only; nothing that groups, orders or sizes episodes by case. A FACTORY_V2_EPISODE export (Phase H) adds export_kind and odys: the partition-relative paths of the bundle index, the BrainView and the odysrec-verified records and governance verdicts it binds. A dual-cadence export (SI3 decision 3) also lists the episode's BRAIN_5S projection and names it episode_5s; odys.view_5s is then the BRAIN_5S view when the pack exports both views.",
+  "x-odys-contract": "odys.brain.manifest.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "synthetic",
+    "episodes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.brain.manifest.v1"
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^ep-[0-9a-f]{20}$"
+      }
+    },
+    "export_kind": {
+      "const": "FACTORY_V2_EPISODE"
+    },
+    "odys": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "view",
+        "records",
+        "governance"
+      ],
+      "properties": {
+        "index": {
+          "const": "odys/BRAIN-INDEX.json"
+        },
+        "view": {
+          "type": "string",
+          "pattern": "^odys/ep-[0-9a-f]{20}\\.brainview(-5s)?\\.json$"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^odys/records/[A-Za-z0-9._/-]+\\.json$"
+          }
+        },
+        "governance": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^odys/governance/[A-Za-z0-9._/-]+\\.json$"
+          }
+        },
+        "view_5s": {
+          "type": "string",
+          "pattern": "^odys/ep-[0-9a-f]{20}\\.brainview-5s\\.json$"
+        }
+      }
+    },
+    "episode_5s": {
+      "type": "string",
+      "pattern": "^ep-[0-9a-f]{20}$"
+    }
+  },
+  "dependentRequired": {
+    "export_kind": [
+      "odys"
+    ],
+    "odys": [
+      "export_kind"
+    ],
+    "episode_5s": [
+      "export_kind"
+    ]
+  }
+}

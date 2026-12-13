@@ -1,0 +1,98 @@
+{
+ "archive_complete": true,
+ "cleanup_state": "COMPLETE",
+ "decision": {
+  "disposition": "TRAINABLE",
+  "recovery_class": "RECOVERED"
+ },
+ "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+ "episode_seed": 1901234567,
+ "episode_state": "ARCHIVED",
+ "phases": {
+  "baseline": {
+   "consecutive": 3,
+   "criterion": "STABLE",
+   "end": "2027-01-15T08:03:10Z",
+   "start": "2027-01-15T08:00:10Z"
+  },
+  "episode_end": "2027-01-15T08:13:30Z",
+  "episode_start": "2027-01-15T08:00:00Z",
+  "faults": [
+   {
+    "applied_at": "2027-01-15T08:06:40Z",
+    "cleared_at": "2027-01-15T08:08:40Z",
+    "effect": {
+     "consecutive": 3,
+     "criterion": "OBSERVED",
+     "end": "2027-01-15T08:07:40Z",
+     "start": "2027-01-15T08:06:40Z"
+    },
+    "fault_id": "F-SERVICE-LATENCY",
+    "recovery": {
+     "consecutive": 3,
+     "criterion": "RECOVERY_NOT_OBSERVED",
+     "end": "2027-01-15T08:11:40Z",
+     "start": "2027-01-15T08:09:00Z"
+    },
+    "recovery_anchor": "AFTER_RESTORE_TAIL",
+    "recovery_confirmation": {
+     "after_verdict_at": "2027-01-15T08:11:40Z",
+     "attribution": {
+      "natural_evidence": false,
+      "observations": {
+       "affected_ops": 3,
+       "exercised_ops": 400,
+       "mutation_present": 0
+      },
+      "reason": "attribution read timed out after 2 attempts",
+      "target_replaced": false,
+      "window_end": "2027-01-15T08:09:00Z",
+      "window_start": "2027-01-15T08:08:40Z"
+     },
+     "confirmed": false,
+     "inflight_bound": 387,
+     "natural_evidence": false,
+     "observations": {
+      "affected_ops": 0,
+      "exercised_ops": 1600
+     },
+     "outcome": "NOT_OBSERVED",
+     "pre_removal": {
+      "natural_evidence": false,
+      "observations": {
+       "affected_ops": 2400,
+       "exercised_ops": 2400,
+       "target_reachable": 1
+      },
+      "target_replaced": false,
+      "window_end": "2027-01-15T08:08:40Z",
+      "window_start": "2027-01-15T08:06:40Z"
+     },
+     "tail_affected": 3,
+     "tail_decision": {
+      "alpha": 0.05,
+      "broken_cdf": 0.0,
+      "failure_lower_p": 0.9988739596237807,
+      "inflight_bound": 387,
+      "min_pre_count": 20,
+      "pre_count": 2400,
+      "pre_failures": 2400,
+      "pre_window_ns": 120000000000,
+      "rate_lower_per_s": 19.333262858419765,
+      "tail_exercised": 400,
+      "verdict": "READ_FAILED"
+     },
+     "target_replaced": false,
+     "window_end": "2027-01-15T08:11:40Z",
+     "window_start": "2027-01-15T08:09:00Z"
+    },
+    "recovery_tail_ns": 20000000000
+   }
+  ],
+  "observation": {
+   "end": "2027-01-15T08:13:20Z",
+   "start": "2027-01-15T08:03:10Z"
+  }
+ },
+ "scenario_shape": "E2"
+}

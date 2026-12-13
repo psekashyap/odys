@@ -1,0 +1,121 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "ep-cre-e4v11-stuck-0001",
+  "catalogue_id": "E4/v11",
+  "catalogue_version": 0,
+  "scenario_shape": "E4",
+  "scenario_version": 11,
+  "scenario_digest": "sha256:66ffe97b876879af434b5cf696caf25b0e977e7ce681767167214925eb3fc50e",
+  "episode_seed": 820000002,
+  "window_start": "2026-09-01T12:00:01.96089975Z",
+  "window_end": "2026-09-01T12:12:01.96089975Z",
+  "provenance": {
+    "source_revision": "dd843a6a63bba2dec26fe3a87ca237f022736644-SCRATCH-HARNESS",
+    "source_modified": false,
+    "gate_sha256": "",
+    "go_version": "",
+    "runtime_image": "",
+    "runtime_image_digest": "",
+    "world_seed": 0,
+    "world_profile": "",
+    "generator_sha": "",
+    "cluster_uid": "",
+    "config_sha256": ""
+  },
+  "archive_complete": false,
+  "episode_state": "INVALID",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-09-01T12:00:01.9151165Z",
+    "episode_end": "2026-09-01T12:12:01.96089975Z",
+    "episode_duration_ns": 720045783250,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-09-01T12:00:01.9151165Z",
+      "end": "2026-09-01T12:00:01.91584225Z",
+      "duration_ns": 725750,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-09-01T12:00:01.96089975Z",
+      "end": "2026-09-01T12:12:01.96089975Z",
+      "duration_ns": 720000000000,
+      "stop_reason": "PHASE_TIMEOUT",
+      "criterion": "PHASE_TIMEOUT",
+      "samples": 0,
+      "consecutive": 0
+    },
+    "faults": [
+      {
+        "fault_id": "F-ERROR-RATE",
+        "applied_at": "2026-09-01T12:02:37.13468Z",
+        "cleared_at": "0001-01-01T00:00:00Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:02:37.13468Z",
+          "end": "2026-09-01T12:08:32.96089975Z",
+          "duration_ns": 355826219750,
+          "stop_reason": "PHASE_TIMEOUT",
+          "criterion": "OBSERVED",
+          "samples": 0,
+          "consecutive": 0
+        }
+      },
+      {
+        "fault_id": "F-POD-CRASH",
+        "applied_at": "2026-09-01T12:04:36.17129425Z",
+        "cleared_at": "2026-09-01T12:05:55.16174525Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:04:36.17129425Z",
+          "end": "2026-09-01T12:05:51.49951825Z",
+          "duration_ns": 75328224000,
+          "stop_reason": "EFFECT_ESTABLISHED",
+          "criterion": "OBSERVED",
+          "samples": 2,
+          "consecutive": 2
+        },
+        "recovery": {
+          "phase": "RECOVERY",
+          "start": "2026-09-01T12:05:55.16174525Z",
+          "end": "2026-09-01T12:09:33.03562625Z",
+          "duration_ns": 217873881000,
+          "stop_reason": "PHASE_TIMEOUT",
+          "criterion": "RECOVERY_NOT_OBSERVED",
+          "samples": 0,
+          "consecutive": 0
+        },
+        "recovery_deferral": "DEFERRED_CAUSE_NOT_REMOVED"
+      }
+    ]
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "ARCHIVE_INCOMPLETE",
+      "EPISODE_INVALID",
+      "FACTORY_NOT_QUALIFIED",
+      "RECOVERY_INVALID",
+      "WORKLOAD_NOT_OBSERVED"
+    ]
+  },
+  "diagnostics": []
+}

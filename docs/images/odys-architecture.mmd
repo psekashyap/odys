@@ -1,0 +1,26 @@
+flowchart TB
+  runner["Experiment runner, odys run<br/>the only writer to the cluster"]:::writer
+  world[("Test cluster (kind)<br/>generated services, one injected fault")]:::writer
+  tel["Metrics, logs and traces,<br/>with the answer removed"]:::agent
+  brain["Decision engine<br/>with advisory anomaly models"]:::agent
+  policy{"Risk policy"}:::agent
+  human(["Human approval"]):::human
+  act["Action executor<br/>restart, scale, rollback"]:::writer
+  truth[("Ground truth<br/>fault, target, timing")]:::truth
+  eval["Evaluator<br/>detection, cause, action, recovery"]:::truth
+  ui["Mission Control web UI"]:::ui
+
+  runner --> world --> tel --> brain --> policy
+  policy -- "LOW risk" --> act
+  policy -- "HIGH risk" --> human --> act
+  act -- "fix" --> world
+  runner -- "sealed before the fault" --> truth
+  brain -- "sealed decisions" --> eval
+  truth -- "opened after decisions are sealed" --> eval
+  eval --> ui
+
+  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+  classDef writer fill:#dcfce7,stroke:#15803d,color:#0f172a
+  classDef truth fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+  classDef human fill:#ffedd5,stroke:#c2410c,color:#0f172a
+  classDef ui fill:#f1f5f9,stroke:#475569,color:#0f172a

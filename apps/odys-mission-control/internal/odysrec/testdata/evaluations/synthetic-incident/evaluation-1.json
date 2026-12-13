@@ -1,0 +1,16 @@
+{
+ "evaluator_tool_sha256": "b93a6035ad8ca74bf54b5c2fc7a61b54c4cf4ebd368bffa84ed489d9fa8086bd",
+ "measures": [
+  {
+   "name": "odys_canary_measure_7d1e",
+   "value": 1.0
+  },
+  {
+   "name": "detection_delay_s",
+   "value": 16.0
+  }
+ ],
+ "subject_sha256": "b4dc543837a87c4db7a680bf25ce620cc726f6c3f2fb54387b630b070df59f44",
+ "truth_seal": "sha256:5db144b1602bd4bc089e4904de6c21db99443d927f965dbe662eba4c8c32201c",
+ "verdict": "SYNTHETIC-TEST:ODYS-CANARY-VERDICT-7d1e"
+}

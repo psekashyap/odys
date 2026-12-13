@@ -1,0 +1,185 @@
+{
+ "actuator": "F-PG-LOCK-CONTENTION",
+ "authority_refs": [],
+ "compound_roles_allowed": [
+  "any"
+ ],
+ "content_sha256": "24486becbc66c213599f765bd29c8aef217c0215606404f619de3fff1c04711c",
+ "contract_bounds": {
+  "front_door_rps": {
+   "class": "STATISTICAL_POWER",
+   "detail": "slot op rate must reach n_required operations inside the effect window",
+   "lo": 0.5,
+   "unit": "rps"
+  }
+ },
+ "derivation": {
+  "formula": "eligible = services with a db.postgres datastore slot reachable from the front door",
+  "inputs": [
+   {
+    "schema": "odys.factory.v2.world-profile.v2",
+    "sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+   },
+   {
+    "schema": "odys.factory.v2.metric-catalogue.v1",
+    "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+   }
+  ],
+  "method": "families/f04.py requirements from the I1 world profile"
+ },
+ "family": "F04",
+ "holds": [
+  {
+   "enforced_at": "AUTHORIZATION",
+   "id": "F04-INITIAL-QUALIFICATION",
+   "kind": "authority",
+   "ref": "families.FAMILIES F04 v1 NOT_QUALIFIED (C13 D7)"
+  }
+ ],
+ "measures": [
+  {
+   "definition": "slot op rate over the effect window / slot op rate over the healthy baseline",
+   "direction": "decrease",
+   "id": "F04-M-OPRATE",
+   "metric": "slot_op_rate_ratio",
+   "role": "effect",
+   "window": "effect"
+  },
+  {
+   "definition": "outcome=timeout slot ops per second (55P03 at lock_timeout_ms)",
+   "direction": "increase",
+   "id": "F04-M-TIMEOUT",
+   "metric": "slot_lock_timeout_rate",
+   "params": {
+    "lock_timeout_ms": 500
+   },
+   "role": "effect",
+   "window": "effect"
+  },
+  {
+   "definition": "namespace non-2xx ratio back within the measured healthy band",
+   "direction": "decrease",
+   "id": "F04-M-RECOVERY",
+   "metric": "ns_non2xx_ratio_delta",
+   "role": "recovery",
+   "window": "recovery"
+  }
+ ],
+ "mechanism": {
+  "description": "row locks held on the target postgres slot: slot op rate falls, callers time out at lock_timeout (55P03)",
+  "moves": {
+   "slot_lock_timeout_rate": "increase",
+   "slot_op_rate_ratio": "decrease"
+  },
+  "params": {
+   "lock_timeout_ms": {
+    "at": "2026-11-04T09:00:00Z",
+    "provenance": "DECLARED",
+    "source": "world_overrides lock_timeouts (bounds (250, 1000) ms, overrides.go)",
+    "value": 500
+   }
+  }
+ },
+ "metric_catalogue": {
+  "schema": "odys.factory.v2.metric-catalogue.v1",
+  "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+ },
+ "name": "DB_LOCK_CONTENTION",
+ "observable_signals": [
+  "metrics",
+  "traces"
+ ],
+ "produced_at": "2026-11-04T09:20:00Z",
+ "producer": "ops/factory/v2/families/f04.py",
+ "provider_opt_in": null,
+ "quiescence": {
+  "datastore": true,
+  "queue": false,
+  "rules": null
+ },
+ "refusal": null,
+ "remediation": {
+  "action": "none",
+  "catalogue_entry": null,
+  "class": "none",
+  "execute": false,
+  "reason": "NOT_SUPPORTED"
+ },
+ "requirements_id": "small-sparse-s4711.F04",
+ "requires": {
+  "rbac": [
+   "create pods/exec"
+  ],
+  "technology": [
+   "db.postgres"
+  ],
+  "workload_kinds": [
+   "statefulset",
+   "deployment"
+  ]
+ },
+ "restart_review": false,
+ "safety_screens": [
+  {
+   "class": "SAFETY_CEILING",
+   "description": "lock_timeout_ms inside the world-overrides bounds (250, 1000) ms exclusive",
+   "enforced_at": "PLANNING",
+   "id": "F04-S-LOCKTIMEOUT",
+   "ref": "arena/internal/worldgen/overrides.go MinLockTimeoutMs / MaxLockTimeoutMs"
+  },
+  {
+   "class": "AUTHORIZATION",
+   "description": "F04 needs a genuine initial qualification before any live case",
+   "enforced_at": "LIVE_GATE",
+   "id": "F04-S-INITIAL-QUAL"
+  }
+ ],
+ "schema": "odys.factory.v2.fault-requirements.v1",
+ "signals": [
+  {
+   "direction": "decrease",
+   "metric": "slot_op_rate_ratio",
+   "role": "effect",
+   "series": "slot"
+  },
+  {
+   "direction": "increase",
+   "metric": "slot_lock_timeout_rate",
+   "role": "effect",
+   "series": "slot"
+  },
+  {
+   "direction": "increase",
+   "metric": "slot_lock_wait_fraction",
+   "role": "mechanism",
+   "series": "slot"
+  },
+  {
+   "direction": "decrease",
+   "metric": "ns_non2xx_ratio_delta",
+   "role": "recovery",
+   "series": "namespace"
+  }
+ ],
+ "status": "REQUIREMENTS",
+ "target_eligibility": {
+  "eligible": [
+   {
+    "kind": "postgres",
+    "service": "svc-orders",
+    "slot": "pg-main"
+   }
+  ],
+  "excluded": [
+   {
+    "reason": "no postgres slot",
+    "service": "svc-worker"
+   }
+  ],
+  "rule": "a service with a db.postgres datastore slot on a request path of the front door"
+ },
+ "world_profile": {
+  "schema": "odys.factory.v2.world-profile.v2",
+  "sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+ }
+}

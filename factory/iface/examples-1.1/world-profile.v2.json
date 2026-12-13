@@ -1,0 +1,674 @@
+{
+ "baseline": {
+  "min_duration_s": 300,
+  "min_requests": 500,
+  "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+ },
+ "content_sha256": "c87d917c5aff9e1022f622e58e5e157466a398d83384330c7c4ee52fe40f2b64",
+ "contracts": {
+  "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+  "evidence_schema": "odys.factory.v2.episode.v1",
+  "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+ },
+ "datastores": [
+  {
+   "lock_timeout_ms": 500,
+   "name": "pg-main",
+   "technology": "db.postgres"
+  }
+ ],
+ "dependencies": {
+  "edges": [],
+  "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
+  "source": "declared"
+ },
+ "dependency_graph": {
+  "edges": [
+   {
+    "from": "frontdoor",
+    "kind": "sync_http",
+    "slot": null,
+    "timeout_ms": 1000,
+    "to": "svc-orders"
+   },
+   {
+    "from": "svc-orders",
+    "kind": "datastore",
+    "slot": "pg-main",
+    "to": "pg-main"
+   },
+   {
+    "from": "svc-orders",
+    "kind": "async_queue",
+    "slot": "orders-q",
+    "to": "svc-worker"
+   }
+  ],
+  "source": "declared"
+ },
+ "derived_from_profile": {
+  "profile_id": "small-sparse",
+  "schema": "odys.factory.v2.world-profile.v1",
+  "sha256": "e0bdeb06b2bdfa5843e5fce61a5bd840eda53d305974725d6739bf81d196e9af"
+ },
+ "description": "Day-9 arena worldgen regime small_sparse expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no small_sparse-specific code path.",
+ "durations": {
+  "baseline_s": 300,
+  "fault_s": 240,
+  "observation_s": 240,
+  "recovery_timeout_s": 600
+ },
+ "envelope_evidence": {
+  "derived_by": "ops/factory/v2/tools/derive_envelopes.py",
+  "fault_amplification": {
+   "by_family": {
+    "F01": {
+     "actuators": [
+      "F-POD-CRASH"
+     ],
+     "cpu": {
+      "max": 1.0749,
+      "median": 1.0209,
+      "min": 1.0065,
+      "n": 5,
+      "p95": 1.0687
+     },
+     "memory": {
+      "max": 1.2839,
+      "median": 1.066,
+      "min": 1.0264,
+      "n": 5,
+      "p95": 1.2785
+     },
+     "n": 5,
+     "pods": {
+      "max": 1.0357,
+      "median": 1.0312,
+      "min": 1.0294,
+      "n": 5,
+      "p95": 1.035
+     }
+    },
+    "F02": {
+     "actuators": [
+      "F-SERVICE-LATENCY"
+     ],
+     "cpu": {
+      "max": 1.2118,
+      "median": 1.0535,
+      "min": 0.9834,
+      "n": 5,
+      "p95": 1.1873
+     },
+     "memory": {
+      "max": 1.358,
+      "median": 1.0903,
+      "min": 1.0213,
+      "n": 5,
+      "p95": 1.3194
+     },
+     "n": 5,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 5,
+      "p95": 1.0
+     }
+    },
+    "F03": {
+     "actuators": [
+      "F-ERROR-RATE"
+     ],
+     "cpu": {
+      "max": 1.2433,
+      "median": 1.0417,
+      "min": 0.9955,
+      "n": 7,
+      "p95": 1.2268
+     },
+     "memory": {
+      "max": 1.3629,
+      "median": 1.0587,
+      "min": 1.0506,
+      "n": 7,
+      "p95": 1.3581
+     },
+     "n": 7,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 7,
+      "p95": 1.0
+     }
+    },
+    "F05": {
+     "actuators": [
+      "F-REDIS-LATENCY"
+     ],
+     "cpu": {
+      "max": 1.0139,
+      "median": 1.0127,
+      "min": 1.0115,
+      "n": 2,
+      "p95": 1.0138
+     },
+     "memory": {
+      "max": 1.1737,
+      "median": 1.0978,
+      "min": 1.0218,
+      "n": 2,
+      "p95": 1.1661
+     },
+     "n": 2,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 2,
+      "p95": 1.0
+     }
+    },
+    "F06": {
+     "actuators": [
+      "F-BAD-DEPLOY"
+     ],
+     "cpu": {
+      "max": 1.2564,
+      "median": 1.0235,
+      "min": 0.9784,
+      "n": 16,
+      "p95": 1.1499
+     },
+     "memory": {
+      "max": 1.3455,
+      "median": 1.0574,
+      "min": 1.0216,
+      "n": 16,
+      "p95": 1.3195
+     },
+     "n": 16,
+     "pods": {
+      "max": 1.0417,
+      "median": 1.0318,
+      "min": 1.027,
+      "n": 16,
+      "p95": 1.0417
+     }
+    },
+    "F07": {
+     "actuators": [
+      "F-KAFKA-CONSUMER-SLOWDOWN"
+     ],
+     "cpu": {
+      "max": 1.0341,
+      "median": 1.0116,
+      "min": 0.9689,
+      "n": 8,
+      "p95": 1.0299
+     },
+     "memory": {
+      "max": 1.3941,
+      "median": 1.2622,
+      "min": 1.2208,
+      "n": 8,
+      "p95": 1.3659
+     },
+     "n": 8,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 8,
+      "p95": 1.0
+     }
+    },
+    "F08": {
+     "actuators": [
+      "F-RABBIT-CONSUMER-SLOWDOWN"
+     ],
+     "cpu": {
+      "max": 1.0388,
+      "median": 0.9674,
+      "min": 0.9491,
+      "n": 6,
+      "p95": 1.0369
+     },
+     "memory": {
+      "max": 1.0543,
+      "median": 1.0369,
+      "min": 1.0296,
+      "n": 6,
+      "p95": 1.0531
+     },
+     "n": 6,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 6,
+      "p95": 1.0
+     }
+    },
+    "F09": {
+     "actuators": [
+      "F-MINIO-LATENCY"
+     ],
+     "cpu": {
+      "max": 1.8749,
+      "median": 1.006,
+      "min": 0.7818,
+      "n": 15,
+      "p95": 1.5105
+     },
+     "memory": {
+      "max": 1.4235,
+      "median": 1.0603,
+      "min": 1.0022,
+      "n": 15,
+      "p95": 1.3782
+     },
+     "n": 15,
+     "pods": {
+      "max": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 15,
+      "p95": 1.0
+     }
+    }
+   },
+   "e1_control_drift": {
+    "cpu": {
+     "max": 1.3339,
+     "median": 1.0179,
+     "min": 0.9469,
+     "n": 67,
+     "p95": 1.175
+    },
+    "memory": {
+     "max": 1.3417,
+     "median": 1.0733,
+     "min": 1.0054,
+     "n": 67,
+     "p95": 1.2932
+    },
+    "pods": {
+     "max": 1.0,
+     "median": 1.0,
+     "min": 1.0,
+     "n": 67,
+     "p95": 1.0
+    }
+   },
+   "method": "per E2 episode: namespace peak over [applied_at, sampler end] / peak over [start+20 s, applied_at); p95 across episodes; E1 control (same split at 234 s, no fault) is reported, not subtracted",
+   "min_family_n": 5,
+   "n": 64,
+   "pooled": {
+    "cpu": {
+     "max": 1.8749,
+     "median": 1.0194,
+     "min": 0.7818,
+     "n": 64,
+     "p95": 1.2386
+    },
+    "memory": {
+     "max": 1.4235,
+     "median": 1.0605,
+     "min": 1.0022,
+     "n": 64,
+     "p95": 1.3587
+    },
+    "pods": {
+     "max": 1.0417,
+     "median": 1.0,
+     "min": 1.0,
+     "n": 64,
+     "p95": 1.0357
+    }
+   },
+   "status": "MEASURED_LIVE"
+  },
+  "percentile": "p95",
+  "percentile_method": "linear interpolation between order statistics (numpy linear); pods use the max; rounded up",
+  "requests": {
+   "cpu_cores": {
+    "max": 4.95,
+    "median": 3.45,
+    "min": 2.15,
+    "n": 96,
+    "p95": 4.5125
+   },
+   "memory_bytes": {
+    "max": 10536091648,
+    "median": 6576668672,
+    "min": 4026531840,
+    "n": 96,
+    "p95": 9059696640
+   },
+   "method": "frozen C12 materializer requested totals per world (materialize.go requested cpu_milli/memory_mib/pods, in-namespace traffic/trace-sink/otel included); X32 measure, REPORT.r2.md Q4 (reproduces MEDIUM-SWEEP-V1 judgments 384/384)",
+   "n": 96,
+   "pods": {
+    "max": 39,
+    "median": 30,
+    "min": 21,
+    "n": 96,
+    "p95": 37
+   },
+   "sha256": "5b1b426bd647e2165479efca26ed28e526305cb629877118ac82392b104cdd7f",
+   "source": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
+   "status": "MEASURED_OFFLINE",
+   "unit": "distinct generated worlds (release x seed)"
+  },
+  "requests_live": {
+   "cpu_cores": {
+    "max": 4.6,
+    "median": 3.55,
+    "min": 2.35,
+    "n": 131,
+    "p95": 4.2
+   },
+   "memory_bytes": {
+    "max": 10670309376,
+    "median": 6241124352,
+    "min": 4227858432,
+    "n": 131,
+    "p95": 7885291520
+   },
+   "n": 131,
+   "pods": {
+    "max": 39,
+    "median": 31,
+    "min": 22,
+    "n": 131,
+    "p95": 36
+   },
+   "status": "MEASURED_LIVE",
+   "unit": "V1 live episode pod snapshots"
+  },
+  "sample_count": {
+   "fault_episodes_v1": 64,
+   "requests_worlds_x32": 96,
+   "usage_cases_v1": 67,
+   "usage_episodes_v1": 131
+  },
+  "sources": [
+   "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/*/episodes/P00000*/{config/LAUNCH.json,run/dataset/<ep>.json}",
+   "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/*/evaluator-private/P00000*/dq-sidecars/factory-v4-resource/*.json",
+   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
+   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/REPORT.r2.md"
+  ],
+  "status": "MEASURED",
+  "usage": {
+   "cases": 67,
+   "counter_resets": 0,
+   "failed_fetches": 0,
+   "inputs_sha256": "2b4759a2320617911ca3ec695bccee2034af64ceddf9bfe4229d294c0212e1af",
+   "live_pods": {
+    "max": 39,
+    "median": 31,
+    "min": 22,
+    "n": 131,
+    "p95": 36
+   },
+   "method": "kubelet /metrics/resource (arena/internal/resourceusage Evidence); per episode the 5 s-grid namespace peak of summed counter rate (cpu), summed working set (memory) and live pods",
+   "n": 131,
+   "peak_cpu_cores": {
+    "max": 3.4483,
+    "median": 2.2752,
+    "min": 0.1547,
+    "n": 131,
+    "p95": 2.9617
+   },
+   "peak_memory_bytes": {
+    "max": 2191679488,
+    "median": 1007927296,
+    "min": 485597184,
+    "n": 131,
+    "p95": 1906227200
+   },
+   "source": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/*/evaluator-private/P00000*/dq-sidecars/factory-v4-resource/*.json",
+   "stages": {
+    "E1": 67,
+    "E2": 64
+   },
+   "status": "MEASURED_LIVE",
+   "unit": "V1 live episodes (E1 + E2), whole episode namespace"
+  }
+ },
+ "produced_at": "2026-11-04T09:00:00Z",
+ "producer": "ops/factory/v2/world_planner.py",
+ "profile_id": "small-sparse",
+ "recovery": {
+  "fallback": "fault_removal_only",
+  "recovered_when": "baseline band for 3 consecutive scrapes",
+  "strategy": "factory_remediation"
+ },
+ "resource_envelope": {
+  "cpu_cores": 4.5125,
+  "envelope_source": "MEASURED: cpu/memory = max(p95 requests of 96 X32 materialized worlds, p95 requests and p95 namespace peak usage of 131 V1 live episodes / 67 cases); pods = max observed; fault_amplification MEASURED_LIVE (p95 of 64 E2 fault/pre-fault peak ratios). See envelope_evidence.",
+  "fault_amplification": 1.3587,
+  "fault_amplification_by_dimension": {
+   "cpu": 1.2386,
+   "memory": 1.3587,
+   "pods": 1.0358
+  },
+  "fault_amplification_by_family": {
+   "F01": {
+    "cpu": 1.0688,
+    "memory": 1.2785,
+    "pods": 1.0351
+   },
+   "F02": {
+    "cpu": 1.1874,
+    "memory": 1.3195,
+    "pods": 1.0
+   },
+   "F03": {
+    "cpu": 1.2269,
+    "memory": 1.3582,
+    "pods": 1.0
+   },
+   "F06": {
+    "cpu": 1.15,
+    "memory": 1.3196,
+    "pods": 1.0417
+   },
+   "F07": {
+    "cpu": 1.0299,
+    "memory": 1.366,
+    "pods": 1.0
+   },
+   "F08": {
+    "cpu": 1.0369,
+    "memory": 1.0532,
+    "pods": 1.0
+   },
+   "F09": {
+    "cpu": 1.5105,
+    "memory": 1.3783,
+    "pods": 1.0
+   }
+  },
+  "memory_bytes": 9059696640,
+  "pods": 39,
+  "prior": {
+   "cpu_cores": 4.0,
+   "fault_amplification": 1.5,
+   "memory_bytes": 3590324224,
+   "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+  },
+  "safety_margin": 0.25,
+  "usage_cpu_cores": 2.9618,
+  "usage_memory_bytes": 1906311168
+ },
+ "scheduling": {
+  "max_concurrent_worlds": 1,
+  "node_selector": {},
+  "spread": "any",
+  "tolerations": []
+ },
+ "schema": "odys.factory.v2.world-profile.v2",
+ "services": [
+  {
+   "datastore_slots": [],
+   "kind": "deployment",
+   "name": "frontdoor",
+   "queue_slots": [],
+   "replicas": 1,
+   "role": "front_door",
+   "technology_hint": []
+  },
+  {
+   "datastore_slots": [
+    {
+     "slot": "pg-main",
+     "technology": "db.postgres"
+    }
+   ],
+   "kind": "deployment",
+   "name": "svc-orders",
+   "queue_slots": [],
+   "replicas": 1,
+   "role": "service",
+   "technology_hint": [
+    "db.postgres"
+   ]
+  },
+  {
+   "datastore_slots": [],
+   "kind": "deployment",
+   "name": "svc-worker",
+   "queue_slots": [
+    {
+     "role": "consumer",
+     "slot": "orders-q",
+     "technology": "queue.kafka"
+    }
+   ],
+   "replicas": 1,
+   "role": "service",
+   "technology_hint": [
+    "queue.kafka"
+   ]
+  }
+ ],
+ "telemetry": {
+  "max_ingestion_lag_s": 30,
+  "metrics": [
+   "http_requests_total",
+   "http_request_duration_seconds_bucket",
+   "up"
+  ],
+  "optional": [
+   "logs",
+   "kube_events"
+  ],
+  "required": [
+   "metrics",
+   "kube_state",
+   "traces"
+  ],
+  "scrape_interval_s": 5
+ },
+ "telemetry_cadence": {
+  "export_step_s": 5,
+  "histogram_bounds_s": {
+   "datastore_duration_seconds": [
+    0.001,
+    0.005,
+    0.01,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0
+   ],
+   "http_request_duration_seconds": [
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.5,
+    5.0,
+    10.0
+   ]
+  },
+  "measured": true,
+  "scrape_interval_s": 5,
+  "source": "median real scrape gap of the Gate-A export (SCRAPE-TIMESTAMPS)"
+ },
+ "topology": {
+  "async_components": [
+   "queue.kafka",
+   "cache.redis",
+   "objectstore.s3"
+  ],
+  "async_ratio": 0.1,
+  "bounded_sync_depth": 0,
+  "class": "sparse",
+  "components_max": 1,
+  "components_min": 1,
+  "fanout_s": 2.2,
+  "generator": {
+   "kind": "arena-worldgen",
+   "regime": "small_sparse"
+  },
+  "services_max": 25,
+  "services_min": 15,
+  "shared_datastore_ratio": 0.2
+ },
+ "traffic": {
+  "baseline_utilization": 0.35,
+  "entry_rps_max": null,
+  "entry_rps_min": 0.5,
+  "model": "open_loop_poisson",
+  "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+ },
+ "traffic_plan": {
+  "front_door": {
+   "plan_milli_rps": [
+    1500
+   ],
+   "service": "frontdoor"
+  },
+  "load_profile": "factory-v4-healthy",
+  "model": "open_loop_poisson",
+  "targeted_load": [
+   {
+    "milli_rps": 500,
+    "service": "svc-orders"
+   }
+  ]
+ },
+ "version": 2,
+ "workloads": {
+  "entry": {
+   "role": "front_door"
+  },
+  "namespace_selector": {
+   "name_regex": "^arena-(d6|ep)-"
+  },
+  "workload_selector": {
+   "labels": {}
+  }
+ },
+ "world": {
+  "bundle_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "environment": null,
+  "generator": {
+   "kind": "arena-worldgen",
+   "regime": "small_sparse",
+   "revision": "938618d",
+   "seed": 4711
+  },
+  "namespace": "arena-ep-0123456789abcdef0123",
+  "source": "worldgen",
+  "world_id": "small-sparse-s4711"
+ }
+}

@@ -1,0 +1,129 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-SERVICE-LATENCY",
+  "result": "QUALIFIED",
+  "provider_kind": "workload_control",
+  "operation": "workload.latency",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "9206ab61e02ced7fb0f0a58871f2ab3093bc8ee2dc7afa92141661f693b4d664",
+  "target_ref": "target/d85-g1-gatea",
+  "qualification_episode_id": "gatea-67ef8c89844bdcfc363b1f249420ebb80eb986f419244bb74772a1404af33e12",
+  "params": [
+    {
+      "name": "latency_ms",
+      "value": 300
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-SERVICE-LATENCY",
+        "idempotency_key": "gatea-67ef8c89844bdcfc363b1f249420ebb80eb986f419244bb74772a1404af33e12/F-SERVICE-LATENCY",
+        "observed_at": "2026-10-13T21:18:29.364281766Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-SERVICE-LATENCY",
+        "idempotency_key": "gatea-67ef8c89844bdcfc363b1f249420ebb80eb986f419244bb74772a1404af33e12/F-SERVICE-LATENCY",
+        "observed_at": "2026-10-13T21:18:59.98917739Z",
+        "window_start": "2026-10-13T21:18:29.364286451Z",
+        "window_end": "2026-10-13T21:18:59.766923936Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 73,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "delayed_ops",
+            "value": 73,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-SERVICE-LATENCY",
+        "idempotency_key": "gatea-67ef8c89844bdcfc363b1f249420ebb80eb986f419244bb74772a1404af33e12/F-SERVICE-LATENCY",
+        "observed_at": "2026-10-13T21:19:30.733135524Z",
+        "window_start": "2026-10-13T21:19:00.215935454Z",
+        "window_end": "2026-10-13T21:19:30.315819492Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 129,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "delayed_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "go_version": "go1.22.12",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-13T21:19:30.817769882Z"
+}

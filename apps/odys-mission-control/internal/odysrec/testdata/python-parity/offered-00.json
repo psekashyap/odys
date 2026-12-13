@@ -1,0 +1,69 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "a38575612ce3f0c1fc5de3f27228dbfb1f4c0dccdf036d58d36f1da40e52e4d6",
+  "path": "research/ml5/ML4/candidates/M1-RULES-V2-SC-CORE-N2R/detector.joblib",
+  "sha256": "e7951d96c9bfaf08259107c5501795486fb9a424cab692e0c605b37175335686"
+ },
+ "binding": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "observed_through": "2026-01-01T00:05:06Z",
+  "subject": {
+   "id": "svc-001",
+   "kind": "SERVICE"
+  },
+  "window": {
+   "from": "2026-01-01T00:04:51Z",
+   "to": "2026-01-01T00:05:06Z"
+  }
+ },
+ "contributions": {
+  "method": null,
+  "supported": false,
+  "values": []
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "SYNTHETIC",
+ "feature_record": {
+  "content_sha256": "7cb1da75c3470f9dbf1c0d02bce2e0b7367a274627843342d15b00685ea93528",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-svc-001-w0"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": {
+  "detail": "Mac x86_64 -> Linux reproduction is not verified (SIX-STREAM-INVENTORY shadow_readiness)",
+  "reason": "GOLDEN_VECTOR_PARITY_UNVERIFIED"
+ },
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": null,
+ "score_id": "sc-test-m1-svc-001-w0",
+ "seal": {
+  "content_sha256": "fe37fd702d745b0edf486c3282b07d24877b6373aa814dea4ef78a94b96c9df4",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "NOT_SCOREABLE",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "M1-RULES-V2-SC-CORE-N2R",
+  "kind": "RULES",
+  "stream_id": "M1"
+ },
+ "threshold": {
+  "defined": true,
+  "source": "1% grouped 5-fold train-OOF",
+  "value": 2.3091568218946774
+ },
+ "verdict": null
+}

@@ -1,0 +1,311 @@
+{
+ "schema": "odys.factory.v2.tests.f01-world-variant.v4",
+ "note": "SYNTHETIC F01 overlays on the r3 shared I1 fixture worlds (tests/families/worlds.py): never evidence. gate_a: keys merged onto the shared measurement.gate_a (I1 1.4 / 1.5: crash_to_ready_s, kube_state_scrape_gaps_s, pod_churn_per_min, harness_check_latency_s, per_service); a null value removes that key. scrape_gaps_s: replaces scrape.gaps_s of the healthy segment. Every segment sha256 and the measurement content_sha256 are re-stamped by the test.",
+ "variants": [
+  {
+   "id": "small-gatea",
+   "base": "small",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      9.0,
+      14.0
+     ],
+     "evidence_id": "fixture-small/gate-a#crash-to-ready"
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 5.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 0.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      0.0,
+      0.01
+     ]
+    }
+   }
+  },
+  {
+   "id": "small-gatea-errors",
+   "base": "small",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      9.0,
+      14.0
+     ]
+    },
+    "kube_state_scrape_gaps_s": null
+   }
+  },
+  {
+   "id": "small-gatea-errors-scrape5",
+   "base": "small",
+   "scrape_gaps_s": [
+    5,
+    5,
+    5,
+    5
+   ],
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      9.0,
+      14.0
+     ]
+    },
+    "kube_state_scrape_gaps_s": null
+   }
+  },
+  {
+   "id": "small-gatea-scrape60",
+   "base": "small",
+   "scrape_gaps_s": [
+    60,
+    60,
+    120
+   ],
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      9.0,
+      14.0
+     ]
+    },
+    "kube_state_scrape_gaps_s": null
+   }
+  },
+  {
+   "id": "small-per-service",
+   "base": "small",
+   "gate_a": {
+    "per_service": {
+     "svc-001": {
+      "crash_to_ready_s": {
+       "value": 20.0,
+       "provenance": "MEASURED",
+       "source": "SYNTHETIC Gate-A overlay",
+       "at": "2026-11-03T23:48:00Z",
+       "ci": [
+        18.0,
+        22.0
+       ]
+      },
+      "harness_check_latency_s": {
+       "value": 9.0,
+       "provenance": "MEASURED",
+       "source": "SYNTHETIC Gate-A overlay",
+       "at": "2026-11-03T23:48:00Z"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "small-per-service-only",
+   "base": "small",
+   "gate_a": {
+    "crash_to_ready_s": null,
+    "per_service": {
+     "svc-002": {
+      "crash_to_ready_s": {
+       "value": 16.0,
+       "provenance": "MEASURED",
+       "source": "SYNTHETIC Gate-A overlay",
+       "at": "2026-11-03T23:48:00Z"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "large-gatea-ks30",
+   "base": "large",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 30.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 0.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      0.0,
+      0.01
+     ]
+    }
+   }
+  },
+  {
+   "id": "large-gatea-ks5",
+   "base": "large",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 5.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 0.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      0.0,
+      0.01
+     ]
+    }
+   }
+  },
+  {
+   "id": "large-gatea-churn",
+   "base": "large",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 5.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 1.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    }
+   }
+  },
+  {
+   "id": "unseen-gatea",
+   "base": "unseen",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 7.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      6.5,
+      7.5
+     ]
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 5.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 0.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      0.0,
+      0.01
+     ]
+    }
+   }
+  },
+  {
+   "id": "unseen-gatea-ks2",
+   "base": "unseen",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 7.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      6.5,
+      7.5
+     ]
+    },
+    "kube_state_scrape_gaps_s": {
+     "value": 2.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z"
+    },
+    "pod_churn_per_min": {
+     "value": 0.0,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-03T23:48:00Z",
+     "ci": [
+      0.0,
+      0.01
+     ]
+    }
+   }
+  },
+  {
+   "id": "small-gatea-v1ref",
+   "base": "small",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 1.802,
+     "provenance": "V1_REFERENCE",
+     "source": "PV-F01V-1 V1 outage minimum (a reference only)"
+    }
+   }
+  },
+  {
+   "id": "small-gatea-postseal",
+   "base": "small",
+   "gate_a": {
+    "crash_to_ready_s": {
+     "value": 11.5,
+     "provenance": "MEASURED",
+     "source": "SYNTHETIC Gate-A overlay",
+     "at": "2026-11-04T01:00:00Z"
+    }
+   }
+  }
+ ]
+}
